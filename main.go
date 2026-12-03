@@ -53,6 +53,9 @@ type dmsConfig struct {
 	AllowedIpNets       []*net.IPNet `json:"-"` // Parsed IP networks, not directly from JSON
 	AllowDynamicStreams bool
 	TranscodeLogPattern string
+	// The file keeping where renderers stopped playing videos; empty: not
+	// kept.
+	BookmarksPath string
 }
 
 func (config *dmsConfig) load(configPath string) {
@@ -137,6 +140,7 @@ func mainErr() error {
 	logHeaders := flag.Bool("logHeaders", config.LogHeaders, "log HTTP headers")
 	fFprobeCachePath := flag.String("fFprobeCachePath", config.FFprobeCachePath, "path to FFprobe cache file")
 	configFilePath := flag.String("config", "", "json configuration file")
+	bookmarksPath := flag.String("bookmarks", "", "file to keep where renderers stopped playing videos (Samsung TVs resume from there)")
 	allowedIps := flag.String("allowedIps", "", "allowed ip of clients, separated by comma")
 	forceTranscodeTo := flag.String("forceTranscodeTo", config.ForceTranscodeTo, "force transcoding to certain format, supported: 'chromecast', 'vp8', 'web'")
 	transcodeLogPattern := flag.String("transcodeLogPattern", "", "pattern where to write transcode logs to. The [tsname] placeholder is replaced with the name of the item currently being played. The default is $HOME/.dms/log/[tsname]")
@@ -170,6 +174,7 @@ func mainErr() error {
 	config.ForceTranscodeTo = *forceTranscodeTo
 	config.IgnorePaths = strings.Split(*ignorePaths, ",")
 	config.TranscodeLogPattern = *transcodeLogPattern
+	config.BookmarksPath = *bookmarksPath
 
 	if config.TranscodeLogPattern == "" {
 		u, err := user.Current()
@@ -201,8 +206,18 @@ func mainErr() error {
 		slog.Info("error loading cache", "error", err)
 	}
 
+	var bookmarks *dms.Bookmarks
+	if config.BookmarksPath != "" {
+		var err error
+		if bookmarks, err = dms.LoadBookmarks(config.BookmarksPath); err != nil {
+			return fmt.Errorf("bookmarks: %w", err)
+		}
+		logger.Info("bookmarks", "path", config.BookmarksPath)
+	}
+
 	dmsServer := &dms.Server{
-		Logger: logger,
+		Bookmarks: bookmarks,
+		Logger:    logger,
 		Interfaces: func(ifName string) (ifs []net.Interface) {
 			var err error
 			if ifName == "" {
