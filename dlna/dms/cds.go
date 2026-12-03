@@ -270,21 +270,36 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 		// Capacity: 1 for raw, 1 for icon, plus transcodes.
 		Res: make([]upnpav.Resource, 0, 2+len(transcodes)),
 	}
+	resQuery := url.Values{"path": {cdsObject.Path}}
+	resSize := uint64(fileInfo.Size())
+	if mimeType.IsVideo() {
+		// A copy with fewer tracks for a renderer that can't take them all:
+		// made in the background from now on, served once made. The renderer
+		// doesn't send its User-Agent when fetching, so the profile goes in
+		// the URL.
+		p := me.profileForUserAgent(userAgent)
+		if name, plan, needed := me.remuxFor(entryFilePath, p); needed {
+			resQuery.Set("profile", p.Name)
+			if size, ok := me.Remux.Made(name); ok {
+				resSize = uint64(size)
+			} else {
+				me.Remux.Want(name, me.realFilePath(entryFilePath), plan, false)
+			}
+		}
+	}
 	item.Res = append(item.Res, upnpav.Resource{
 		URL: (&url.URL{
-			Scheme: "http",
-			Host:   host,
-			Path:   resPath,
-			RawQuery: url.Values{
-				"path": {cdsObject.Path},
-			}.Encode(),
+			Scheme:   "http",
+			Host:     host,
+			Path:     resPath,
+			RawQuery: resQuery.Encode(),
 		}).String(),
 		ProtocolInfo: fmt.Sprintf("http-get:*:%s:%s", mimeType, dlna.ContentFeatures{
 			SupportRange: true,
 		}.String()),
 		Bitrate:    nativeBitrate,
 		Duration:   resDuration,
-		Size:       uint64(fileInfo.Size()),
+		Size:       resSize,
 		Resolution: resolution,
 	})
 	if mimeType.IsVideo() {

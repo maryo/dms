@@ -26,6 +26,7 @@ import (
 	"github.com/nfnt/resize"
 
 	"github.com/anacrolix/dms/dlna/dms"
+	"github.com/anacrolix/dms/remux"
 	"github.com/anacrolix/dms/rrcache"
 )
 
@@ -53,6 +54,15 @@ type dmsConfig struct {
 	AllowedIpNets       []*net.IPNet `json:"-"` // Parsed IP networks, not directly from JSON
 	AllowDynamicStreams bool
 	TranscodeLogPattern string
+	// Renderer profiles; see dms.Profile.
+	Profiles []dms.Profile
+	// Subtitle languages kept first in remuxed copies (ISO 639-2).
+	PreferredSubtitleLanguages []string
+	// Where copies with fewer tracks are made for profiles with MaxTracks;
+	// none: files are served as they are.
+	RemuxCacheDir string
+	// The most the copies take together, in GiB; 0 for no limit.
+	RemuxCacheMaxSizeGiB float64
 }
 
 func (config *dmsConfig) load(configPath string) {
@@ -193,6 +203,19 @@ func mainErr() error {
 	if config.AllowDynamicStreams {
 		logger.Info("dynamic streams ARE allowed")
 	}
+	for _, p := range config.Profiles {
+		logger.Info("profile", "name", p.Name, "user_agent", p.UserAgent, "max_tracks", p.MaxTracks)
+	}
+	var remuxCache *remux.Cache
+	if config.RemuxCacheDir != "" {
+		remuxCache = &remux.Cache{
+			Dir:     config.RemuxCacheDir,
+			MaxSize: int64(config.RemuxCacheMaxSizeGiB * (1 << 30)),
+			Logger:  logger,
+		}
+		logger.Info("remux cache", "dir", remuxCache.Dir, "max_size_gib", config.RemuxCacheMaxSizeGiB,
+			"preferred_subtitle_languages", config.PreferredSubtitleLanguages)
+	}
 
 	cache := &fFprobeCache{
 		c: rrcache.New(64 << 20),
@@ -290,12 +313,15 @@ func mainErr() error {
 			}
 			return icons
 		}(),
-		StallEventSubscribe: config.StallEventSubscribe,
-		NotifyInterval:      config.NotifyInterval,
-		IgnoreHidden:        config.IgnoreHidden,
-		IgnoreUnreadable:    config.IgnoreUnreadable,
-		IgnorePaths:         config.IgnorePaths,
-		AllowedIpNets:       config.AllowedIpNets,
+		StallEventSubscribe:        config.StallEventSubscribe,
+		NotifyInterval:             config.NotifyInterval,
+		IgnoreHidden:               config.IgnoreHidden,
+		IgnoreUnreadable:           config.IgnoreUnreadable,
+		IgnorePaths:                config.IgnorePaths,
+		AllowedIpNets:              config.AllowedIpNets,
+		Profiles:                   config.Profiles,
+		PreferredSubtitleLanguages: config.PreferredSubtitleLanguages,
+		Remux:                      remuxCache,
 	}
 	if err := dmsServer.Init(); err != nil {
 		slog.Error("error initing dms server", "error", err)

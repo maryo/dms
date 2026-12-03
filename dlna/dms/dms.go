@@ -28,6 +28,7 @@ import (
 	"github.com/anacrolix/ffprobe"
 
 	"github.com/anacrolix/dms/dlna"
+	"github.com/anacrolix/dms/remux"
 	"github.com/anacrolix/dms/soap"
 	"github.com/anacrolix/dms/ssdp"
 	"github.com/anacrolix/dms/transcode"
@@ -244,16 +245,16 @@ type Icon struct {
 }
 
 type Server struct {
-	HTTPConn               net.Listener
-	FriendlyName           string
-	Interfaces             []net.Interface
-	httpServeMux           *http.ServeMux
-	RootObjectPath         string
+	HTTPConn       net.Listener
+	FriendlyName   string
+	Interfaces     []net.Interface
+	httpServeMux   *http.ServeMux
+	RootObjectPath string
 	// Real filesystem root, captured from RootObjectPath during Init before it
 	// is reset to "./". Used to resolve absolute paths for external tools
 	// (ffmpeg), which run with dms's working directory rather than the media
 	// root.
-	rootPath string
+	rootPath               string
 	OnBrowseDirectChildren func(path string, rootObjectPath string, host, userAgent string) (ret []interface{}, err error)
 	OnBrowseMetadata       func(path string, rootObjectPath string, host, userAgent string) (ret interface{}, err error)
 	rootDescXML            []byte
@@ -297,6 +298,13 @@ type Server struct {
 	Logger              *slog.Logger
 	eventingLogger      *slog.Logger
 	FS                  fs.FS
+	// Renderer profiles, the first matching a client's User-Agent applies.
+	Profiles []Profile
+	// Subtitle languages kept first in remuxed copies (ISO 639-2).
+	PreferredSubtitleLanguages []string
+	// Where copies with fewer tracks are made for profiles with MaxTracks;
+	// nil: files are served as they are.
+	Remux *remux.Cache
 }
 
 // UPnP SOAP service.
@@ -919,6 +927,9 @@ func (server *Server) initMux(mux *http.ServeMux) {
 					SupportTimeSeek: true,
 					SupportRange:    true,
 				}.String())
+			}
+			if mimeType.IsVideo() && server.serveRemuxed(w, r, filePath) {
+				return
 			}
 			http.ServeFileFS(w, r, server.FS, filePath)
 			return
