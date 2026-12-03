@@ -58,6 +58,9 @@ type dmsConfig struct {
 	// profile's MaxTracks leaves some out, and of a video's subtitle files
 	// offered first (renderers may show only the first).
 	PreferredSubtitleLanguages []string
+	// The character set of subtitle files that aren't UTF-8 (e.g.
+	// "windows-1250"); they are sent as UTF-8.
+	SubtitleFallbackCharset string
 	// The file keeping where renderers stopped playing videos; empty: not
 	// kept.
 	BookmarksPath string
@@ -213,7 +216,8 @@ func mainErr() error {
 		logger.Info("dynamic streams ARE allowed")
 	}
 	for _, p := range config.Profiles {
-		logger.Info("profile", "name", p.Name, "user_agent", p.UserAgent, "max_tracks", p.MaxTracks)
+		logger.Info("profile", "name", p.Name, "user_agent", p.UserAgent, "max_tracks", p.MaxTracks,
+			"plain_subtitles", p.PlainSubtitles)
 	}
 	if len(config.PreferredSubtitleLanguages) > 0 {
 		logger.Info("preferred subtitle languages", "languages", config.PreferredSubtitleLanguages)
@@ -334,6 +338,7 @@ func mainErr() error {
 		AllowedIpNets:              config.AllowedIpNets,
 		Profiles:                   config.Profiles,
 		PreferredSubtitleLanguages: config.PreferredSubtitleLanguages,
+		SubtitleFallbackCharset:    config.SubtitleFallbackCharset,
 	}
 	if err := dmsServer.Init(); err != nil {
 		slog.Error("error initing dms server", "error", err)

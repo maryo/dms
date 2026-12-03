@@ -2,6 +2,7 @@ package dms
 
 import (
 	"bytes"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -11,6 +12,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
+
+	"golang.org/x/text/encoding/htmlindex"
 )
 
 // A caption is a subtitle file next to a video: named as the video, then
@@ -108,21 +112,23 @@ func (c caption) captionType() string {
 	return "srt"
 }
 
-// captionURL is where the video's n-th caption is served.
-func captionURL(host, videoPath string, n int) string {
-	return (&url.URL{
-		Scheme: "http",
-		Host:   host,
-		Path:   subtitlePath,
-		RawQuery: url.Values{
-			"path": {videoPath},
-			"n":    {strconv.Itoa(n)},
-		}.Encode(),
-	}).String()
+// captionURL is where the video's n-th caption is served; profile (may be
+// empty) is the renderer's, which says how it wants them.
+func captionURL(host, videoPath string, n int, profile string) string {
+	q := url.Values{
+		"path": {videoPath},
+		"n":    {strconv.Itoa(n)},
+	}
+	if profile != "" {
+		q.Set("profile", profile)
+	}
+	return (&url.URL{Scheme: "http", Host: host, Path: subtitlePath, RawQuery: q.Encode()}).String()
 }
 
 // serveSubtitle serves the n-th caption of the video in path (the first
-// without n).
+// without n): as UTF-8 (files that aren't are read as
+// SubtitleFallbackCharset), srt for formats renderers don't take, and
+// without markup for profiles with PlainSubtitles.
 func (me *Server) serveSubtitle(w http.ResponseWriter, r *http.Request) {
 	videoPath := me.filePath(r.URL.Query().Get("path"))
 	if ignored, err := me.IgnorePath(videoPath); err != nil || ignored {
@@ -136,38 +142,79 @@ func (me *Server) serveSubtitle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := captions[n]
-	switch c.Format {
-	case "srt":
-		w.Header().Set("Content-Type", "text/srt")
-		http.ServeFileFS(w, r, me.FS, c.Path)
-		return
-	case "smi":
-		w.Header().Set("Content-Type", "smi/caption")
-		http.ServeFileFS(w, r, me.FS, c.Path)
+	text, err := me.captionText(c)
+	if err != nil {
+		me.Logger.Info("subtitles", "path", c.Path, "error", err)
+		http.Error(w, "subtitles: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	// a text format renderers don't take: as srt
-	cmd := exec.Command("ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
-		"-i", me.realFilePath(c.Path), "-f", "srt", "-")
+	if p := me.profileByName(r.URL.Query().Get("profile")); p != nil && p.PlainSubtitles && c.captionType() == "srt" {
+		text = plainSRT(text)
+	}
+	contentType := "text/srt"
+	if c.captionType() == "smi" {
+		contentType = "smi/caption"
+	}
+	w.Header().Set("Content-Type", contentType+"; charset=utf-8")
+	w.Header().Set("Content-Length", strconv.Itoa(len(text)))
+	if r.Method != http.MethodHead {
+		w.Write(text)
+	}
+}
+
+// captionText is the caption as UTF-8, in the format it is sent in.
+func (me *Server) captionText(c caption) ([]byte, error) {
+	if c.Format == "srt" || c.Format == "smi" {
+		data, err := fs.ReadFile(me.FS, c.Path)
+		if err != nil {
+			return nil, err
+		}
+		return me.toUTF8(data)
+	}
+	// a text format renderers don't take: as srt, by ffmpeg
+	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error"}
+	if data, err := fs.ReadFile(me.FS, c.Path); err == nil && !utf8.Valid(data) && me.SubtitleFallbackCharset != "" {
+		args = append(args, "-sub_charenc", me.SubtitleFallbackCharset)
+	}
+	args = append(args, "-i", me.realFilePath(c.Path), "-f", "srt", "-")
+	cmd := exec.Command("ffmpeg", args...)
 	var out, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	if err := cmd.Run(); err != nil {
-		me.Logger.Info("subtitles to srt", "path", c.Path, "error", err, "ffmpeg", strings.TrimSpace(stderr.String()))
-		http.Error(w, "subtitles to srt: "+err.Error(), http.StatusInternalServerError)
-		return
+		return nil, fmt.Errorf("to srt: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	// ffmpeg writes ASS styles as <font> tags, with sizes for the video's
 	// pixels; renderers may show them as text. <i> and <b> stay: plain srt
 	// files have them too.
-	srt := fontTags.ReplaceAll(out.Bytes(), nil)
-	w.Header().Set("Content-Type", "text/srt")
-	w.Header().Set("Content-Length", strconv.Itoa(len(srt)))
-	if r.Method != http.MethodHead {
-		w.Write(srt)
-	}
+	return fontTags.ReplaceAll(out.Bytes(), nil), nil
 }
 
 var fontTags = regexp.MustCompile(`(?i)</?font[^>]*>`)
+
+// toUTF8 is data as UTF-8: as it is if it is UTF-8, else read as
+// SubtitleFallbackCharset (as it is without one).
+func (me *Server) toUTF8(data []byte) ([]byte, error) {
+	if utf8.Valid(data) || me.SubtitleFallbackCharset == "" {
+		return data, nil
+	}
+	enc, err := htmlindex.Get(me.SubtitleFallbackCharset)
+	if err != nil {
+		return nil, fmt.Errorf("SubtitleFallbackCharset %q: %w", me.SubtitleFallbackCharset, err)
+	}
+	return enc.NewDecoder().Bytes(data)
+}
+
+// Markup in srt files: HTML-like tags (<i>, <font color="...">) and ASS
+// override blocks ({\an8}, {\i1}).
+var (
+	srtTags     = regexp.MustCompile(`</?[A-Za-z][^<>]*>`)
+	srtOverride = regexp.MustCompile(`\{\\[^{}]*\}`)
+)
+
+// plainSRT is srt without markup, for renderers that show it as text.
+func plainSRT(srt []byte) []byte {
+	return srtOverride.ReplaceAll(srtTags.ReplaceAll(srt, nil), nil)
+}
 
 // setCaptionInfoHeader answers a Samsung renderer's getCaptionInfo.sec
 // request header: CaptionInfo.sec with the first caption's URL.
@@ -178,7 +225,7 @@ func (me *Server) setCaptionInfoHeader(w http.ResponseWriter, r *http.Request, v
 	if len(me.captionsFor(videoPath)) > 0 {
 		// as MiniDLNA writes it, not canonicalized ("Captioninfo.sec"):
 		// renderers may match it case-sensitively
-		w.Header()["CaptionInfo.sec"] = []string{captionURL(r.Host, videoPath, 0)}
+		w.Header()["CaptionInfo.sec"] = []string{captionURL(r.Host, videoPath, 0, r.URL.Query().Get("profile"))}
 	}
 }
 

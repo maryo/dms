@@ -271,7 +271,8 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 		Res: make([]upnpav.Resource, 0, 2+len(transcodes)),
 	}
 	resQuery := url.Values{"path": {cdsObject.Path}}
-	if p := me.profileForUserAgent(userAgent); p != nil && p.MaxTracks > 0 && mimeType.IsVideo() {
+	profile := me.profileForUserAgent(userAgent)
+	if p := profile; p != nil && mimeType.IsVideo() {
 		// The renderer may not send its User-Agent when it fetches the
 		// file, so the profile goes in the URL.
 		resQuery.Set("profile", p.Name)
@@ -297,7 +298,7 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 			item.Res = append(item.Res, transcodeResources(host, cdsObject.Path, resolution, resDuration)...)
 		}
 		for i, c := range me.captionsFor(cdsObject.Path) {
-			u := captionURL(host, cdsObject.Path, i)
+			u := captionURL(host, cdsObject.Path, i, resQuery.Get("profile"))
 			item.Res = append(item.Res, upnpav.Resource{
 				URL:          u,
 				ProtocolInfo: "http-get:*:text/" + c.captionType() + ":*",

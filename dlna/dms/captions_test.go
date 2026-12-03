@@ -47,3 +47,28 @@ func TestLanguageTag(t *testing.T) {
 		}
 	}
 }
+
+func TestPlainSRT(t *testing.T) {
+	in := "1\r\n00:00:01,000 --> 00:00:02,000\r\n<i>kurzíva</i> <font color=\"#ff0\">žlutě</font> {\\an8}{\\i1}nahoře{\\i0}\r\n<B>a < b > c</B> & 3 <4\r\n"
+	want := "1\r\n00:00:01,000 --> 00:00:02,000\r\nkurzíva žlutě nahoře\r\na < b > c & 3 <4\r\n"
+	if got := string(plainSRT([]byte(in))); got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+func TestToUTF8(t *testing.T) {
+	cp1250 := []byte{0xC8, 0x65, 0x9A, 0x74, 0x69, 0x6E, 0x61} // "Čeština"
+	s := &Server{SubtitleFallbackCharset: "windows-1250"}
+	if got, err := s.toUTF8(cp1250); err != nil || string(got) != "Čeština" {
+		t.Errorf("windows-1250: %q %v", got, err)
+	}
+	if got, _ := s.toUTF8([]byte("Čeština")); string(got) != "Čeština" {
+		t.Errorf("UTF-8 as it is: %q", got)
+	}
+	if got, _ := (&Server{}).toUTF8(cp1250); string(got) != string(cp1250) {
+		t.Error("no fallback: as it is")
+	}
+	if _, err := (&Server{SubtitleFallbackCharset: "nonsense"}).toUTF8(cp1250); err == nil {
+		t.Error("an unknown charset: error")
+	}
+}

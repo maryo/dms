@@ -16,6 +16,9 @@ type Profile struct {
 	// The most tracks in one Matroska file; files with more are served
 	// with fewer subtitle tracks (see package tracklimit). 0 for no limit.
 	MaxTracks int
+	// Subtitle files without markup (<i>, <font ...>, {\an8}): for
+	// renderers that show it as text, or show none of it anyway.
+	PlainSubtitles bool
 }
 
 // profileForUserAgent is the first profile matching, nil for none.

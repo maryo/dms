@@ -303,6 +303,9 @@ type Server struct {
 	// profile's MaxTracks leaves some out, and of a video's subtitle files
 	// offered first (renderers may show only the first).
 	PreferredSubtitleLanguages []string
+	// The character set of subtitle files that aren't UTF-8 (e.g.
+	// "windows-1250"); they are sent as UTF-8. Empty: sent as they are.
+	SubtitleFallbackCharset string
 	// Folders served side by side as top level folders, in this order,
 	// instead of RootObjectPath's content.
 	Roots []Root
