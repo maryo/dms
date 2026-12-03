@@ -299,8 +299,9 @@ type Server struct {
 	FS                  fs.FS
 	// Renderer profiles, the first matching a client's User-Agent applies.
 	Profiles []Profile
-	// Subtitle languages kept first when a profile's MaxTracks leaves some
-	// out (ISO 639-2).
+	// Subtitle languages wanted first (ISO 639-2): kept first when a
+	// profile's MaxTracks leaves some out, and of a video's subtitle files
+	// offered first (renderers may show only the first).
 	PreferredSubtitleLanguages []string
 	// Folders served side by side as top level folders, in this order,
 	// instead of RootObjectPath's content.
@@ -736,11 +737,6 @@ func (me *Server) serveIcon(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", time.Now(), bytes.NewReader(body))
 }
 
-func (me *Server) serveSubtitle(w http.ResponseWriter, r *http.Request) {
-	filePath := me.filePath(r.URL.Query().Get("path"))
-	subtitleFilePath := strings.TrimSuffix(filePath, filepath.Ext(filePath)) + ".srt"
-	http.ServeFileFS(w, r, me.FS, subtitleFilePath)
-}
 
 func (server *Server) contentDirectoryInitialEvent(urls []*url.URL, sid string) {
 	body := xmlMarshalOrPanic(upnp.PropertySet{
@@ -937,6 +933,9 @@ func (server *Server) initMux(mux *http.ServeMux) {
 					SupportTimeSeek: true,
 					SupportRange:    true,
 				}.String())
+			}
+			if mimeType.IsVideo() {
+				server.setCaptionInfoHeader(w, r, filePath)
 			}
 			if mimeType.IsVideo() && server.serveTrackLimited(w, r, filePath) {
 				return

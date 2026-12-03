@@ -35,7 +35,16 @@ type Item struct {
 	Res     []Resource
 	// Samsung: where to resume, "CREATIONDATE=0,FOLDER=<title>,BM=<seconds>".
 	SecDcmInfo string `xml:"sec:dcmInfo,omitempty"`
-	InnerXML   string `xml:",innerxml"`
+	// Samsung: subtitle files, the first shown.
+	SecCaptionInfoEx []SecCaptionInfo
+	InnerXML         string `xml:",innerxml"`
+}
+
+// SecCaptionInfo is a Samsung sec:CaptionInfoEx: a subtitle file's URL.
+type SecCaptionInfo struct {
+	XMLName xml.Name `xml:"sec:CaptionInfoEx"`
+	Type    string   `xml:"sec:type,attr"`
+	URL     string   `xml:",chardata"`
 }
 
 // Object description

@@ -54,8 +54,9 @@ type dmsConfig struct {
 	TranscodeLogPattern string
 	// Renderer profiles; see dms.Profile.
 	Profiles []dms.Profile
-	// Subtitle languages kept first when a profile's MaxTracks leaves some
-	// out (ISO 639-2).
+	// Subtitle languages wanted first (ISO 639-2): kept first when a
+	// profile's MaxTracks leaves some out, and of a video's subtitle files
+	// offered first (renderers may show only the first).
 	PreferredSubtitleLanguages []string
 	// The file keeping where renderers stopped playing videos; empty: not
 	// kept.
