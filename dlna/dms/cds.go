@@ -292,6 +292,7 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 		Resolution: resolution,
 	})
 	if mimeType.IsVideo() {
+		item.SecDcmInfo = me.dcmInfo(cdsObject.Path, obj.Title)
 		if !me.NoTranscode {
 			item.Res = append(item.Res, transcodeResources(host, cdsObject.Path, resolution, resDuration)...)
 		}
@@ -487,7 +488,10 @@ func (me *contentDirectoryService) Handle(action string, argsXML []byte, r *http
 </Features>`},
 		}, nil
 	case "X_SetBookmark":
-		// just ignore
+		if err := me.setBookmark(argsXML); err != nil {
+			me.Logger.Info("X_SetBookmark", "error", err)
+			return nil, upnp.Errorf(upnp.ArgumentValueInvalidErrorCode, "%s", err.Error())
+		}
 		return [][2]string{}, nil
 	default:
 		return nil, upnp.InvalidActionError

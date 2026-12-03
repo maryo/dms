@@ -31,9 +31,11 @@ type Container struct {
 // Item description
 type Item struct {
 	Object
-	XMLName  xml.Name `xml:"item"`
-	Res      []Resource
-	InnerXML string `xml:",innerxml"`
+	XMLName xml.Name `xml:"item"`
+	Res     []Resource
+	// Samsung: where to resume, "CREATIONDATE=0,FOLDER=<title>,BM=<seconds>".
+	SecDcmInfo string `xml:"sec:dcmInfo,omitempty"`
+	InnerXML   string `xml:",innerxml"`
 }
 
 // Object description
