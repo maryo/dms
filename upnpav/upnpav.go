@@ -31,9 +31,18 @@ type Container struct {
 // Item description
 type Item struct {
 	Object
-	XMLName  xml.Name `xml:"item"`
-	Res      []Resource
-	InnerXML string `xml:",innerxml"`
+	XMLName xml.Name `xml:"item"`
+	Res     []Resource
+	// Samsung: subtitle files, the first shown.
+	SecCaptionInfoEx []SecCaptionInfo
+	InnerXML         string `xml:",innerxml"`
+}
+
+// SecCaptionInfo is a Samsung sec:CaptionInfoEx: a subtitle file's URL.
+type SecCaptionInfo struct {
+	XMLName xml.Name `xml:"sec:CaptionInfoEx"`
+	Type    string   `xml:"sec:type,attr"`
+	URL     string   `xml:",chardata"`
 }
 
 // Object description

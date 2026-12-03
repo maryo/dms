@@ -291,17 +291,14 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 		if !me.NoTranscode {
 			item.Res = append(item.Res, transcodeResources(host, cdsObject.Path, resolution, resDuration)...)
 		}
-		item.Res = append(item.Res, upnpav.Resource{
-			URL: (&url.URL{
-				Scheme: "http",
-				Host:   host,
-				Path:   subtitlePath,
-				RawQuery: url.Values{
-					"path": {cdsObject.Path},
-				}.Encode(),
-			}).String(),
-			ProtocolInfo: "http-get:*:text/srt:*",
-		})
+		for i, c := range me.captionsFor(cdsObject.Path) {
+			u := captionURL(host, cdsObject.Path, i)
+			item.Res = append(item.Res, upnpav.Resource{
+				URL:          u,
+				ProtocolInfo: "http-get:*:text/" + c.captionType() + ":*",
+			})
+			item.SecCaptionInfoEx = append(item.SecCaptionInfoEx, upnpav.SecCaptionInfo{Type: c.captionType(), URL: u})
+		}
 	}
 	if mimeType.IsVideo() || mimeType.IsImage() {
 		item.Res = append(item.Res, upnpav.Resource{

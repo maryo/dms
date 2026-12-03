@@ -53,6 +53,8 @@ type dmsConfig struct {
 	AllowedIpNets       []*net.IPNet `json:"-"` // Parsed IP networks, not directly from JSON
 	AllowDynamicStreams bool
 	TranscodeLogPattern string
+	// Subtitle languages wanted first (ISO 639-2).
+	PreferredSubtitleLanguages []string
 }
 
 func (config *dmsConfig) load(configPath string) {
@@ -290,12 +292,13 @@ func mainErr() error {
 			}
 			return icons
 		}(),
-		StallEventSubscribe: config.StallEventSubscribe,
-		NotifyInterval:      config.NotifyInterval,
-		IgnoreHidden:        config.IgnoreHidden,
-		IgnoreUnreadable:    config.IgnoreUnreadable,
-		IgnorePaths:         config.IgnorePaths,
-		AllowedIpNets:       config.AllowedIpNets,
+		StallEventSubscribe:        config.StallEventSubscribe,
+		NotifyInterval:             config.NotifyInterval,
+		IgnoreHidden:               config.IgnoreHidden,
+		IgnoreUnreadable:           config.IgnoreUnreadable,
+		IgnorePaths:                config.IgnorePaths,
+		AllowedIpNets:              config.AllowedIpNets,
+		PreferredSubtitleLanguages: config.PreferredSubtitleLanguages,
 	}
 	if err := dmsServer.Init(); err != nil {
 		slog.Error("error initing dms server", "error", err)

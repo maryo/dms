@@ -297,6 +297,9 @@ type Server struct {
 	Logger              *slog.Logger
 	eventingLogger      *slog.Logger
 	FS                  fs.FS
+	// Subtitle languages wanted first (ISO 639-2), e.g. of a video's
+	// subtitle files, for renderers that show only the first.
+	PreferredSubtitleLanguages []string
 }
 
 // UPnP SOAP service.
@@ -718,11 +721,6 @@ func (me *Server) serveIcon(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", time.Now(), bytes.NewReader(body))
 }
 
-func (me *Server) serveSubtitle(w http.ResponseWriter, r *http.Request) {
-	filePath := me.filePath(r.URL.Query().Get("path"))
-	subtitleFilePath := strings.TrimSuffix(filePath, filepath.Ext(filePath)) + ".srt"
-	http.ServeFileFS(w, r, me.FS, subtitleFilePath)
-}
 
 func (server *Server) contentDirectoryInitialEvent(urls []*url.URL, sid string) {
 	body := xmlMarshalOrPanic(upnp.PropertySet{
@@ -920,6 +918,9 @@ func (server *Server) initMux(mux *http.ServeMux) {
 					SupportRange:    true,
 				}.String())
 			}
+			if mimeType.IsVideo() {
+				server.setCaptionInfoHeader(w, r, filePath)
+			}
 			http.ServeFileFS(w, r, server.FS, filePath)
 			return
 		}
@@ -1112,7 +1113,8 @@ func didl_lite(chardata string) string {
 		` xmlns:dc="http://purl.org/dc/elements/1.1/"` +
 		` xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"` +
 		` xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/"` +
-		` xmlns:dlna="urn:schemas-dlna-org:metadata-1-0/">` +
+		` xmlns:dlna="urn:schemas-dlna-org:metadata-1-0/"` +
+		` xmlns:sec="http://www.sec.co.kr/">` +
 		chardata +
 		`</DIDL-Lite>`
 }
