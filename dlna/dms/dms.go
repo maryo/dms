@@ -920,6 +920,9 @@ func (server *Server) initMux(mux *http.ServeMux) {
 					SupportRange:    true,
 				}.String())
 			}
+			if mimeType.IsVideo() || mimeType.IsAudio() {
+				server.setMediaInfoHeader(w, r, filePath)
+			}
 			http.ServeFileFS(w, r, server.FS, filePath)
 			return
 		}
