@@ -16,7 +16,6 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -344,7 +343,7 @@ func (cache *fFprobeCache) save(path string) error {
 	cache.Lock()
 	items := cache.c.Items()
 	cache.Unlock()
-	f, err := ioutil.TempFile(filepath.Dir(path), filepath.Base(path))
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path))
 	if err != nil {
 		return err
 	}
@@ -355,15 +354,9 @@ func (cache *fFprobeCache) save(path string) error {
 		os.Remove(f.Name())
 		return err
 	}
-	if runtime.GOOS == "windows" {
-		err = os.Remove(path)
-		if err == os.ErrNotExist {
-			err = nil
-		}
-	}
-	if err == nil {
-		err = os.Rename(f.Name(), path)
-	}
+	// os.Rename replaces the file on Windows too (MoveFileEx with
+	// MOVEFILE_REPLACE_EXISTING), so the cache is never missing on disk.
+	err = os.Rename(f.Name(), path)
 	if err == nil {
 		slog.Info("saved cache", "count", len(items))
 	} else {
