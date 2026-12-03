@@ -7,7 +7,7 @@ import (
 
 func TestBookmarks(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "sub", "bookmarks.json")
-	b, err := LoadBookmarks(p)
+	b, err := LoadBookmarks(p, DefaultBookmarkMinSeconds)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -15,7 +15,7 @@ func TestBookmarks(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.Set("Show/e2.mkv", 10) // too early to keep
-	again, err := LoadBookmarks(p)
+	again, err := LoadBookmarks(p, DefaultBookmarkMinSeconds)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,6 +28,11 @@ func TestBookmarks(t *testing.T) {
 	again.Set("Show/e1.mkv", 0) // played to the end
 	if got := again.Get("Show/e1.mkv"); got != 0 {
 		t.Errorf("cleared: %d", got)
+	}
+	low, _ := LoadBookmarks(filepath.Join(t.TempDir(), "b.json"), 5)
+	low.Set("x", 10)
+	if low.Get("x") != 10 {
+		t.Error("minimum 5: 10 s kept")
 	}
 	var none *Bookmarks
 	if none.Get("x") != 0 {

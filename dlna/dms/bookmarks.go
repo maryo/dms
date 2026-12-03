@@ -18,13 +18,20 @@ import (
 // kept in a JSON file: object path → seconds.
 type Bookmarks struct {
 	path string
-	mu   sync.Mutex
-	pos  map[string]int
+	// Positions under this (stopped right at the start, or played to the
+	// end) remove the bookmark.
+	minSeconds int
+	mu         sync.Mutex
+	pos        map[string]int
 }
 
-// LoadBookmarks reads the bookmarks file, if there is one yet.
-func LoadBookmarks(path string) (*Bookmarks, error) {
-	b := &Bookmarks{path: path, pos: make(map[string]int)}
+// DefaultBookmarkMinSeconds is MiniDLNA's.
+const DefaultBookmarkMinSeconds = 30
+
+// LoadBookmarks reads the bookmarks file, if there is one yet; positions
+// under minSeconds remove a bookmark.
+func LoadBookmarks(path string, minSeconds int) (*Bookmarks, error) {
+	b := &Bookmarks{path: path, minSeconds: minSeconds, pos: make(map[string]int)}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return b, nil
@@ -48,13 +55,12 @@ func (b *Bookmarks) Get(objectPath string) int {
 	return b.pos[objectPath]
 }
 
-// Set keeps the position and saves the file; positions under 30 seconds
-// (stopped right at the start, or played to the end) remove the bookmark,
-// as MiniDLNA does.
+// Set keeps the position and saves the file; positions under the minimum
+// remove the bookmark.
 func (b *Bookmarks) Set(objectPath string, seconds int) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if seconds < 30 {
+	if seconds < b.minSeconds || seconds <= 0 {
 		if _, ok := b.pos[objectPath]; !ok {
 			return nil
 		}

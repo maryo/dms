@@ -56,6 +56,9 @@ type dmsConfig struct {
 	// The file keeping where renderers stopped playing videos; empty: not
 	// kept.
 	BookmarksPath string
+	// Positions under this many seconds remove a bookmark (stopped right at
+	// the start, or played to the end).
+	BookmarkMinSeconds int
 }
 
 func (config *dmsConfig) load(configPath string) {
@@ -141,6 +144,7 @@ func mainErr() error {
 	fFprobeCachePath := flag.String("fFprobeCachePath", config.FFprobeCachePath, "path to FFprobe cache file")
 	configFilePath := flag.String("config", "", "json configuration file")
 	bookmarksPath := flag.String("bookmarks", "", "file to keep where renderers stopped playing videos (Samsung TVs resume from there)")
+	flag.IntVar(&config.BookmarkMinSeconds, "bookmarkMinSeconds", dms.DefaultBookmarkMinSeconds, "positions under this many seconds remove a bookmark")
 	allowedIps := flag.String("allowedIps", "", "allowed ip of clients, separated by comma")
 	forceTranscodeTo := flag.String("forceTranscodeTo", config.ForceTranscodeTo, "force transcoding to certain format, supported: 'chromecast', 'vp8', 'web'")
 	transcodeLogPattern := flag.String("transcodeLogPattern", "", "pattern where to write transcode logs to. The [tsname] placeholder is replaced with the name of the item currently being played. The default is $HOME/.dms/log/[tsname]")
@@ -209,10 +213,10 @@ func mainErr() error {
 	var bookmarks *dms.Bookmarks
 	if config.BookmarksPath != "" {
 		var err error
-		if bookmarks, err = dms.LoadBookmarks(config.BookmarksPath); err != nil {
+		if bookmarks, err = dms.LoadBookmarks(config.BookmarksPath, config.BookmarkMinSeconds); err != nil {
 			return fmt.Errorf("bookmarks: %w", err)
 		}
-		logger.Info("bookmarks", "path", config.BookmarksPath)
+		logger.Info("bookmarks", "path", config.BookmarksPath, "min_seconds", config.BookmarkMinSeconds)
 	}
 
 	dmsServer := &dms.Server{
