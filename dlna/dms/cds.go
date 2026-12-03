@@ -338,7 +338,9 @@ func (me *contentDirectoryService) readContainer(
 	if err != nil {
 		return
 	}
-	sort.Sort(sfis)
+	if !(path.Clean(o.Path) == "." && me.roots != nil) { // the folders served keep their order
+		sort.Sort(sfis)
+	}
 	for _, fi := range sfis.fileInfoSlice {
 		child := object{path.Join(o.Path, fi.Name()), me.RootObjectPath}
 		obj, err := me.cdsObjectToUpnpavObject(child, fi, host, userAgent)

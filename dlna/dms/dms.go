@@ -302,6 +302,10 @@ type Server struct {
 	// Subtitle languages kept first when a profile's MaxTracks leaves some
 	// out (ISO 639-2).
 	PreferredSubtitleLanguages []string
+	// Folders served side by side as top level folders, in this order,
+	// instead of RootObjectPath's content.
+	Roots []Root
+	roots *rootsFS
 }
 
 // UPnP SOAP service.
@@ -689,6 +693,13 @@ func (s *Server) filePath(_path string) string {
 // realFilePath returns the path on the real filesystem for a path returned by
 // filePath, for external tools that don't read through Server.FS.
 func (s *Server) realFilePath(fsPath string) string {
+	if s.roots != nil {
+		p, err := s.roots.realPath(fsPath)
+		if err != nil {
+			return "" // nothing there
+		}
+		return p
+	}
 	return filepath.Join(s.rootPath, filepath.FromSlash(fsPath))
 }
 
@@ -1001,6 +1012,12 @@ func (s *Server) initServices() (err error) {
 }
 
 func (srv *Server) Init() (err error) {
+	if srv.FS == nil && len(srv.Roots) > 0 {
+		if srv.roots, err = newRootsFS(srv.Roots); err != nil {
+			return
+		}
+		srv.FS = srv.roots
+	}
 	if srv.FS == nil {
 		fsys := os.DirFS(srv.RootObjectPath)
 		srv.FS = fsys
