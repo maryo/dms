@@ -270,14 +270,18 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 		// Capacity: 1 for raw, 1 for icon, plus transcodes.
 		Res: make([]upnpav.Resource, 0, 2+len(transcodes)),
 	}
+	resQuery := url.Values{"path": {cdsObject.Path}}
+	if p := me.profileForUserAgent(userAgent); p != nil && p.MaxTracks > 0 && mimeType.IsVideo() {
+		// The renderer may not send its User-Agent when it fetches the
+		// file, so the profile goes in the URL.
+		resQuery.Set("profile", p.Name)
+	}
 	item.Res = append(item.Res, upnpav.Resource{
 		URL: (&url.URL{
-			Scheme: "http",
-			Host:   host,
-			Path:   resPath,
-			RawQuery: url.Values{
-				"path": {cdsObject.Path},
-			}.Encode(),
+			Scheme:   "http",
+			Host:     host,
+			Path:     resPath,
+			RawQuery: resQuery.Encode(),
 		}).String(),
 		ProtocolInfo: fmt.Sprintf("http-get:*:%s:%s", mimeType, dlna.ContentFeatures{
 			SupportRange: true,

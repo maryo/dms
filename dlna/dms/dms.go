@@ -297,6 +297,11 @@ type Server struct {
 	Logger              *slog.Logger
 	eventingLogger      *slog.Logger
 	FS                  fs.FS
+	// Renderer profiles, the first matching a client's User-Agent applies.
+	Profiles []Profile
+	// Subtitle languages kept first when a profile's MaxTracks leaves some
+	// out (ISO 639-2).
+	PreferredSubtitleLanguages []string
 }
 
 // UPnP SOAP service.
@@ -919,6 +924,9 @@ func (server *Server) initMux(mux *http.ServeMux) {
 					SupportTimeSeek: true,
 					SupportRange:    true,
 				}.String())
+			}
+			if mimeType.IsVideo() && server.serveTrackLimited(w, r, filePath) {
+				return
 			}
 			http.ServeFileFS(w, r, server.FS, filePath)
 			return

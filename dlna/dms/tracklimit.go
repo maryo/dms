@@ -1,0 +1,76 @@
+package dms
+
+import (
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/anacrolix/dms/tracklimit"
+)
+
+// Profile is what a kind of renderer can take, found by its User-Agent.
+type Profile struct {
+	Name string
+	// Matches when the User-Agent of its browse requests contains this.
+	UserAgent string
+	// The most tracks in one Matroska file; files with more are served
+	// with fewer subtitle tracks (see package tracklimit). 0 for no limit.
+	MaxTracks int
+}
+
+// profileForUserAgent is the first profile matching, nil for none.
+func (s *Server) profileForUserAgent(userAgent string) *Profile {
+	for i := range s.Profiles {
+		p := &s.Profiles[i]
+		if p.UserAgent != "" && strings.Contains(userAgent, p.UserAgent) {
+			return p
+		}
+	}
+	return nil
+}
+
+func (s *Server) profileByName(name string) *Profile {
+	if name == "" {
+		return nil
+	}
+	for i := range s.Profiles {
+		if s.Profiles[i].Name == name {
+			return &s.Profiles[i]
+		}
+	}
+	return nil
+}
+
+// serveTrackLimited serves the Matroska file with fewer tracks if the
+// profile named in the request takes fewer than it has; false if it served
+// nothing (the file is to be served as it is).
+func (s *Server) serveTrackLimited(w http.ResponseWriter, r *http.Request, path string) bool {
+	p := s.profileByName(r.URL.Query().Get("profile"))
+	if p == nil || p.MaxTracks <= 0 {
+		return false
+	}
+	f, err := s.FS.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	rs, ok := f.(io.ReadSeeker)
+	if !ok {
+		return false
+	}
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() {
+		return false
+	}
+	rules := tracklimit.Rules{MaxTracks: p.MaxTracks, PreferredSubtitleLanguages: s.PreferredSubtitleLanguages}
+	patched, ok, err := tracklimit.Patched(rs, rules)
+	if err != nil {
+		s.Logger.Info("track limit: serving the file as it is", "path", path, "error", err)
+		return false
+	}
+	if !ok {
+		return false
+	}
+	http.ServeContent(w, r, fi.Name(), fi.ModTime(), patched)
+	return true
+}

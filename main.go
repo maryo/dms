@@ -53,6 +53,11 @@ type dmsConfig struct {
 	AllowedIpNets       []*net.IPNet `json:"-"` // Parsed IP networks, not directly from JSON
 	AllowDynamicStreams bool
 	TranscodeLogPattern string
+	// Renderer profiles; see dms.Profile.
+	Profiles []dms.Profile
+	// Subtitle languages kept first when a profile's MaxTracks leaves some
+	// out (ISO 639-2).
+	PreferredSubtitleLanguages []string
 }
 
 func (config *dmsConfig) load(configPath string) {
@@ -193,6 +198,12 @@ func mainErr() error {
 	if config.AllowDynamicStreams {
 		logger.Info("dynamic streams ARE allowed")
 	}
+	for _, p := range config.Profiles {
+		logger.Info("profile", "name", p.Name, "user_agent", p.UserAgent, "max_tracks", p.MaxTracks)
+	}
+	if len(config.PreferredSubtitleLanguages) > 0 {
+		logger.Info("preferred subtitle languages", "languages", config.PreferredSubtitleLanguages)
+	}
 
 	cache := &fFprobeCache{
 		c: rrcache.New(64 << 20),
@@ -290,12 +301,14 @@ func mainErr() error {
 			}
 			return icons
 		}(),
-		StallEventSubscribe: config.StallEventSubscribe,
-		NotifyInterval:      config.NotifyInterval,
-		IgnoreHidden:        config.IgnoreHidden,
-		IgnoreUnreadable:    config.IgnoreUnreadable,
-		IgnorePaths:         config.IgnorePaths,
-		AllowedIpNets:       config.AllowedIpNets,
+		StallEventSubscribe:        config.StallEventSubscribe,
+		NotifyInterval:             config.NotifyInterval,
+		IgnoreHidden:               config.IgnoreHidden,
+		IgnoreUnreadable:           config.IgnoreUnreadable,
+		IgnorePaths:                config.IgnorePaths,
+		AllowedIpNets:              config.AllowedIpNets,
+		Profiles:                   config.Profiles,
+		PreferredSubtitleLanguages: config.PreferredSubtitleLanguages,
 	}
 	if err := dmsServer.Init(); err != nil {
 		slog.Error("error initing dms server", "error", err)
