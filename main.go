@@ -217,7 +217,7 @@ func mainErr() error {
 	}
 	for _, p := range config.Profiles {
 		logger.Info("profile", "name", p.Name, "user_agent", p.UserAgent, "max_tracks", p.MaxTracks,
-			"plain_subtitles", p.PlainSubtitles)
+			"plain_subtitles", p.PlainSubtitles, "subtitle_charset", p.SubtitleCharset)
 	}
 	if len(config.PreferredSubtitleLanguages) > 0 {
 		logger.Info("preferred subtitle languages", "languages", config.PreferredSubtitleLanguages)

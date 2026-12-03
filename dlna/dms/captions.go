@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/text/encoding/htmlindex"
+	"golang.org/x/text/encoding/unicode"
 )
 
 // A caption is a subtitle file next to a video: named as the video, then
@@ -148,14 +149,24 @@ func (me *Server) serveSubtitle(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "subtitles: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if p := me.profileByName(r.URL.Query().Get("profile")); p != nil && p.PlainSubtitles && c.captionType() == "srt" {
-		text = plainSRT(text)
+	charset := "utf-8"
+	if p := me.profileByName(r.URL.Query().Get("profile")); p != nil {
+		if p.PlainSubtitles && c.captionType() == "srt" {
+			text = plainSRT(text)
+		}
+		if p.SubtitleCharset != "" {
+			if text, charset, err = fromUTF8(text, p.SubtitleCharset); err != nil {
+				me.Logger.Info("subtitles", "path", c.Path, "error", err)
+				http.Error(w, "subtitles: "+err.Error(), http.StatusInternalServerError)
+				return
+			}
+		}
 	}
 	contentType := "text/srt"
 	if c.captionType() == "smi" {
 		contentType = "smi/caption"
 	}
-	w.Header().Set("Content-Type", contentType+"; charset=utf-8")
+	w.Header().Set("Content-Type", contentType+"; charset="+charset)
 	w.Header().Set("Content-Length", strconv.Itoa(len(text)))
 	if r.Method != http.MethodHead {
 		w.Write(text)
@@ -191,9 +202,12 @@ func (me *Server) captionText(c caption) ([]byte, error) {
 
 var fontTags = regexp.MustCompile(`(?i)</?font[^>]*>`)
 
-// toUTF8 is data as UTF-8: as it is if it is UTF-8, else read as
-// SubtitleFallbackCharset (as it is without one).
+// toUTF8 is data as UTF-8: as it is if it is UTF-8, UTF-16 by its byte
+// order mark, else read as SubtitleFallbackCharset (as it is without one).
 func (me *Server) toUTF8(data []byte) ([]byte, error) {
+	if bytes.HasPrefix(data, []byte{0xFF, 0xFE}) || bytes.HasPrefix(data, []byte{0xFE, 0xFF}) {
+		return unicode.UTF16(unicode.LittleEndian, unicode.ExpectBOM).NewDecoder().Bytes(data)
+	}
 	if utf8.Valid(data) || me.SubtitleFallbackCharset == "" {
 		return data, nil
 	}
@@ -204,10 +218,35 @@ func (me *Server) toUTF8(data []byte) ([]byte, error) {
 	return enc.NewDecoder().Bytes(data)
 }
 
-// Markup in srt files: HTML-like tags (<i>, <font color="...">) and ASS
-// override blocks ({\an8}, {\i1}).
+// fromUTF8 is UTF-8 text in the charset, and the charset's name;
+// characters the charset hasn't become "?".
+func fromUTF8(text []byte, charset string) ([]byte, string, error) {
+	enc, err := htmlindex.Get(charset)
+	if err != nil {
+		return nil, "", fmt.Errorf("SubtitleCharset %q: %w", charset, err)
+	}
+	name, _ := htmlindex.Name(enc)
+	if name == "utf-8" {
+		return text, name, nil
+	}
+	e := enc.NewEncoder()
+	var out bytes.Buffer
+	for _, r := range string(bytes.TrimPrefix(text, []byte("\xef\xbb\xbf"))) {
+		if b, err := e.String(string(r)); err == nil {
+			out.WriteString(b)
+		} else {
+			out.WriteByte('?')
+		}
+	}
+	return out.Bytes(), name, nil
+}
+
+// Markup in srt files: the tags players take (<i>, <font color="...">,
+// WebVTT's <c.yellow> and <v Name>), opening or closing, paired or not,
+// and ASS override blocks ({\an8}, {\i1}). Other text in angle brackets
+// is text: srt has no escapes.
 var (
-	srtTags     = regexp.MustCompile(`</?[A-Za-z][^<>]*>`)
+	srtTags     = regexp.MustCompile(`(?i)</?(?:i|b|u|s|font|span|ruby|rt|c|v)(?:[\s.][^<>]*)?>`)
 	srtOverride = regexp.MustCompile(`\{\\[^{}]*\}`)
 )
 

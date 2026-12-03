@@ -49,8 +49,8 @@ func TestLanguageTag(t *testing.T) {
 }
 
 func TestPlainSRT(t *testing.T) {
-	in := "1\r\n00:00:01,000 --> 00:00:02,000\r\n<i>kurzíva</i> <font color=\"#ff0\">žlutě</font> {\\an8}{\\i1}nahoře{\\i0}\r\n<B>a < b > c</B> & 3 <4\r\n"
-	want := "1\r\n00:00:01,000 --> 00:00:02,000\r\nkurzíva žlutě nahoře\r\na < b > c & 3 <4\r\n"
+	in := "1\r\n00:00:01,000 --> 00:00:02,000\r\n<i>kurzíva</i> <font color=\"#ff0\">žlutě</font> {\\an8}{\\i1}nahoře{\\i0}\r\n<B>a < b > c</B> & 3 <4 </i><c.yellow>vtt</c> <v Bob>ahoj <Ahoj> <br>\r\n"
+	want := "1\r\n00:00:01,000 --> 00:00:02,000\r\nkurzíva žlutě nahoře\r\na < b > c & 3 <4 vtt ahoj <Ahoj> <br>\r\n"
 	if got := string(plainSRT([]byte(in))); got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
@@ -70,5 +70,19 @@ func TestToUTF8(t *testing.T) {
 	}
 	if _, err := (&Server{SubtitleFallbackCharset: "nonsense"}).toUTF8(cp1250); err == nil {
 		t.Error("an unknown charset: error")
+	}
+}
+
+func TestUTF16AndFromUTF8(t *testing.T) {
+	utf16le := []byte{0xFF, 0xFE, 0x0C, 0x01, 'a', 0} // BOM, "Ča"
+	if got, err := (&Server{}).toUTF8(utf16le); err != nil || string(got) != "Ča" {
+		t.Errorf("UTF-16: %q %v", got, err)
+	}
+	got, name, err := fromUTF8([]byte("\xef\xbb\xbfČeština €✓"), "windows-1250")
+	if err != nil || name != "windows-1250" || string(got) != "\xc8e\x9atina \x80?" {
+		t.Errorf("to windows-1250: %q %s %v", got, name, err)
+	}
+	if got, name, _ := fromUTF8([]byte("x"), "UTF-8"); string(got) != "x" || name != "utf-8" {
+		t.Errorf("to UTF-8: %q %s", got, name)
 	}
 }

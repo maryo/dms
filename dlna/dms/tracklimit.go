@@ -19,6 +19,9 @@ type Profile struct {
 	// Subtitle files without markup (<i>, <font ...>, {\an8}): for
 	// renderers that show it as text, or show none of it anyway.
 	PlainSubtitles bool
+	// The character set subtitle files are sent in (e.g. "windows-1250"),
+	// for renderers that don't take UTF-8; UTF-8 when empty.
+	SubtitleCharset string
 }
 
 // profileForUserAgent is the first profile matching, nil for none.
