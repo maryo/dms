@@ -33,7 +33,7 @@ import (
 var defaultIcon []byte
 
 type dmsConfig struct {
-	Path                string
+	Path                mediaPaths
 	IfName              string
 	Http                string
 	FriendlyName        string
@@ -72,7 +72,6 @@ func (config *dmsConfig) load(configPath string) {
 
 // default config
 var config = &dmsConfig{
-	Path:             "",
 	IfName:           "",
 	Http:             ":1338",
 	FriendlyName:     "",
@@ -128,7 +127,7 @@ func main() {
 }
 
 func mainErr() error {
-	path := flag.String("path", config.Path, "browse root path")
+	path := flag.String("path", config.Path.Single, "browse root path (several, named: the JSON config)")
 	ifName := flag.String("ifname", config.IfName, "specific SSDP network interface")
 	http := flag.String("http", config.Http, "http server port")
 	friendlyName := flag.String("friendlyName", config.FriendlyName, "server friendly name")
@@ -157,7 +156,7 @@ func mainErr() error {
 
 	logger := slog.Default()
 
-	config.Path, _ = filepath.Abs(*path)
+	config.Path.Single, _ = filepath.Abs(*path)
 	config.IfName = *ifName
 	config.Http = *http
 	config.FriendlyName = *friendlyName
@@ -189,7 +188,13 @@ func mainErr() error {
 
 	logger.Info("device icon sizes", "sizes", config.DeviceIconSizes)
 	logger.Info("allowed ip nets", "nets", config.AllowedIpNets)
-	logger.Info("serving folder", "path", config.Path)
+	if len(config.Path.Roots) > 0 {
+		for _, r := range config.Path.Roots {
+			logger.Info("serving folder", "path", r.Path, "name", r.Label)
+		}
+	} else {
+		logger.Info("serving folder", "path", config.Path.Single)
+	}
 	if config.AllowDynamicStreams {
 		logger.Info("dynamic streams ARE allowed")
 	}
@@ -250,7 +255,8 @@ func mainErr() error {
 			return conn
 		}(),
 		FriendlyName:        config.FriendlyName,
-		RootObjectPath:      filepath.Clean(config.Path),
+		RootObjectPath:      filepath.Clean(config.Path.Single),
+		Roots:               config.Path.Roots,
 		FFProbeCache:        cache,
 		LogHeaders:          config.LogHeaders,
 		NoTranscode:         config.NoTranscode,
