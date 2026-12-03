@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - fork
   pull_request:
 
 permissions:
