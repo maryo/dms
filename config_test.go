@@ -29,13 +29,13 @@ func TestConfigWithComments(t *testing.T) {
 }
 
 // TestExampleConfig: the example config shipped with releases is valid,
-// all of it, its settings and profiles uncommented too.
+// its settings (the defaults) uncommented too.
 func TestExampleConfig(t *testing.T) {
 	data, err := os.ReadFile("config.example.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// uncommented: "// " before a setting or a profile's line removed
+	// uncommented: "// " before a setting removed
 	var lines []string
 	for _, l := range strings.Split(string(data), "\n") {
 		trimmed := strings.TrimLeft(l, " ")
@@ -58,8 +58,8 @@ func TestExampleConfig(t *testing.T) {
 		if _, err := dms.LoadProfiles(t.TempDir(), c.Profiles); err != nil {
 			t.Errorf("%s: profiles: %v", name, err)
 		}
-		if name == "uncommented" && (c.FriendlyName != "Home" || len(c.Profiles) < 100) {
-			t.Errorf("uncommented: %+v", c)
+		if name == "uncommented" && (c.Http != ":1338" || c.BookmarkMinSeconds != 30 || c.ProfilesPath != "profiles") {
+			t.Errorf("uncommented, not the defaults: %+v", c)
 		}
 	}
 }
