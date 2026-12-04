@@ -170,6 +170,7 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 	cdsObject object,
 	fileInfo fs.FileInfo,
 	host, userAgent string,
+	profile *Profile,
 ) (ret interface{}, err error) {
 	entryFilePath := cdsObject.FilePath()
 	ignored, err := me.IgnorePath(entryFilePath)
@@ -284,11 +285,10 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 		Res: make([]upnpav.Resource, 0, 2+len(transcodes)),
 	}
 	resQuery := url.Values{"path": {cdsObject.Path}}
-	profile := me.profileForUserAgent(userAgent)
-	if p := profile; p != nil && (mimeType.IsVideo() || p.MimeTypes[string(mimeType)] != "") {
+	if profile.Name != "" && (mimeType.IsVideo() || mimeType.IsAudio()) {
 		// The renderer may not send its User-Agent when it fetches the
 		// file, so the profile goes in the URL.
-		resQuery.Set("profile", p.Name)
+		resQuery.Set("profile", profile.Name)
 	}
 	// For a renderer whose profile says it doesn't play the file, only the
 	// transcode: offered the file too, an older Samsung TV took the file,
@@ -303,7 +303,7 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 			size = byteSeekSize(rate, plan.duration)
 		}
 		item.Res = append(item.Res, profileTranscodeResource(host, resQuery, profile,
-			plan.dlnaProfileName(me.transcodeAudioArgs()), resolution, resDuration, size, rate))
+			plan.dlnaProfileName(), resolution, resDuration, size, rate))
 	} else {
 		item.Res = append(item.Res, upnpav.Resource{
 			URL: (&url.URL{
@@ -312,7 +312,7 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 				Path:     resPath,
 				RawQuery: resQuery.Encode(),
 			}).String(),
-			ProtocolInfo: fmt.Sprintf("http-get:*:%s:%s", profile.mimeType(mimeType), dlna.ContentFeatures{
+			ProtocolInfo: fmt.Sprintf("http-get:*:%s:%s", me.mimeTypeFor(profile, entryFilePath, mimeType), dlna.ContentFeatures{
 				SupportRange: true,
 			}.String()),
 			Bitrate:    nativeBitrate,
@@ -326,7 +326,7 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 		if !me.NoTranscode && !transcoded {
 			item.Res = append(item.Res, transcodeResources(host, cdsObject.Path, resolution, resDuration)...)
 		}
-		captions := me.captionsFor(cdsObject.Path, transcoded)
+		captions := me.captionsFor(cdsObject.Path, transcoded, profile)
 		if transcoded && plan.burnIn >= 0 {
 			captions = nil // subtitles burnt into the video: no others over them
 		}
@@ -363,6 +363,7 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 func (me *contentDirectoryService) readContainer(
 	o object,
 	host, userAgent string,
+	profile *Profile,
 ) (ret []interface{}, err error) {
 	sfis := sortableFileInfoSlice{
 		// TODO(anacrolix): Dig up why this special cast was added.
@@ -377,7 +378,7 @@ func (me *contentDirectoryService) readContainer(
 	}
 	for _, fi := range sfis.fileInfoSlice {
 		child := object{path.Join(o.Path, fi.Name()), me.RootObjectPath}
-		obj, err := me.cdsObjectToUpnpavObject(child, fi, host, userAgent)
+		obj, err := me.cdsObjectToUpnpavObject(child, fi, host, userAgent, profile)
 		if err != nil {
 			me.Logger.Info("error with object", "path", child.FilePath(), "error", err)
 			continue
@@ -414,6 +415,10 @@ func (me *contentDirectoryService) objectFromID(id string) (o object, err error)
 func (me *contentDirectoryService) Handle(action string, argsXML []byte, r *http.Request) ([][2]string, error) {
 	host := r.Host
 	userAgent := r.UserAgent()
+	var profile *Profile
+	if action == "Browse" {
+		profile = me.profileFor(r)
+	}
 	switch action {
 	case "GetSystemUpdateID":
 		return [][2]string{
@@ -436,7 +441,7 @@ func (me *contentDirectoryService) Handle(action string, argsXML []byte, r *http
 		case "BrowseDirectChildren":
 			var objs []interface{}
 			if me.OnBrowseDirectChildren == nil {
-				objs, err = me.readContainer(obj, host, userAgent)
+				objs, err = me.readContainer(obj, host, userAgent, profile)
 			} else {
 				objs, err = me.OnBrowseDirectChildren(obj.Path, obj.RootObjectPath, host, userAgent)
 			}
@@ -479,7 +484,7 @@ func (me *contentDirectoryService) Handle(action string, argsXML []byte, r *http
 					}
 					return nil, err
 				}
-				ret, err = me.cdsObjectToUpnpavObject(obj, fileInfo, host, userAgent)
+				ret, err = me.cdsObjectToUpnpavObject(obj, fileInfo, host, userAgent, profile)
 			} else {
 				ret, err = me.OnBrowseMetadata(obj.Path, obj.RootObjectPath, host, userAgent)
 			}

@@ -53,22 +53,15 @@ type dmsConfig struct {
 	AllowedIpNets       []*net.IPNet `json:"-"` // Parsed IP networks, not directly from JSON
 	AllowDynamicStreams bool
 	TranscodeLogPattern string
-	// Renderer profiles; see dms.Profile.
-	Profiles []dms.Profile
-	// Subtitle languages wanted first (ISO 639-2): kept first when a
-	// profile's MaxTracks leaves some out, and of a video's subtitle files
-	// offered first (renderers may show only the first).
-	PreferredSubtitleLanguages []string
+	// Renderer settings (see dms.Profile), for all renderers; profiles
+	// override them for some.
+	ProfileDefaults json.RawMessage
+	// The folder of the profiles' files (see dms.LoadProfiles), relative to
+	// the config file's; default "profiles".
+	ProfilesPath string
 	// The character set of subtitle files that aren't UTF-8 (e.g.
-	// "windows-1250"); they are sent as UTF-8.
-	SubtitleFallbackCharset string
-	// Whether to transcode what a profile's renderer doesn't play (its
-	// Video, Audio); a profile's Transcode overrides it. Off by default.
-	Transcode bool
-	// ffmpeg arguments for video and audio a profile's renderer doesn't
-	// play (default: H.264 by libx264, medium, CRF 18; AC3 640k).
-	TranscodeVideo []string
-	TranscodeAudio []string
+	// "windows-1250").
+	SubtitleFileCharset string
 	// The file keeping where renderers stopped playing videos; empty: not
 	// kept.
 	BookmarksPath string
@@ -92,10 +85,16 @@ func (config *dmsConfig) load(configPath string) {
 	}
 	data, err = hujson.Standardize(data)
 	if err == nil {
-		err = json.Unmarshal(data, &config)
+		// settings misspelt, or no longer known, are said, then left out
+		d := json.NewDecoder(bytes.NewReader(data))
+		d.DisallowUnknownFields()
+		if err = d.Decode(&config); err != nil && strings.HasPrefix(err.Error(), "json: unknown field") {
+			slog.Error("config", "config_file", configPath, "error", err)
+			err = json.Unmarshal(data, &config)
+		}
 	}
 	if err != nil {
-		slog.Info("config error", "error", err)
+		slog.Error("config", "config_file", configPath, "error", err)
 		return
 	}
 }
@@ -232,12 +231,19 @@ func mainErr() error {
 	if config.AllowDynamicStreams {
 		logger.Info("dynamic streams ARE allowed")
 	}
-	for _, p := range config.Profiles {
-		logger.Info("profile", "name", p.Name, "user_agent", p.UserAgent, "max_tracks", p.MaxTracks,
-			"plain_subtitles", p.PlainSubtitles, "subtitle_charset", p.SubtitleCharset)
+	profilesPath := config.ProfilesPath
+	if profilesPath == "" {
+		profilesPath = "profiles"
 	}
-	if len(config.PreferredSubtitleLanguages) > 0 {
-		logger.Info("preferred subtitle languages", "languages", config.PreferredSubtitleLanguages)
+	if !filepath.IsAbs(profilesPath) && *configFilePath != "" {
+		profilesPath = filepath.Join(filepath.Dir(*configFilePath), profilesPath)
+	}
+	defaultProfile, profiles, err := dms.LoadProfiles(profilesPath, config.ProfileDefaults)
+	if err != nil {
+		logger.Error("profiles", "path", profilesPath, "error", err)
+	}
+	for _, p := range profiles {
+		logger.Info("profile", "name", p.Name, "match", p.Match)
 	}
 
 	cache := &fFprobeCache{
@@ -347,20 +353,17 @@ func mainErr() error {
 			}
 			return icons
 		}(),
-		StallEventSubscribe:        config.StallEventSubscribe,
-		NotifyInterval:             config.NotifyInterval,
-		IgnoreHidden:               config.IgnoreHidden,
-		IgnoreUnreadable:           config.IgnoreUnreadable,
-		IgnorePaths:                config.IgnorePaths,
-		AllowedIpNets:              config.AllowedIpNets,
-		Profiles:                   config.Profiles,
-		PreferredSubtitleLanguages: config.PreferredSubtitleLanguages,
-		SubtitleFallbackCharset:    config.SubtitleFallbackCharset,
-		Transcode:                  config.Transcode,
-		TranscodeVideo:             config.TranscodeVideo,
-		TranscodeAudio:             config.TranscodeAudio,
-		ThumbnailCachePath:         config.ThumbnailCachePath,
-		SubtitleCachePath:          config.SubtitleCachePath,
+		StallEventSubscribe: config.StallEventSubscribe,
+		NotifyInterval:      config.NotifyInterval,
+		IgnoreHidden:        config.IgnoreHidden,
+		IgnoreUnreadable:    config.IgnoreUnreadable,
+		IgnorePaths:         config.IgnorePaths,
+		AllowedIpNets:       config.AllowedIpNets,
+		Profiles:            profiles,
+		DefaultProfile:      defaultProfile,
+		SubtitleFileCharset: config.SubtitleFileCharset,
+		ThumbnailCachePath:  config.ThumbnailCachePath,
+		SubtitleCachePath:   config.SubtitleCachePath,
 	}
 	if err := dmsServer.Init(); err != nil {
 		slog.Error("error initing dms server", "error", err)
@@ -375,7 +378,7 @@ func mainErr() error {
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
 	<-sigs
-	err := dmsServer.Close()
+	err = dmsServer.Close()
 	if err != nil {
 		slog.Error("error closing dms server", "error", err)
 		os.Exit(1)

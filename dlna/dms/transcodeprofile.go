@@ -42,9 +42,9 @@ func (f VideoFormat) plays(codec, profile string, level int) bool {
 // as the original looks (the CRF sets the quality, the preset mostly the
 // size), and AC3, which keeps 5.1.
 var (
-	DefaultTranscodeVideo = []string{"-c:v", "libx264", "-preset", "medium", "-crf", "18",
+	DefaultTranscodeVideoArgs = []string{"-c:v", "libx264", "-preset", "medium", "-crf", "18",
 		"-pix_fmt", "yuv420p", "-profile:v", "high", "-level:v", "4.1", "-maxrate", "40M", "-bufsize", "80M"}
-	DefaultTranscodeAudio = []string{"-c:a", "ac3", "-b:a", "640k"}
+	DefaultTranscodeAudioArgs = []string{"-c:a", "ac3", "-b:a", "640k"}
 )
 
 // profileTranscode is the transcode= of res URLs transcoding for the
@@ -87,8 +87,12 @@ type transcodePlan struct {
 	audioDefault                   bool
 	audioCodec                     string
 	transcodeVideo, transcodeAudio bool
-	duration                       time.Duration
-	bitrate                        int64 // the file's, bits per second; 0 if unknown
+	// Into MPEG-TS, though nothing is transcoded: the renderer doesn't
+	// take the container.
+	remux                bool
+	videoArgs, audioArgs []string // ffmpeg's, for what is transcoded
+	duration             time.Duration
+	bitrate              int64 // the file's, bits per second; 0 if unknown
 	// An image subtitle stream burnt into the video; -1 for none.
 	burnIn int
 }
@@ -96,13 +100,13 @@ type transcodePlan struct {
 // dlnaProfileName is the DLNA profile of the MPEG-TS made, by its audio:
 // renderers (older Samsung TVs) skip a transcode without one. The names
 // are Jellyfin's for H.264 in MPEG-TS.
-func (p transcodePlan) dlnaProfileName(audioArgs []string) string {
+func (p transcodePlan) dlnaProfileName() string {
 	audio := p.audioCodec
 	if p.transcodeAudio {
 		audio = ""
-		for i, a := range audioArgs {
-			if (a == "-c:a" || a == "-acodec" || a == "-codec:a") && i+1 < len(audioArgs) {
-				audio = audioArgs[i+1]
+		for i, a := range p.audioArgs {
+			if (a == "-c:a" || a == "-acodec" || a == "-codec:a") && i+1 < len(p.audioArgs) {
+				audio = p.audioArgs[i+1]
 			}
 		}
 	}
@@ -117,24 +121,27 @@ func (p transcodePlan) dlnaProfileName(audioArgs []string) string {
 	return ""
 }
 
-func (p transcodePlan) needed() bool { return p.transcodeVideo || p.transcodeAudio }
+func (p transcodePlan) needed() bool { return p.transcodeVideo || p.transcodeAudio || p.remux }
 
 // planTranscode says whether the video at path needs transcoding for the
-// profile: its (first) video stream isn't in the profile's Video, or its
-// (default, else first) audio stream isn't in its Audio.
+// profile: when its renderer doesn't play it (see Profile.Supported), with
+// its (first) video stream and its (default, else first) audio stream. It
+// is transcoded into MPEG-TS, what the renderer plays in MPEG-TS copied.
 func (s *Server) planTranscode(path string, p *Profile) (plan transcodePlan, ok bool) {
-	if p == nil || (len(p.Video) == 0 && len(p.Audio) == 0) || s.NoProbe || s.NoTranscode || !s.transcodes(p) {
+	if p == nil || len(p.Supported) == 0 || !p.Transcode || s.NoProbe || s.NoTranscode {
 		return
 	}
 	info, err := s.ffmpegProbe(path)
 	if err != nil || info == nil {
 		return
 	}
-	plan = transcodePlan{video: -1, audio: -1, burnIn: -1}
+	plan = transcodePlan{video: -1, audio: -1, burnIn: -1, videoArgs: p.transcodeVideoArgs(), audioArgs: p.transcodeAudioArgs()}
 	plan.duration, _ = info.Duration()
 	if b, err := info.Bitrate(); err == nil {
 		plan.bitrate = int64(b)
 	}
+	var videoCodec, videoProfile string
+	var videoLevel int
 	for _, st := range info.Streams {
 		index := int(number(st["index"]))
 		switch st["codec_type"] {
@@ -146,13 +153,9 @@ func (s *Server) planTranscode(path string, p *Profile) (plan transcodePlan, ok 
 				continue
 			}
 			plan.video = index
-			codec, _ := st["codec_name"].(string)
-			profile, _ := st["profile"].(string)
-			if len(p.Video) > 0 && !slices.ContainsFunc(p.Video, func(f VideoFormat) bool {
-				return f.plays(codec, profile, int(number(st["level"])))
-			}) {
-				plan.transcodeVideo = true
-			}
+			videoCodec, _ = st["codec_name"].(string)
+			videoProfile, _ = st["profile"].(string)
+			videoLevel = int(number(st["level"]))
 		case "audio":
 			// the default one, else the first
 			disp, _ := st["disposition"].(map[string]interface{})
@@ -161,17 +164,25 @@ func (s *Server) planTranscode(path string, p *Profile) (plan transcodePlan, ok 
 			}
 			plan.audio = index
 			plan.audioDefault = number(disp["default"]) == 1
-			codec, _ := st["codec_name"].(string)
-			plan.audioCodec = codec
-			plan.transcodeAudio = len(p.Audio) > 0 && !slices.ContainsFunc(p.Audio, func(c string) bool { return strings.EqualFold(c, codec) })
+			plan.audioCodec, _ = st["codec_name"].(string)
 		}
 	}
-	if plan.video >= 0 && plan.needed() && p.burnsInImageSubtitles() {
-		if plan.burnIn = s.imageSubtitleToBurnIn(path, info.Streams); plan.burnIn >= 0 {
+	if plan.video < 0 {
+		return plan, false
+	}
+	container, _ := info.Format["format_name"].(string)
+	if p.supports(container, videoCodec, videoProfile, videoLevel, plan.audioCodec) {
+		return plan, false
+	}
+	plan.transcodeVideo = !p.supports("mpegts", videoCodec, videoProfile, videoLevel, "")
+	plan.transcodeAudio = plan.audioCodec != "" && !p.supports("mpegts", "", "", 0, plan.audioCodec)
+	plan.remux = !plan.transcodeVideo && !plan.transcodeAudio
+	if p.burnsInImageSubtitles() {
+		if plan.burnIn = s.imageSubtitleToBurnIn(path, info.Streams, p); plan.burnIn >= 0 {
 			plan.transcodeVideo = true // drawn into it
 		}
 	}
-	return plan, plan.video >= 0 && plan.needed()
+	return plan, true
 }
 
 // number is a JSON number from ffprobe (json.Number, or float64 once through
@@ -227,7 +238,7 @@ func (s *Server) profileTranscodeArgs(path string, plan transcodePlan, start, le
 		args = append(args, "-map", fmt.Sprintf("0:%d", plan.audio))
 	}
 	if plan.transcodeVideo {
-		args = append(args, s.transcodeVideoArgs()...)
+		args = append(args, plan.videoArgs...)
 		if muxRate > 0 {
 			// later options win: under the mux rate, with room for audio
 			// and the container
@@ -238,7 +249,7 @@ func (s *Server) profileTranscodeArgs(path string, plan transcodePlan, start, le
 		args = append(args, "-c:v", "copy")
 	}
 	if plan.transcodeAudio {
-		args = append(args, s.transcodeAudioArgs()...)
+		args = append(args, plan.audioArgs...)
 	} else {
 		args = append(args, "-c:a", "copy")
 	}
@@ -260,34 +271,25 @@ func (s *Server) profileTranscodeSpec(plan transcodePlan) transcodeSpec {
 	return transcodeSpec{
 		exactTimeSeekRange: true,
 		mimeType:           "video/mpeg",
-		DLNAProfileName:    plan.dlnaProfileName(s.transcodeAudioArgs()),
+		DLNAProfileName:    plan.dlnaProfileName(),
 		Transcode: func(path string, start, length time.Duration, stderr io.Writer) (io.ReadCloser, error) {
 			return transcode.Pipe(s.profileTranscodeArgs(path, plan, start, length, 0), stderr)
 		},
 	}
 }
 
-func (s *Server) transcodeVideoArgs() []string {
-	if len(s.TranscodeVideo) > 0 {
-		return s.TranscodeVideo
+func (p *Profile) transcodeVideoArgs() []string {
+	if len(p.TranscodeVideoArgs) > 0 {
+		return p.TranscodeVideoArgs
 	}
-	return DefaultTranscodeVideo
+	return DefaultTranscodeVideoArgs
 }
 
-func (s *Server) transcodeAudioArgs() []string {
-	if len(s.TranscodeAudio) > 0 {
-		return s.TranscodeAudio
+func (p *Profile) transcodeAudioArgs() []string {
+	if len(p.TranscodeAudioArgs) > 0 {
+		return p.TranscodeAudioArgs
 	}
-	return DefaultTranscodeAudio
-}
-
-// transcodes says whether to transcode for the profile what it doesn't
-// play: its Transcode if set, else the server's.
-func (s *Server) transcodes(p *Profile) bool {
-	if p.Transcode != nil {
-		return *p.Transcode
-	}
-	return s.Transcode
+	return DefaultTranscodeAudioArgs
 }
 
 // setTimeSeekRange answers a time seek with the range and the duration, as

@@ -24,14 +24,14 @@ var imageSubtitleCodecs = map[string]bool{
 // burnsInImageSubtitles says whether the profile burns image subtitles into
 // its transcodes.
 func (p *Profile) burnsInImageSubtitles() bool {
-	return p != nil && strings.EqualFold(p.TranscodeBurnInSubtitles, "image")
+	return strings.EqualFold(p.TranscodeBurnInSubtitles, "image")
 }
 
 // imageSubtitleToBurnIn is the index of the video's image subtitle stream
 // to burn into its transcode, -1 for none: the most wanted image subtitles,
 // if they are more wanted than any text subtitles it has (embedded or
 // files next to it), which renderers are given instead.
-func (s *Server) imageSubtitleToBurnIn(videoPath string, streams []map[string]interface{}) int {
+func (s *Server) imageSubtitleToBurnIn(videoPath string, streams []map[string]interface{}, p *Profile) int {
 	best, bestRank := -1, 0
 	for _, st := range streams {
 		if st["codec_type"] != "subtitle" {
@@ -50,14 +50,14 @@ func (s *Server) imageSubtitleToBurnIn(videoPath string, streams []map[string]in
 			c.Forced = number(d["forced"]) == 1
 			c.SDH = number(d["hearing_impaired"]) == 1
 		}
-		if r := s.captionRank(c); best < 0 || r < bestRank {
+		if r := p.captionRank(c); best < 0 || r < bestRank {
 			best, bestRank = int(number(st["index"])), r
 		}
 	}
 	if best < 0 {
 		return -1
 	}
-	if text := s.captionsFor(videoPath, true); len(text) > 0 && s.captionRank(text[0]) <= bestRank {
+	if text := s.captionsFor(videoPath, true, p); len(text) > 0 && p.captionRank(text[0]) <= bestRank {
 		return -1
 	}
 	return best

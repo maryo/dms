@@ -14,9 +14,10 @@ func TestCaptionsFor(t *testing.T) {
 	} {
 		files[name] = &fstest.MapFile{Data: []byte("x")}
 	}
-	s := &Server{FS: files, PreferredSubtitleLanguages: []string{"cze", "eng"}}
+	s := &Server{FS: files}
+	p := &Profile{PreferredSubtitleLanguages: []string{"cze", "eng"}}
 	var got []string
-	for _, c := range s.captionsFor("show/e1.mkv", false) {
+	for _, c := range s.captionsFor("show/e1.mkv", false, p) {
 		got = append(got, c.Path+" "+c.Language)
 	}
 	want := []string{
@@ -30,7 +31,7 @@ func TestCaptionsFor(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got\n%q\nwant\n%q", got, want)
 	}
-	if c := s.captionsFor("show/e10.mkv", false); len(c) != 1 || c[0].Path != "show/e10.srt" {
+	if c := s.captionsFor("show/e10.mkv", false, p); len(c) != 1 || c[0].Path != "show/e10.srt" {
 		t.Errorf("e10: %+v", c)
 	}
 }
@@ -58,7 +59,7 @@ func TestPlainSRT(t *testing.T) {
 
 func TestToUTF8(t *testing.T) {
 	cp1250 := []byte{0xC8, 0x65, 0x9A, 0x74, 0x69, 0x6E, 0x61} // "Čeština"
-	s := &Server{SubtitleFallbackCharset: "windows-1250"}
+	s := &Server{SubtitleFileCharset: "windows-1250"}
 	if got, err := s.toUTF8(cp1250); err != nil || string(got) != "Čeština" {
 		t.Errorf("windows-1250: %q %v", got, err)
 	}
@@ -68,7 +69,7 @@ func TestToUTF8(t *testing.T) {
 	if got, _ := (&Server{}).toUTF8(cp1250); string(got) != string(cp1250) {
 		t.Error("no fallback: as it is")
 	}
-	if _, err := (&Server{SubtitleFallbackCharset: "nonsense"}).toUTF8(cp1250); err == nil {
+	if _, err := (&Server{SubtitleFileCharset: "nonsense"}).toUTF8(cp1250); err == nil {
 		t.Error("an unknown charset: error")
 	}
 }

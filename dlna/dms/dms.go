@@ -205,6 +205,7 @@ func (me *Server) ssdpInterface(if_ net.Interface, addrString string) {
 		NotifyInterval: me.NotifyInterval,
 		InterfaceAddrs: me.InterfaceAddrs,
 		Logger:         logger,
+		OnNotify:       me.renderers.onNotify,
 	}
 	if err := s.Init(); err != nil {
 		if if_.Flags&ssdpInterfaceFlags != ssdpInterfaceFlags {
@@ -245,16 +246,16 @@ type Icon struct {
 }
 
 type Server struct {
-	HTTPConn               net.Listener
-	FriendlyName           string
-	Interfaces             []net.Interface
-	httpServeMux           *http.ServeMux
-	RootObjectPath         string
+	HTTPConn       net.Listener
+	FriendlyName   string
+	Interfaces     []net.Interface
+	httpServeMux   *http.ServeMux
+	RootObjectPath string
 	// Real filesystem root, captured from RootObjectPath during Init before it
 	// is reset to "./". Used to resolve absolute paths for external tools
 	// (ffmpeg), which run with dms's working directory rather than the media
 	// root.
-	rootPath string
+	rootPath               string
 	OnBrowseDirectChildren func(path string, rootObjectPath string, host, userAgent string) (ret []interface{}, err error)
 	OnBrowseMetadata       func(path string, rootObjectPath string, host, userAgent string) (ret interface{}, err error)
 	rootDescXML            []byte
@@ -298,22 +299,17 @@ type Server struct {
 	Logger              *slog.Logger
 	eventingLogger      *slog.Logger
 	FS                  fs.FS
-	// Renderer profiles, the first matching a client's User-Agent applies.
-	Profiles []Profile
-	// Subtitle languages wanted first (ISO 639-2): kept first when a
-	// profile's MaxTracks leaves some out, and of a video's subtitle files
-	// offered first (renderers may show only the first).
-	PreferredSubtitleLanguages []string
+	// Renderer profiles (see LoadProfiles); the one matching a renderer
+	// best applies, else DefaultProfile.
+	Profiles       []Profile
+	DefaultProfile Profile
+	renderers      *renderers
+	// Which profile was last chosen for each client address, to log a
+	// change.
+	clientProfiles sync.Map
 	// The character set of subtitle files that aren't UTF-8 (e.g.
-	// "windows-1250"); they are sent as UTF-8. Empty: sent as they are.
-	SubtitleFallbackCharset string
-	// Whether to transcode what a profile's renderer doesn't play (its
-	// Video, Audio); a profile's Transcode overrides it.
-	Transcode bool
-	// ffmpeg arguments for video and audio a profile's renderer doesn't
-	// play; DefaultTranscodeVideo, DefaultTranscodeAudio when empty.
-	TranscodeVideo []string
-	TranscodeAudio []string
+	// "windows-1250"); they are read as it. Empty: sent as they are.
+	SubtitleFileCharset string
 	// Folders served side by side as top level folders, in this order,
 	// instead of RootObjectPath's content.
 	Roots []Root
@@ -729,7 +725,6 @@ func (s *Server) realFilePath(fsPath string) string {
 	return filepath.Join(s.rootPath, filepath.FromSlash(fsPath))
 }
 
-
 func (server *Server) contentDirectoryInitialEvent(urls []*url.URL, sid string) {
 	body := xmlMarshalOrPanic(upnp.PropertySet{
 		Properties: []upnp.Property{
@@ -918,7 +913,7 @@ func (server *Server) initMux(mux *http.ServeMux) {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			w.Header().Set("Content-Type", server.profileByName(r.URL.Query().Get("profile")).mimeType(mimeType))
+			w.Header().Set("Content-Type", server.mimeTypeFor(server.profileByName(r.URL.Query().Get("profile")), filePath, mimeType))
 			w.Header().Set("Content-Disposition", "attachment; filename="+strconv.Quote(path.Base(filePath)))
 			if r.Header.Get("getContentFeatures.dlna.org") != "" {
 				w.Header().Set(dlna.ContentFeaturesDomain, dlna.ContentFeatures{
@@ -1044,6 +1039,7 @@ func (srv *Server) Init() (err error) {
 		return
 	}
 	srv.closed = make(chan struct{})
+	srv.renderers = newRenderers(srv.Logger)
 	if srv.FriendlyName == "" {
 		srv.FriendlyName = getDefaultFriendlyName()
 	}
@@ -1136,6 +1132,7 @@ func (srv *Server) Run() (err error) {
 		srv.doSSDP()
 		close(srv.ssdpStopped)
 	}()
+	go srv.renderers.searchAll(srv.Interfaces)
 	return srv.serveHTTP()
 }
 

@@ -51,7 +51,7 @@ func (p *Profile) byteSeekPlan(plan transcodePlan) transcodePlan {
 
 // seeksByBytes says whether the profile's transcodes seek by bytes.
 func (p *Profile) seeksByBytes() bool {
-	return p != nil && strings.EqualFold(p.TranscodeSeek, "bytes")
+	return strings.EqualFold(p.TranscodeSeek, "bytes")
 }
 
 // muxRate is the constant rate (bits per second) of a byte-seeking
@@ -121,7 +121,7 @@ func (me *Server) serveByteSeekTranscode(w http.ResponseWriter, r *http.Request,
 	h.Set("Accept-Ranges", "bytes")
 	h.Set(dlna.TransferModeDomain, "Streaming")
 	h.Set(dlna.ContentFeaturesDomain, dlna.ContentFeatures{
-		ProfileName:  plan.dlnaProfileName(me.transcodeAudioArgs()),
+		ProfileName:  plan.dlnaProfileName(),
 		SupportRange: true,
 		Transcoded:   true,
 	}.String())

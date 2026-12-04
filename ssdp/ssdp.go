@@ -113,6 +113,9 @@ type Server struct {
 	InterfaceAddrs func(net.Interface) ([]net.Addr, error)
 	closed         chan struct{}
 	Logger         *slog.Logger
+	// OnNotify, if set, is given the NOTIFY messages of other devices
+	// announcing themselves (or leaving) on the network.
+	OnNotify func(req *http.Request, sender *net.UDPAddr)
 }
 
 func makeConn(ifi net.Interface, netAddr *net.UDPAddr) (ret *net.UDPConn, err error) {
@@ -313,6 +316,12 @@ func (me *Server) handle(buf []byte, sender *net.UDPAddr) {
 	req, err := ReadRequest(bufio.NewReader(bytes.NewReader(buf)))
 	if err != nil {
 		me.Logger.Info("error reading request", "error", err)
+		return
+	}
+	if req.Method == "NOTIFY" {
+		if me.OnNotify != nil {
+			me.OnNotify(req, sender)
+		}
 		return
 	}
 	if req.Method != "M-SEARCH" || req.Header.Get("man") != `"ssdp:discover"` {

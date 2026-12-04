@@ -35,20 +35,6 @@ func TestVideoFormatPlays(t *testing.T) {
 	}
 }
 
-func TestTranscodeSwitch(t *testing.T) {
-	on, off := true, false
-	for _, c := range []struct {
-		server  bool
-		profile *bool
-		want    bool
-	}{{false, nil, false}, {true, nil, true}, {false, &on, true}, {true, &off, false}} {
-		s := &Server{Transcode: c.server}
-		if got := s.transcodes(&Profile{Transcode: c.profile}); got != c.want {
-			t.Errorf("server %v profile %v: %v", c.server, c.profile, got)
-		}
-	}
-}
-
 func TestDLNAProfileName(t *testing.T) {
 	for _, c := range []struct {
 		plan transcodePlan
@@ -56,10 +42,10 @@ func TestDLNAProfileName(t *testing.T) {
 	}{
 		{transcodePlan{audioCodec: "aac"}, "AVC_TS_MP_HD_AAC_MULT5_ISO"},
 		{transcodePlan{audioCodec: "eac3"}, "AVC_TS_MP_HD_AC3_ISO"},
-		{transcodePlan{audioCodec: "dts", transcodeAudio: true}, "AVC_TS_MP_HD_AC3_ISO"}, // to AC3 by default
+		{transcodePlan{audioCodec: "dts", transcodeAudio: true, audioArgs: DefaultTranscodeAudioArgs}, "AVC_TS_MP_HD_AC3_ISO"}, // to AC3 by default
 		{transcodePlan{audioCodec: "opus"}, ""},
 	} {
-		if got := c.plan.dlnaProfileName(DefaultTranscodeAudio); got != c.want {
+		if got := c.plan.dlnaProfileName(); got != c.want {
 			t.Errorf("%+v: %s, want %s", c.plan, got, c.want)
 		}
 	}

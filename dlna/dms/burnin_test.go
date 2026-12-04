@@ -13,7 +13,8 @@ func TestImageSubtitleToBurnIn(t *testing.T) {
 			"tags": map[string]interface{}{"language": lang}}
 	}
 	files := fstest.MapFS{"v.mkv": {Data: []byte("x")}}
-	s := &Server{FS: files, PreferredSubtitleLanguages: []string{"cze", "eng"}, NoProbe: true}
+	s := &Server{FS: files, NoProbe: true}
+	p := &Profile{PreferredSubtitleLanguages: []string{"cze", "eng"}}
 	for _, c := range []struct {
 		name    string
 		streams []map[string]interface{}
@@ -23,13 +24,13 @@ func TestImageSubtitleToBurnIn(t *testing.T) {
 		{"Czech PGS before English", []map[string]interface{}{sub(2, "hdmv_pgs_subtitle", "eng"), sub(3, "hdmv_pgs_subtitle", "cze")}, 3},
 		{"no image subtitles", []map[string]interface{}{sub(2, "subrip", "eng")}, -1},
 	} {
-		if got := s.imageSubtitleToBurnIn("v.mkv", c.streams); got != c.want {
+		if got := s.imageSubtitleToBurnIn("v.mkv", c.streams, p); got != c.want {
 			t.Errorf("%s: %d, want %d", c.name, got, c.want)
 		}
 	}
 	// Czech text subtitles next to it beat English image ones
 	files["v.cs.srt"] = &fstest.MapFile{Data: []byte("x")}
-	if got := s.imageSubtitleToBurnIn("v.mkv", []map[string]interface{}{sub(2, "hdmv_pgs_subtitle", "eng")}); got != -1 {
+	if got := s.imageSubtitleToBurnIn("v.mkv", []map[string]interface{}{sub(2, "hdmv_pgs_subtitle", "eng")}, p); got != -1 {
 		t.Errorf("Czech text file and English PGS: %d, want none", got)
 	}
 }
