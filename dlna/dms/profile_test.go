@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -26,73 +27,86 @@ func writeProfiles(t *testing.T, files map[string]string) string {
 	return dir
 }
 
+func raws(objects ...string) []json.RawMessage {
+	var ret []json.RawMessage
+	for _, o := range objects {
+		ret = append(ret, json.RawMessage(o))
+	}
+	return ret
+}
+
 func TestLoadProfiles(t *testing.T) {
 	dir := writeProfiles(t, map[string]string{
 		"samsung.json": `{
 			// comments allowed
-			"Name": "Samsung",
 			"Match": {"UserAgent": "SEC_HHP_"},
 			"MaxTracks": 32,
 			"Supported": [{"Containers": ["*"], "Video": [{"Codec": "h264"}], "Audio": ["ac3"]}],
 		}`,
-		"samsung2.json": `{"Name": "Samsung", "Match": {"UserAgent": "x"}}`,
-		"more.json": `[{"Name": "Other", "Match": {"UserAgent": "Other"}, "PlainSubtitles": true},
-			{"Name": "Broken", "Match": {"UserAgent": "x"}, "Video": []},
-			{"Name": "Wanting", "Match": {"UserAgent": "x"}, "PreferredSubtitleLanguages": ["eng"]}]`,
+		"more.json": `[
+			{"PreferredSubtitleLanguages": ["eng"], "MaxTracks": 99},
+			{"Match": {"UserAgent": "x"}, "Video": []},
+			{"Match": {"UserAgent": "x"}, "Device": "1.2.3.4"},
+			{"Priority": 3},
+			{"Name": "named"}
+		]`,
 	})
-	devices := map[string]json.RawMessage{
-		"*":        json.RawMessage(`{"PreferredSubtitleLanguages": ["cze"], "TranscodeBurnInSubtitles": "image"}`),
-		"uuid:ABC": json.RawMessage(`{"PreferredSubtitleLanguages": ["eng"]}`),
-		"10.0.0.1": json.RawMessage(`{"MaxTracks": 3}`),
-		"10.0.0.2": json.RawMessage(`{"Bogus": 1}`),
-	}
-
-	ps, err := LoadProfiles(dir, devices)
+	ps, err := LoadProfiles(dir, raws(
+		`{"PreferredSubtitleLanguages": ["cze"]}`,
+		`{"Device": "uuid:ABC", "PreferredSubtitleLanguages": ["deu"]}`,
+		`{"Match": {"ModelName": "^UE"}, "Priority": 5, "PlainSubtitles": true}`,
+	))
 	for _, want := range []string{
-		`"Broken": json: unknown field "Video"`,
-		`another in`,
-		`"Wanting": PreferredSubtitleLanguages belongs in the config's Devices`,
-		`"10.0.0.1": MaxTracks: not a setting of Devices`,
-		`"10.0.0.2": Bogus: not a setting of Devices`,
+		`more.json[2]: json: unknown field "Video"`,
+		`more.json[3]: both Match and Device`,
+		`more.json[4]: Priority without Match`,
+		`more.json[5]: json: unknown field "Name"`,
 	} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("error %v, want %s", err, want)
 		}
 	}
-	if def := ps.Default; len(def.PreferredSubtitleLanguages) != 1 || def.MaxTracks != 0 {
-		t.Errorf("default %+v", def)
+	// for all: more.json[1], then the config's over it
+	if d := ps.Default; d.PreferredSubtitleLanguages[0] != "cze" || d.MaxTracks != 99 || d.Name != "" {
+		t.Errorf("for all %+v", d)
 	}
-	// more.json, samsung.json, samsung2.json (the second Samsung: left out)
-	if len(ps.List) != 2 || ps.List[0].Name != "Other" || ps.List[1].Name != "Samsung" {
-		t.Fatalf("profiles %+v", ps.List)
+	// the config's kinds first
+	if len(ps.kinds) != 2 || ps.kinds[0].id != "config Profiles[3]" || ps.kinds[1].id != "samsung.json" {
+		t.Fatalf("kinds %+v", ps.kinds)
 	}
-	if s := ps.List[1]; s.MaxTracks != 32 || s.PreferredSubtitleLanguages[0] != "cze" || !s.burnsInImageSubtitles() || len(s.Supported) != 1 {
-		t.Errorf("Samsung %+v", s)
+	samsung := ps.forRenderer("SEC_HHP_TV", "10.0.0.1", nil)
+	if samsung.Name != "samsung.json" || samsung.MaxTracks != 32 || samsung.PreferredSubtitleLanguages[0] != "cze" || samsung.PlainSubtitles {
+		t.Errorf("Samsung %+v", samsung)
 	}
-	if o := ps.List[0]; !o.PlainSubtitles || o.MaxTracks != 0 {
-		t.Errorf("Other %+v", o)
+	tv := []DeviceDescription{{ModelName: "UE55H6200", UDN: "uuid:abc"}}
+	own := ps.forRenderer("SEC_HHP_TV", "10.0.0.1", tv)
+	if own.Name != "config Profiles[3] + config Profiles[2]" || !own.PlainSubtitles || own.MaxTracks != 99 || own.PreferredSubtitleLanguages[0] != "deu" {
+		t.Errorf("the TV's own %+v", own)
 	}
-	d := ps.byName("Samsung|abc")
-	if d == nil || d.PreferredSubtitleLanguages[0] != "eng" || d.MaxTracks != 32 || !d.burnsInImageSubtitles() {
-		t.Errorf("Samsung for device abc: %+v", d)
+	if p := ps.byName(own.Name); p != own {
+		t.Errorf("by name: %+v", p)
 	}
-	if ps.byName("Samsung|10.0.0.2") != nil {
-		t.Error("broken device settings taken")
+	ps.built = sync.Map{} // dms started again
+	if p := ps.byName(own.Name); p == nil || p.PreferredSubtitleLanguages[0] != "deu" || !p.PlainSubtitles {
+		t.Errorf("by name, built again: %+v", p)
+	}
+	if ps.byName("gone.json") != nil {
+		t.Error("an unknown profile found")
 	}
 }
 
 func TestProfileFor(t *testing.T) {
 	dir := writeProfiles(t, map[string]string{
 		"a.json": `[
-			{"Name": "Samsung", "Match": {"UserAgent": "SEC_HHP_", "Manufacturer": "(?i)^samsung"}},
-			{"Name": "Samsung H", "Priority": 10, "Match": {"ModelName": "^UE\\d\\dH\\d{4}$"}},
-			{"Name": "Samsung H too", "Priority": 10, "Match": {"ModelName": "^UE55H"}}
+			{"Match": {"UserAgent": "SEC_HHP_", "Manufacturer": "(?i)^samsung"}},
+			{"Priority": 10, "Match": {"ModelName": "^UE\\d\\dH\\d{4}$"}},
+			{"Priority": 10, "Match": {"ModelName": "^UE55H"}}
 		]`,
 	})
-	ps, err := LoadProfiles(dir, map[string]json.RawMessage{
-		"uuid:0AF0": json.RawMessage(`{"PreferredSubtitleLanguages": ["a"]}`),
-		"10.0.0.9":  json.RawMessage(`{"PreferredSubtitleLanguages": ["b"]}`),
-	})
+	ps, err := LoadProfiles(dir, raws(
+		`{"Device": "uuid:0AF0", "PreferredSubtitleLanguages": ["a"]}`,
+		`{"Device": "10.0.0.9", "PreferredSubtitleLanguages": ["b"]}`,
+	))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,6 +117,9 @@ func TestProfileFor(t *testing.T) {
 	s.renderers.byIP["192.168.1.15"] = map[string]*deviceEntry{
 		"http://192.168.1.15:7676/smp_15_": {desc: DeviceDescription{Manufacturer: "Samsung Electronics", ModelName: "UE40F6400", UDN: "uuid:0af0"}, fetched: now(), seen: now()},
 	}
+	for _, ip := range []string{"192.168.1.14", "10.0.0.9"} {
+		s.renderers.searched[ip] = now() // no searching
+	}
 	req := func(ip, ua string) *Profile {
 		r := httptest.NewRequest("POST", "/ctl", nil)
 		r.RemoteAddr = ip + ":40000"
@@ -110,22 +127,22 @@ func TestProfileFor(t *testing.T) {
 		return s.profileFor(r)
 	}
 	for _, c := range []struct{ ip, ua, want string }{
-		{"192.168.1.13", "SEC_HHP_[TV]Samsung LED55/1.0", "Samsung H"}, // the model's, first of the highest priority
-		{"192.168.1.13", "VLC", "Samsung H"},                           // by the description alone
-		{"192.168.1.14", "SEC_HHP_[TV]Samsung LED55/1.0", "Samsung"},   // description unknown: by the User-Agent
+		{"192.168.1.13", "SEC_HHP_[TV]Samsung LED55/1.0", "a.json[2]"}, // the model's, first of the highest priority
+		{"192.168.1.13", "VLC", "a.json[2]"},                           // by the description alone
+		{"192.168.1.14", "SEC_HHP_[TV]Samsung LED55/1.0", "a.json[1]"}, // description unknown: by the User-Agent
 		{"192.168.1.14", "VLC", ""},
-		{"192.168.1.15", "VLC", "Samsung|0af0"}, // a device's settings, by its UUID
-		{"10.0.0.9", "VLC", "|10.0.0.9"},        // by its address, over the default
+		{"192.168.1.15", "VLC", "a.json[1] + config Profiles[1]"}, // its own, by its UUID
+		{"10.0.0.9", "VLC", "config Profiles[2]"},                 // its own, by its address
 	} {
 		if got := req(c.ip, c.ua).Name; got != c.want {
 			t.Errorf("%s %s: %q, want %q", c.ip, c.ua, got, c.want)
 		}
 	}
-	if p := s.profileByName("Samsung|0af0"); p.PreferredSubtitleLanguages[0] != "a" {
+	if p := s.profileByName("a.json[1] + config Profiles[1]"); p.PreferredSubtitleLanguages[0] != "a" {
 		t.Errorf("by name: %+v", p)
 	}
-	if p := s.profileByName("|10.0.0.9"); p.PreferredSubtitleLanguages[0] != "b" {
-		t.Errorf("default for 10.0.0.9: %+v", p)
+	if p := s.profileByName("gone"); p != ps.Default {
+		t.Errorf("unknown: %+v", p)
 	}
 }
 

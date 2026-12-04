@@ -56,12 +56,11 @@ type dmsConfig struct {
 	// Whether to transcode, for renderers whose profile says they don't
 	// play a video, what they don't play. Off by default.
 	Transcode bool
-	// Settings wanted for renderers (see dms.Profile): "*" for all, a
-	// renderer's UUID (as in its device description, "uuid:...") or IP
-	// address for it, over those for all.
-	Devices map[string]json.RawMessage
-	// The folder of the profiles' files (see dms.LoadProfiles), relative to
-	// the config file's; default "profiles".
+	// The user's own renderer profiles (see dms.Profile), over those in
+	// ProfilesPath.
+	Profiles []json.RawMessage
+	// The folder of supplied or imported profiles (see dms.LoadProfiles),
+	// relative to the config file's; default "profiles".
 	ProfilesPath string
 	// The character set of subtitle files that aren't UTF-8 (e.g.
 	// "windows-1250").
@@ -242,13 +241,11 @@ func mainErr() error {
 	if !filepath.IsAbs(profilesPath) && *configFilePath != "" {
 		profilesPath = filepath.Join(filepath.Dir(*configFilePath), profilesPath)
 	}
-	profiles, err := dms.LoadProfiles(profilesPath, config.Devices)
+	profiles, err := dms.LoadProfiles(profilesPath, config.Profiles)
 	if err != nil {
 		logger.Error("profiles", "path", profilesPath, "error", err)
 	}
-	for _, p := range profiles.List {
-		logger.Info("profile", "name", p.Name, "match", p.Match, "priority", p.Priority)
-	}
+	profiles.Log(logger)
 
 	cache := &fFprobeCache{
 		c: rrcache.New(64 << 20),
