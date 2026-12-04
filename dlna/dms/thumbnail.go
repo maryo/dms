@@ -21,8 +21,13 @@ import (
 // tenth into a video, or the image itself, as JPEG (the default, and what
 // the content directory offers: DLNA's JPEG_TN, at most 160×160) or PNG.
 
-// thumbnailSize is DLNA's JPEG_TN: at most 160×160.
-const thumbnailSize = 160
+// Thumbnail sizes, the box they fit in: DLNA's JPEG_TN (at most 160×160)
+// and, with size=sm, a 480×480 box within JPEG_SM (at most 640×480), as
+// Jellyfin gives.
+const (
+	thumbnailSize      = 160
+	thumbnailSizeSmall = 480
+)
 
 // thumbnailSlots limits the ffmpeg runs at once: renderers ask for the
 // thumbnails of a whole folder together.
@@ -41,7 +46,11 @@ func (me *Server) serveIcon(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no such object", http.StatusNotFound)
 		return
 	}
-	img, err := me.thumbnail(filePath, fi, format)
+	box := thumbnailSize
+	if r.URL.Query().Get("size") == "sm" {
+		box = thumbnailSizeSmall
+	}
+	img, err := me.thumbnail(filePath, fi, format, box)
 	if err != nil {
 		me.Logger.Debug("thumbnail", "path", filePath, "error", err)
 		w.Header().Set("Content-Type", me.Icons[0].Mimetype)
@@ -54,18 +63,18 @@ func (me *Server) serveIcon(w http.ResponseWriter, r *http.Request) {
 
 // thumbnail is the file's thumbnail, from ThumbnailCachePath if it was
 // made before.
-func (me *Server) thumbnail(path string, fi fs.FileInfo, format string) ([]byte, error) {
+func (me *Server) thumbnail(path string, fi fs.FileInfo, format string, box int) ([]byte, error) {
 	_, fullQuality := os.LookupEnv("DMS_THUMBNAIL_FULLQUALITY")
 	_, random := os.LookupEnv("DMS_THUMBNAIL_RANDOM")
 	var cached string
 	if me.ThumbnailCachePath != "" && !random {
-		h := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d\x00%d\x00%s\x00%v", path, fi.Size(), fi.ModTime().UnixNano(), format, fullQuality)))
+		h := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d\x00%d\x00%s\x00%v\x00%d", path, fi.Size(), fi.ModTime().UnixNano(), format, fullQuality, box)))
 		cached = filepath.Join(me.ThumbnailCachePath, hex.EncodeToString(h[:12])+"."+format)
 		if img, err := os.ReadFile(cached); err == nil {
 			return img, nil
 		}
 	}
-	img, err := me.makeThumbnail(path, format, fullQuality, random)
+	img, err := me.makeThumbnail(path, format, box, fullQuality, random)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +89,7 @@ func (me *Server) thumbnail(path string, fi fs.FileInfo, format string) ([]byte,
 	return img, nil
 }
 
-func (me *Server) makeThumbnail(path, format string, fullQuality, random bool) ([]byte, error) {
+func (me *Server) makeThumbnail(path, format string, box int, fullQuality, random bool) ([]byte, error) {
 	thumbnailSlots <- struct{}{}
 	defer func() { <-thumbnailSlots }()
 
@@ -103,8 +112,11 @@ func (me *Server) makeThumbnail(path, format string, fullQuality, random bool) (
 	if !mime.IsVideo() {
 		filter = "null"
 	}
+	// square pixels first: a 720×576 DVD is 16:9 or 4:3, as its sample
+	// aspect ratio says
+	filter += ",scale='trunc(iw*sar/2)*2':ih,setsar=1"
 	if !fullQuality {
-		filter += fmt.Sprintf(",scale=%d:%d:force_original_aspect_ratio=decrease", thumbnailSize, thumbnailSize)
+		filter += fmt.Sprintf(",scale=%d:%d:force_original_aspect_ratio=decrease", box, box)
 	}
 	args = append(args, "-vf", filter)
 	if format == "png" {
