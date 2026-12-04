@@ -157,7 +157,7 @@ func (me *contentDirectoryService) cdsObjectDynamicStreamToUpnpavObject(cdsObjec
 				"c":    {"jpeg"},
 			}.Encode(),
 		}).String(),
-		ProtocolInfo: "http-get:*:image/jpeg:DLNA.ORG_PN=JPEG_TN",
+		ProtocolInfo: "http-get:*:image/jpeg:" + thumbnailContentFeatures,
 	})
 
 	ret = item
@@ -350,7 +350,7 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 					"c":    {"jpeg"},
 				}.Encode(),
 			}).String(),
-			ProtocolInfo: "http-get:*:image/jpeg:DLNA.ORG_PN=JPEG_TN",
+			ProtocolInfo: "http-get:*:image/jpeg:" + thumbnailContentFeatures,
 		})
 	}
 	ret = item
