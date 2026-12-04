@@ -83,7 +83,15 @@ func (s *Server) captionsFor(videoPath string, embedded bool, p *Profile) []capt
 	if embedded {
 		ret = append(ret, s.embeddedCaptions(videoPath)...)
 	}
+	// of those in a language wanted (or untagged), files before embedded
+	// ones: put next to the video on purpose; then by language and kind
 	sort.SliceStable(ret, func(i, j int) bool {
+		if a, b := p.wantsLanguage(ret[i]), p.wantsLanguage(ret[j]); a != b {
+			return a
+		}
+		if a, b := ret[i].Embedded, ret[j].Embedded; a != b && p.wantsLanguage(ret[i]) {
+			return b
+		}
 		if a, b := p.captionRank(ret[i]), p.captionRank(ret[j]); a != b {
 			return a < b
 		}

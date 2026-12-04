@@ -2,12 +2,15 @@ package dms
 
 import (
 	"encoding/binary"
+	"fmt"
 	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"unicode/utf16"
+
+	"github.com/anacrolix/ffprobe"
 )
 
 func TestCaptionsFor(t *testing.T) {
@@ -144,5 +147,36 @@ func TestCaptionURL(t *testing.T) {
 	// as URLs were before
 	if v, n, p, ok := s.subtitleRequest(httptest.NewRequest("GET", "/subtitle?n=2&path=a%2Fb.mkv&profile=x", nil)); !ok || v != "a/b.mkv" || n != 2 || p != "x" {
 		t.Errorf("query: %q %d %q %v", v, n, p, ok)
+	}
+}
+
+// infoFFProbeCache gives every file the same ffprobe results.
+type infoFFProbeCache struct{ info *ffprobe.Info }
+
+func (infoFFProbeCache) Set(interface{}, interface{}) {}
+
+func (c infoFFProbeCache) Get(interface{}) (interface{}, bool) { return c.info, true }
+
+func TestCaptionsOrder(t *testing.T) {
+	files := fstest.MapFS{
+		"v.mkv":    {Data: []byte("x")},
+		"v.srt":    {Data: []byte("x")}, // untagged
+		"v.es.srt": {Data: []byte("x")},
+	}
+	info := &ffprobe.Info{Streams: []map[string]interface{}{
+		{"index": float64(2), "codec_type": "subtitle", "codec_name": "subrip", "tags": map[string]interface{}{"language": "cze"}},
+		{"index": float64(3), "codec_type": "subtitle", "codec_name": "subrip", "tags": map[string]interface{}{"language": "spa"}},
+	}}
+	s := &Server{FS: files, FFProbeCache: infoFFProbeCache{info}}
+	p := &Profile{PreferredSubtitleLanguages: []string{"cze", "eng"}}
+	var got []string
+	for _, c := range s.captionsFor("v.mkv", true, p) {
+		got = append(got, fmt.Sprintf("%s:%v:%s", c.Path, c.Embedded, c.Language))
+	}
+	// the file before the embedded Czech ones; the Spanish ones last, the
+	// file's first
+	want := []string{"v.srt:false:", "v.mkv:true:ces", "v.es.srt:false:spa", "v.mkv:true:spa"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("%v\nwant %v", got, want)
 	}
 }

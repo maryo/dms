@@ -1,6 +1,7 @@
 package dms
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -73,7 +74,7 @@ func TestSubtitlesFilter(t *testing.T) {
 
 func TestBurnInTextArgs(t *testing.T) {
 	dir := t.TempDir()
-	files := fstest.MapFS{"v.cs.srt": {Data: []byte("1\r\n00:00:01,000 --> 00:00:02,000\r\nAhoj\r\n")}}
+	files := fstest.MapFS{"v.cs.srt": {Data: []byte("1\r\n00:00:01,000 --> 00:00:02,000\r\n<i>Ahoj</i> <c.yellow>Jano</c>\r\n")}}
 	s := &Server{FS: files, SubtitleCachePath: dir, Logger: testLogger()}
 	c := caption{Path: "v.cs.srt", Format: "srt", Language: "cze"}
 	args := strings.Join(s.profileTranscodeArgs("/v.mkv", transcodePlan{video: 0, audio: 1, burnIn: -1, burnText: &c, transcodeVideo: true, transcodeAudio: true}, 601600*time.Millisecond, 0, 10e6), " ")
@@ -81,6 +82,10 @@ func TestBurnInTextArgs(t *testing.T) {
 		if !strings.Contains(args, want) {
 			t.Errorf("no %q in\n%s", want, args)
 		}
+	}
+	burnt, _ := filepath.Glob(filepath.Join(dir, "burn-*.srt"))
+	if data, err := os.ReadFile(burnt[0]); err != nil || !strings.Contains(string(data), "<i>Ahoj</i> Jano\r\n") {
+		t.Errorf("burnt in: %q %v", data, err)
 	}
 	if strings.Count(args, "-i ") != 1 || strings.Contains(args, "output_ts_offset") {
 		t.Errorf("a second input, or output_ts_offset:\n%s", args)

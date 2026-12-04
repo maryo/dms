@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -33,10 +34,10 @@ func (p *Profile) burnInMode() string {
 	return strings.ToLower(p.Transcode.BurnInSubtitles)
 }
 
-// wantsBurntIn says whether the subtitles may be burnt in: in a language
-// wanted, or not tagged with one (any, when none is wanted); others would
-// be there for good, in a language not read.
-func (p *Profile) wantsBurntIn(c caption) bool {
+// wantsLanguage says whether the subtitles are in a language wanted, or
+// not tagged with one (any, when none is wanted). Only those are burnt in:
+// others would be there for good, in a language not read.
+func (p *Profile) wantsLanguage(c caption) bool {
 	n := len(p.PreferredSubtitleLanguages)
 	return n == 0 || p.captionRank(c) < (n+1)*3
 }
@@ -70,7 +71,7 @@ func (s *Server) subtitlesToBurnIn(videoPath string, streams []map[string]interf
 			c.Forced = number(d["forced"]) == 1
 			c.SDH = number(d["hearing_impaired"]) == 1
 		}
-		if !p.wantsBurntIn(c) {
+		if !p.wantsLanguage(c) {
 			continue
 		}
 		if r := p.captionRank(c); image < 0 || r < imageRank {
@@ -78,15 +79,19 @@ func (s *Server) subtitlesToBurnIn(videoPath string, streams []map[string]interf
 		}
 	}
 	texts := s.captionsFor(videoPath, true, p)
-	textWins := len(texts) > 0 && (image < 0 || p.captionRank(texts[0]) <= imageRank)
+	// text subtitles files before image ones, as before embedded text ones
+	textWins := len(texts) > 0 && (image < 0 || p.captionRank(texts[0]) <= imageRank ||
+		!texts[0].Embedded && p.wantsLanguage(texts[0]))
 	switch {
 	case !textWins:
 		return image, nil
-	case mode == "all" && p.wantsBurntIn(texts[0]):
+	case mode == "all" && p.wantsLanguage(texts[0]):
 		return -1, &texts[0]
 	}
 	return -1, nil
 }
+
+var vttClassTags = regexp.MustCompile(`</?c(?:\.[^<>]*)?>`)
 
 // subtitlesFilter is the ffmpeg filter drawing the text subtitles: libass's
 // subtitles filter reading them, as UTF-8 srt (or smi), from a file in
@@ -96,6 +101,9 @@ func (s *Server) subtitlesFilter(c caption) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// libass draws <i>, <b>, <font color>, {\an8}, and leaves out WebVTT's
+	// <v Name>, but shows its <c.class> as text
+	text = vttClassTags.ReplaceAll(text, nil)
 	dir := s.SubtitleCachePath
 	if dir == "" {
 		dir = os.TempDir()
