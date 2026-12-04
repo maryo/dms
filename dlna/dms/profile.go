@@ -24,9 +24,8 @@ import (
 // (supplied, or imported) and in the config (the user's own), all alike:
 // settings, and selectors saying which devices they are for: all (none), a
 // kind of device (a brand, a series, a model: UserAgent, Manufacturer,
-// ModelName, FriendlyName), or one device (UUID or IP). A device is served
-// with the settings of those for all, over them those of the kind it is
-// (one profile: see Priority), over them its own (see LoadProfiles).
+// ModelName, FriendlyName), or one device (UUID or IP). How they make up
+// the Profile of a device: see LoadProfiles.
 type Profile struct {
 	// The names of the profiles it is of (see LoadProfiles), for logs and
 	// the URLs of what its device is offered (see Profiles.build).
@@ -192,29 +191,36 @@ func (p *Profile) compileMatch() error {
 	return nil
 }
 
-// matches says whether the profile is for the renderer of the User-Agent
-// and the device descriptions (those at its address; one must match all
-// the profile's criteria about descriptions).
-func (p *Profile) matches(userAgent string, devices []DeviceDescription) bool {
-	byDevice := false
+// specificity is how specifically the profile of a kind matches the
+// device of the User-Agent and the device descriptions (those at its
+// address; one must match all the profile's selectors about
+// descriptions): 3 by its description with ModelName or FriendlyName (a
+// series, a model), 2 by its description with Manufacturer alone (a
+// brand), 1 by its User-Agent, 0 not at all.
+func (p *Profile) specificity(userAgent string, devices []DeviceDescription) int {
+	byUserAgent, byDescription, byModel := false, false, false
 	for _, m := range p.match {
-		if m.field == "UserAgent" {
-			if m.re.MatchString(userAgent) {
-				return true
-			}
-		} else {
-			byDevice = true
+		switch m.field {
+		case "UserAgent":
+			byUserAgent = m.re.MatchString(userAgent)
+		case "Manufacturer":
+			byDescription = true
+		default:
+			byDescription, byModel = true, true
 		}
 	}
-	if !byDevice {
-		return false
-	}
-	for _, d := range devices {
-		if !slices.ContainsFunc(p.match, func(m matcher) bool { return m.field != "UserAgent" && !m.re.MatchString(d.field(m.field)) }) {
-			return true
+	if byDescription && slices.ContainsFunc(devices, func(d DeviceDescription) bool {
+		return !slices.ContainsFunc(p.match, func(m matcher) bool { return m.field != "UserAgent" && !m.re.MatchString(d.field(m.field)) })
+	}) {
+		if byModel {
+			return 3
 		}
+		return 2
 	}
-	return false
+	if byUserAgent {
+		return 1
+	}
+	return 0
 }
 
 func (p *Profile) validate() error {
@@ -242,13 +248,22 @@ func (p *Profile) validate() error {
 	return errors.Join(errs...)
 }
 
-// Profiles are the renderer profiles, as LoadProfiles reads them.
+// Profiles are the profiles, as LoadProfiles reads them: of the folder,
+// then of the config.
 type Profiles struct {
-	all, kinds, devices []*profileEntry // see Profile; kinds the config's first
-	// For renderers no profile of a kind or of the renderer is for.
+	places [2]profilePlace
+	byName map[string]*profileEntry // lower case
+	// For devices no profile with selectors is for.
 	Default *Profile
-	// Profiles of renderers by Name.
+	// Profiles of devices by Name.
 	built sync.Map
+}
+
+// profilePlace is the profiles of one place, the folder or the config.
+type profilePlace struct {
+	all     *profileEntry   // without selectors
+	kinds   []*profileEntry // with selectors of a kind, in order
+	devices []*profileEntry // with UUID or IP
 }
 
 // profileEntry is a profile as read.
@@ -258,7 +273,7 @@ type profileEntry struct {
 	p        Profile
 }
 
-// selectors are the settings saying which renderers a profile is for.
+// selectors are the settings saying which devices a profile is for.
 var selectors = []string{"UserAgent", "Manufacturer", "ModelName", "FriendlyName", "Priority", "UUID", "IP"}
 
 // profileNameSeparator separates the names of the profiles of a Profile in
@@ -271,59 +286,59 @@ const profileNameSeparator = " + "
 // of the config (config, its Profiles: the user's own; a JSON object of
 // profiles by name), in their order. A missing dir has no profiles. What is
 // wrong is returned as an error, with all that is fine.
+//
+// A device gets, of each place, the folder's then the config's, the
+// profile without selectors, the profile of its kind, its own profile
+// (UUID or IP): each over the ones before, setting by setting. Of the
+// profiles of its kind matching it, the most specific applies (matching
+// its device description by ModelName or FriendlyName, over by
+// Manufacturer alone, over matching its User-Agent), of those the one
+// of the highest Priority, of those the first (and that is logged); its
+// own by UUID over its own by IP.
 func LoadProfiles(dir string, config json.RawMessage) (*Profiles, error) {
 	var errs []error
-	ps := &Profiles{}
-	var kinds []*profileEntry    // the folder's
-	names := map[string]string{} // where each is
-	add := func(name, where string, o map[string]any, fromConfig bool) {
+	ps := &Profiles{byName: map[string]*profileEntry{}}
+	where := map[string]string{} // place of each name, lower case
+	add := func(place *profilePlace, name, from string, o map[string]any) {
 		err := func() error {
 			if name == "" || strings.Contains(name, profileNameSeparator) {
 				return fmt.Errorf("profile name %q: empty or with %q", name, profileNameSeparator)
 			}
-			if prev, ok := names[strings.ToLower(name)]; ok {
+			if prev, ok := where[strings.ToLower(name)]; ok {
 				return fmt.Errorf("profile %q: one of the same name in %s", name, prev)
 			}
-			names[strings.ToLower(name)] = where
 			return nil
 		}()
 		var e *profileEntry
 		if err == nil {
 			e, err = newProfileEntry(name, o)
 		}
+		if err == nil {
+			switch {
+			case e.p.UUID != "" || e.p.IP != "":
+				for _, d := range place.devices {
+					if (e.p.UUID != "" && d.p.UUID == e.p.UUID) || (e.p.IP != "" && d.p.IP == e.p.IP) {
+						err = fmt.Errorf("profile %q: %q is for the same device", name, d.name)
+					}
+				}
+				if err == nil {
+					place.devices = append(place.devices, e)
+				}
+			case len(e.p.match) > 0:
+				place.kinds = append(place.kinds, e)
+			case place.all != nil:
+				err = fmt.Errorf("profile %q: %q has no selectors either (one such in a place)", name, place.all.name)
+			default:
+				place.all = e
+			}
+		}
 		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", where, err))
+			errs = append(errs, fmt.Errorf("%s: %w", from, err))
 			return
 		}
-		switch {
-		case e.p.UUID != "" || e.p.IP != "":
-			ps.devices = append(ps.devices, e)
-		case len(e.p.match) > 0:
-			if fromConfig {
-				ps.kinds = append(ps.kinds, e)
-			} else {
-				kinds = append(kinds, e)
-			}
-		default:
-			ps.all = append(ps.all, e)
-		}
+		where[strings.ToLower(name)] = from
+		ps.byName[strings.ToLower(name)] = e
 	}
-
-	// the config's first: of the same name as a file's, it is kept
-	configProfiles, err := orderedObject(config)
-	if err != nil {
-		errs = append(errs, fmt.Errorf("config Profiles: %w", err))
-	}
-	for _, kv := range configProfiles {
-		var o map[string]any
-		if err := json.Unmarshal(kv.value, &o); err != nil {
-			errs = append(errs, fmt.Errorf("config Profiles %q: %w", kv.key, err))
-			continue
-		}
-		add(kv.key, "config Profiles", o, true)
-	}
-	configAll := ps.all
-	ps.all = nil
 
 	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
 	if err != nil {
@@ -345,36 +360,21 @@ func LoadProfiles(dir string, config json.RawMessage) (*Profiles, error) {
 			errs = append(errs, fmt.Errorf("%s: %w", file, err))
 			continue
 		}
-		add(strings.TrimSuffix(filepath.Base(file), filepath.Ext(file)), file, o, false)
+		add(&ps.places[0], strings.TrimSuffix(filepath.Base(file), filepath.Ext(file)), file, o)
 	}
-	// without a selector: the config's over the folder's; in one place,
-	// none setting what another does
-	for _, place := range [][]*profileEntry{ps.all, configAll} {
-		set := map[string]string{} // profile by setting
-		for _, e := range place {
-			for k := range e.settings {
-				if prev, ok := set[strings.ToLower(k)]; ok {
-					errs = append(errs, fmt.Errorf("profiles %q and %q, both without selectors, both set %s", prev, e.name, k))
-				}
-				set[strings.ToLower(k)] = e.name
-			}
-		}
+	configProfiles, err := orderedObject(config)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("config Profiles: %w", err))
 	}
-	ps.all = append(ps.all, configAll...)
-	// of one device, one profile
-	devices := map[string]string{}
-	for _, e := range ps.devices {
-		key := "UUID " + e.p.UUID
-		if e.p.IP != "" {
-			key = "IP " + e.p.IP
+	for _, kv := range configProfiles {
+		var o map[string]any
+		if err := json.Unmarshal(kv.value, &o); err != nil {
+			errs = append(errs, fmt.Errorf("config Profiles %q: %w", kv.key, err))
+			continue
 		}
-		if prev, ok := devices[key]; ok {
-			errs = append(errs, fmt.Errorf("profiles %q and %q both for %s", prev, e.name, key))
-		}
-		devices[key] = e.name
+		add(&ps.places[1], kv.key, "config Profiles", o)
 	}
-	ps.kinds = append(ps.kinds, kinds...)
-	ps.Default = ps.build(nil, nil)
+	ps.Default = ps.build([]*profileEntry{ps.places[0].all, ps.places[1].all})
 	if err := ps.Default.validate(); err != nil {
 		errs = append(errs, fmt.Errorf("profiles without selectors: %w", err))
 	}
@@ -428,7 +428,7 @@ func newProfileEntry(name string, o map[string]any) (*profileEntry, error) {
 	case e.p.UUID != "" && e.p.IP != "":
 		return nil, errors.New("both UUID and IP: one device by one of them")
 	case one && (len(e.p.match) > 0 || e.p.Priority != 0):
-		return nil, errors.New("UUID or IP with selectors of a kind: a profile is for one device or for a kind")
+		return nil, errors.New("UUID or IP with other selectors: a profile is for one device or for a kind")
 	case e.p.Priority != 0 && len(e.p.match) == 0:
 		return nil, errors.New("Priority without UserAgent, Manufacturer, ModelName or FriendlyName: it orders profiles of a kind")
 	case e.p.IP != "" && net.ParseIP(e.p.IP) == nil:
@@ -446,16 +446,12 @@ func newProfileEntry(name string, o map[string]any) (*profileEntry, error) {
 	return e, nil
 }
 
-// build is the Profile of a renderer: the settings of the profiles for all,
-// of its kind's (nil for none), of its own (in order, the latter over the
-// former).
-func (ps *Profiles) build(kind *profileEntry, devices []*profileEntry) *Profile {
+// build is the Profile of the profiles (nil ones left out), each over the
+// ones before.
+func (ps *Profiles) build(entries []*profileEntry) *Profile {
 	var names []string
 	settings := map[string]any{}
-	for _, e := range ps.all {
-		settings = mergeJSON(settings, e.settings)
-	}
-	for _, e := range append([]*profileEntry{kind}, devices...) {
+	for _, e := range entries {
 		if e != nil {
 			names = append(names, e.name)
 			settings = mergeJSON(settings, e.settings)
@@ -472,62 +468,69 @@ func (ps *Profiles) build(kind *profileEntry, devices []*profileEntry) *Profile 
 	return v.(*Profile)
 }
 
-// byName is the Profile of the Name, nil for none.
-func (ps *Profiles) byName(name string) *Profile {
+// byNames is the Profile of the Name, nil for one of a profile unknown.
+func (ps *Profiles) byNames(name string) *Profile {
 	if name == "" {
 		return ps.Default
 	}
 	if v, ok := ps.built.Load(name); ok {
 		return v.(*Profile)
 	}
-	var kind *profileEntry
-	var devices []*profileEntry
-	for _, n := range strings.Split(name, profileNameSeparator) {
-		find := func(es []*profileEntry) *profileEntry {
-			for _, e := range es {
-				if e.name == n {
-					return e
-				}
+	var entries []*profileEntry
+	if name != "" {
+		for _, n := range strings.Split(name, profileNameSeparator) {
+			e, ok := ps.byName[strings.ToLower(n)]
+			if !ok {
+				return nil
 			}
-			return nil
-		}
-		if e := find(ps.kinds); e != nil && kind == nil && len(devices) == 0 {
-			kind = e
-		} else if e := find(ps.devices); e != nil {
-			devices = append(devices, e)
-		} else {
-			return nil
+			entries = append(entries, e)
 		}
 	}
-	return ps.build(kind, devices)
+	return ps.build(entries)
 }
 
-// forRenderer is the Profile of the renderer of the User-Agent, address
-// and device descriptions.
-func (ps *Profiles) forRenderer(userAgent, ip string, devices []DeviceDescription) *Profile {
-	var kind *profileEntry
-	for _, e := range ps.kinds {
-		if e.p.matches(userAgent, devices) && (kind == nil || e.p.Priority > kind.p.Priority) {
-			kind = e
-		}
-	}
-	// by its address, then by its UUID over that
-	var own []*profileEntry
-	if a := net.ParseIP(ip); a != nil {
-		for _, e := range ps.devices {
-			if e.p.IP == a.String() {
-				own = append(own, e)
+// forDevice is the Profile of the device of the User-Agent, address and
+// device descriptions; and the profiles of its kind as specific as the one
+// chosen, of the same Priority (the first of them chosen).
+func (ps *Profiles) forDevice(userAgent, ip string, devices []DeviceDescription) (p *Profile, ties []string) {
+	var entries []*profileEntry
+	for _, place := range ps.places {
+		entries = append(entries, place.all)
+		var kind *profileEntry
+		var kindTies []string
+		kindSpecificity := 0
+		for _, e := range place.kinds {
+			s := e.p.specificity(userAgent, devices)
+			switch {
+			case s == 0:
+			case kind == nil || s > kindSpecificity || (s == kindSpecificity && e.p.Priority > kind.p.Priority):
+				kind, kindSpecificity, kindTies = e, s, nil
+			case s == kindSpecificity && e.p.Priority == kind.p.Priority:
+				if len(kindTies) == 0 {
+					kindTies = append(kindTies, kind.name)
+				}
+				kindTies = append(kindTies, e.name)
 			}
 		}
-	}
-	for _, e := range ps.devices {
-		if e.p.UUID != "" && slices.ContainsFunc(devices, func(d DeviceDescription) bool {
-			return normalizeUUID(d.UDN) == e.p.UUID
-		}) {
-			own = append(own, e)
+		ties = append(ties, kindTies...)
+		entries = append(entries, kind)
+		// its own: by UUID, else by address
+		var own *profileEntry
+		for _, e := range place.devices {
+			if e.p.UUID != "" && slices.ContainsFunc(devices, func(d DeviceDescription) bool { return normalizeUUID(d.UDN) == e.p.UUID }) {
+				own = e
+			}
 		}
+		if a := net.ParseIP(ip); own == nil && a != nil {
+			for _, e := range place.devices {
+				if e.p.IP == a.String() {
+					own = e
+				}
+			}
+		}
+		entries = append(entries, own)
 	}
-	return ps.build(kind, own)
+	return ps.build(entries), ties
 }
 
 // normalizeUUID is a UUID as compared: in lower case without "uuid:".
@@ -581,8 +584,8 @@ func lookupFold(m map[string]any, key string) any {
 	return nil
 }
 
-// profileFor is the Profile of the renderer making the request (see
-// Profile).
+// profileFor is the Profile of the device making the request (see
+// LoadProfiles).
 func (s *Server) profileFor(r *http.Request) *Profile {
 	ps := s.profiles()
 	client, _, _ := net.SplitHostPort(r.RemoteAddr)
@@ -590,16 +593,9 @@ func (s *Server) profileFor(r *http.Request) *Profile {
 	if s.renderers != nil {
 		devices = s.renderers.devices(client)
 	}
-	p := ps.forRenderer(r.UserAgent(), client, devices)
+	p, ties := ps.forDevice(r.UserAgent(), client, devices)
 	if prev, ok := s.clientProfiles.Swap(client, p.Name); !ok || prev != p.Name {
-		var names []string // all that apply
-		for _, e := range ps.all {
-			names = append(names, e.name)
-		}
-		if p.Name != "" {
-			names = append(names, p.Name)
-		}
-		attrs := []any{"client", client, "user_agent", r.UserAgent(), "profiles", strings.Join(names, profileNameSeparator)}
+		attrs := []any{"client", client, "user_agent", r.UserAgent(), "profiles", p.Name}
 		var models []string // a device may have several descriptions
 		for _, d := range devices {
 			if d.ModelName != "" && !slices.Contains(models, d.ModelName) {
@@ -610,13 +606,16 @@ func (s *Server) profileFor(r *http.Request) *Profile {
 			attrs = append(attrs, "model_name", strings.Join(models, ", "))
 		}
 		s.Logger.Info("profiles", attrs...)
+		if len(ties) > 0 {
+			s.Logger.Warn("profiles matching alike, of the same Priority: the first applied", "client", client, "profiles", strings.Join(ties, ", "))
+		}
 	}
 	return p
 }
 
 var noProfiles = func() *Profiles {
 	ps := &Profiles{}
-	ps.Default = ps.build(nil, nil)
+	ps.Default = ps.build(nil)
 	return ps
 }()
 
@@ -652,7 +651,7 @@ func (s *Server) mimeTypeFor(p *Profile, path string, t mimeType) string {
 // for all (without selectors) for none or one unknown.
 func (s *Server) profileByName(name string) *Profile {
 	ps := s.profiles()
-	if p := ps.byName(name); p != nil {
+	if p := ps.byNames(name); p != nil {
 		return p
 	}
 	return ps.Default
