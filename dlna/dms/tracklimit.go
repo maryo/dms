@@ -22,6 +22,13 @@ type Profile struct {
 	// The character set subtitle files are sent in (e.g. "windows-1250"),
 	// for renderers that don't take UTF-8; UTF-8 when empty.
 	SubtitleCharset string
+	// The video it plays; others are transcoded (TranscodeVideo). Empty:
+	// all.
+	Video []VideoFormat
+	// The audio codecs it plays (ffprobe's codec_name); others are
+	// transcoded (TranscodeAudio), the video copied if it plays it. Empty:
+	// all.
+	Audio []string
 }
 
 // profileForUserAgent is the first profile matching, nil for none.

@@ -61,6 +61,10 @@ type dmsConfig struct {
 	// The character set of subtitle files that aren't UTF-8 (e.g.
 	// "windows-1250"); they are sent as UTF-8.
 	SubtitleFallbackCharset string
+	// ffmpeg arguments for video and audio a profile's renderer doesn't
+	// play (default: H.264 by libx264, medium, CRF 18; AC3 640k).
+	TranscodeVideo []string
+	TranscodeAudio []string
 	// The file keeping where renderers stopped playing videos; empty: not
 	// kept.
 	BookmarksPath string
@@ -339,6 +343,8 @@ func mainErr() error {
 		Profiles:                   config.Profiles,
 		PreferredSubtitleLanguages: config.PreferredSubtitleLanguages,
 		SubtitleFallbackCharset:    config.SubtitleFallbackCharset,
+		TranscodeVideo:             config.TranscodeVideo,
+		TranscodeAudio:             config.TranscodeAudio,
 	}
 	if err := dmsServer.Init(); err != nil {
 		slog.Error("error initing dms server", "error", err)

@@ -244,16 +244,16 @@ type Icon struct {
 }
 
 type Server struct {
-	HTTPConn               net.Listener
-	FriendlyName           string
-	Interfaces             []net.Interface
-	httpServeMux           *http.ServeMux
-	RootObjectPath         string
+	HTTPConn       net.Listener
+	FriendlyName   string
+	Interfaces     []net.Interface
+	httpServeMux   *http.ServeMux
+	RootObjectPath string
 	// Real filesystem root, captured from RootObjectPath during Init before it
 	// is reset to "./". Used to resolve absolute paths for external tools
 	// (ffmpeg), which run with dms's working directory rather than the media
 	// root.
-	rootPath string
+	rootPath               string
 	OnBrowseDirectChildren func(path string, rootObjectPath string, host, userAgent string) (ret []interface{}, err error)
 	OnBrowseMetadata       func(path string, rootObjectPath string, host, userAgent string) (ret interface{}, err error)
 	rootDescXML            []byte
@@ -306,6 +306,10 @@ type Server struct {
 	// The character set of subtitle files that aren't UTF-8 (e.g.
 	// "windows-1250"); they are sent as UTF-8. Empty: sent as they are.
 	SubtitleFallbackCharset string
+	// ffmpeg arguments for video and audio a profile's renderer doesn't
+	// play; DefaultTranscodeVideo, DefaultTranscodeAudio when empty.
+	TranscodeVideo []string
+	TranscodeAudio []string
 	// Folders served side by side as top level folders, in this order,
 	// instead of RootObjectPath's content.
 	Roots []Root
@@ -740,7 +744,6 @@ func (me *Server) serveIcon(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", time.Now(), bytes.NewReader(body))
 }
 
-
 func (server *Server) contentDirectoryInitialEvent(urls []*url.URL, sid string) {
 	body := xmlMarshalOrPanic(upnp.PropertySet{
 		Properties: []upnp.Property{
@@ -960,6 +963,10 @@ func (server *Server) initMux(mux *http.ServeMux) {
 			return
 		}
 		spec, ok := transcodes[k]
+		if k == profileTranscode {
+			plan, needed := server.planTranscode(filePath, server.profileByName(r.URL.Query().Get("profile")))
+			spec, ok = server.profileTranscodeSpec(plan), needed
+		}
 		if !ok {
 			http.Error(w, fmt.Sprintf("bad transcode spec key: %s", k), http.StatusBadRequest)
 			return

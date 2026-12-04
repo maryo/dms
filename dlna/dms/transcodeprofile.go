@@ -1,0 +1,185 @@
+package dms
+
+import (
+	"fmt"
+	"io"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/anacrolix/ffprobe"
+
+	"github.com/anacrolix/dms/dlna"
+	"github.com/anacrolix/dms/misc"
+	"github.com/anacrolix/dms/transcode"
+	"github.com/anacrolix/dms/upnpav"
+)
+
+// VideoFormat is a kind of video a renderer plays: a codec (ffprobe's
+// codec_name, e.g. "h264", "hevc"), optionally only some of its profiles
+// (ffprobe's profile, e.g. "Main 10") up to a level (ffprobe's level: for
+// HEVC 30 times the level, 93 is 3.1; for H.264 10 times, 41 is 4.1).
+type VideoFormat struct {
+	Codec    string
+	Profiles []string `json:",omitempty"`
+	MaxLevel int      `json:",omitempty"`
+}
+
+func (f VideoFormat) plays(codec, profile string, level int) bool {
+	if !strings.EqualFold(f.Codec, codec) {
+		return false
+	}
+	if len(f.Profiles) > 0 && !slices.ContainsFunc(f.Profiles, func(p string) bool { return strings.EqualFold(p, profile) }) {
+		return false
+	}
+	return f.MaxLevel <= 0 || level <= f.MaxLevel
+}
+
+// Default ffmpeg arguments for what a renderer doesn't play: H.264 as good
+// as the original looks (the CRF sets the quality, the preset mostly the
+// size), and AC3, which keeps 5.1.
+var (
+	DefaultTranscodeVideo = []string{"-c:v", "libx264", "-preset", "medium", "-crf", "18",
+		"-pix_fmt", "yuv420p", "-profile:v", "high", "-level:v", "4.1", "-maxrate", "40M", "-bufsize", "80M"}
+	DefaultTranscodeAudio = []string{"-c:a", "ac3", "-b:a", "640k"}
+)
+
+// profileTranscode is the transcode= of res URLs transcoding for the
+// renderer's profile.
+const profileTranscode = "profile"
+
+// profileTranscodeResource is the res of the transcode for the profile,
+// listed first: renderers take the first they play. It seeks by time.
+func profileTranscodeResource(host string, query url.Values, resolution, duration string) upnpav.Resource {
+	q := url.Values{}
+	for k, v := range query {
+		q[k] = v
+	}
+	q.Set("transcode", profileTranscode)
+	return upnpav.Resource{
+		ProtocolInfo: "http-get:*:video/mpeg:" + dlna.ContentFeatures{
+			SupportTimeSeek: true,
+			Transcoded:      true,
+		}.String(),
+		URL:        (&url.URL{Scheme: "http", Host: host, Path: resPath, RawQuery: q.Encode()}).String(),
+		Resolution: resolution,
+		Duration:   duration,
+	}
+}
+
+// transcodePlan is what of a file to transcode for a profile.
+type transcodePlan struct {
+	video, audio                   int // stream indexes; -1 for none
+	audioDefault                   bool
+	transcodeVideo, transcodeAudio bool
+}
+
+func (p transcodePlan) needed() bool { return p.transcodeVideo || p.transcodeAudio }
+
+// planTranscode says whether the video at path needs transcoding for the
+// profile: its (first) video stream isn't in the profile's Video, or its
+// (default, else first) audio stream isn't in its Audio.
+func (s *Server) planTranscode(path string, p *Profile) (plan transcodePlan, ok bool) {
+	if p == nil || (len(p.Video) == 0 && len(p.Audio) == 0) || s.NoProbe || s.NoTranscode {
+		return
+	}
+	info, err := s.ffmpegProbe(path)
+	if err != nil || info == nil {
+		return
+	}
+	plan = transcodePlan{video: -1, audio: -1}
+	for _, st := range info.Streams {
+		index := int(number(st["index"]))
+		switch st["codec_type"] {
+		case "video":
+			if disp, _ := st["disposition"].(map[string]interface{}); number(disp["attached_pic"]) == 1 {
+				continue // cover art
+			}
+			if plan.video >= 0 {
+				continue
+			}
+			plan.video = index
+			codec, _ := st["codec_name"].(string)
+			profile, _ := st["profile"].(string)
+			if len(p.Video) > 0 && !slices.ContainsFunc(p.Video, func(f VideoFormat) bool {
+				return f.plays(codec, profile, int(number(st["level"])))
+			}) {
+				plan.transcodeVideo = true
+			}
+		case "audio":
+			// the default one, else the first
+			disp, _ := st["disposition"].(map[string]interface{})
+			if plan.audio >= 0 && (plan.audioDefault || number(disp["default"]) != 1) {
+				continue
+			}
+			plan.audio = index
+			plan.audioDefault = number(disp["default"]) == 1
+			codec, _ := st["codec_name"].(string)
+			plan.transcodeAudio = len(p.Audio) > 0 && !slices.ContainsFunc(p.Audio, func(c string) bool { return strings.EqualFold(c, codec) })
+		}
+	}
+	return plan, plan.video >= 0 && plan.needed()
+}
+
+// number is a JSON number from ffprobe (json.Number, or float64 once through
+// the JSON cache); 0 when it isn't one.
+func number(v interface{}) float64 {
+	f, err := ffprobe.AnyAsFloat64(v)
+	if err != nil {
+		if s, ok := v.(string); ok {
+			f, _ = strconv.ParseFloat(s, 64)
+		}
+	}
+	return f
+}
+
+// profileTranscodeSpec transcodes as planned into MPEG-TS: what the
+// renderer doesn't play by TranscodeVideo and TranscodeAudio, the rest
+// copied.
+func (s *Server) profileTranscodeSpec(plan transcodePlan) transcodeSpec {
+	return transcodeSpec{
+		mimeType: "video/mpeg",
+		Transcode: func(path string, start, length time.Duration, stderr io.Writer) (io.ReadCloser, error) {
+			args := []string{"ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error"}
+			if start > 0 {
+				args = append(args, "-ss", misc.FormatDurationSexagesimal(start))
+			}
+			args = append(args, "-i", path)
+			if length > 0 {
+				args = append(args, "-t", misc.FormatDurationSexagesimal(length))
+			}
+			args = append(args, "-map", fmt.Sprintf("0:%d", plan.video))
+			if plan.audio >= 0 {
+				args = append(args, "-map", fmt.Sprintf("0:%d", plan.audio))
+			}
+			if plan.transcodeVideo {
+				args = append(args, s.transcodeVideoArgs()...)
+			} else {
+				args = append(args, "-c:v", "copy")
+			}
+			if plan.transcodeAudio {
+				args = append(args, s.transcodeAudioArgs()...)
+			} else {
+				args = append(args, "-c:a", "copy")
+			}
+			args = append(args, "-f", "mpegts", "pipe:")
+			return transcode.Pipe(args, stderr)
+		},
+	}
+}
+
+func (s *Server) transcodeVideoArgs() []string {
+	if len(s.TranscodeVideo) > 0 {
+		return s.TranscodeVideo
+	}
+	return DefaultTranscodeVideo
+}
+
+func (s *Server) transcodeAudioArgs() []string {
+	if len(s.TranscodeAudio) > 0 {
+		return s.TranscodeAudio
+	}
+	return DefaultTranscodeAudio
+}

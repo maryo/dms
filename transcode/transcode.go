@@ -16,6 +16,12 @@ import (
 	. "github.com/anacrolix/dms/misc"
 )
 
+// Pipe runs the command (args[0] with args[1:]) and returns a reader of its
+// stdout; closing it makes the command stop at its next write.
+func Pipe(args []string, stderr io.Writer) (io.ReadCloser, error) {
+	return transcodePipe(args, stderr)
+}
+
 // Invokes an external command and returns a reader from its stdout. The
 // command is waited on asynchronously.
 func transcodePipe(args []string, stderr io.Writer) (r io.ReadCloser, err error) {

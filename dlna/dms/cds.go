@@ -277,6 +277,9 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 		// file, so the profile goes in the URL.
 		resQuery.Set("profile", p.Name)
 	}
+	if _, needed := me.planTranscode(entryFilePath, profile); needed && mimeType.IsVideo() {
+		item.Res = append(item.Res, profileTranscodeResource(host, resQuery, resolution, resDuration))
+	}
 	item.Res = append(item.Res, upnpav.Resource{
 		URL: (&url.URL{
 			Scheme:   "http",
