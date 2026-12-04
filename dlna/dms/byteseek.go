@@ -136,12 +136,14 @@ func (me *Server) serveByteSeekTranscode(w http.ResponseWriter, r *http.Request,
 	defer out.Close()
 	w.WriteHeader(status)
 	began := time.Now()
-	n, err := io.Copy(w, io.LimitReader(out, length))
+	fb := &firstByte{r: io.LimitReader(out, length)}
+	n, err := io.Copy(w, fb)
 	if err == nil && n < length {
 		// the output ended short of the size: null packets for the rest
 		padNullPackets(w, length-n)
 	}
-	me.Logger.Debug("byte-seeking transcode served", "path", path, "from", at.Round(10*time.Millisecond),
+	me.Logger.Info("byte-seeking transcode served", "path", path, "from", at.Round(10*time.Millisecond),
+		"first_byte", fb.at.Sub(began).Round(time.Millisecond),
 		"bytes", n, "of", length, "seconds", (time.Duration(float64(n) * 8 / float64(rate) * float64(time.Second))).Round(10*time.Millisecond),
 		"took", time.Since(began).Round(10*time.Millisecond))
 }
@@ -176,4 +178,18 @@ func (me *Server) transcodeLog(path string) *os.File {
 		return nil
 	}
 	return f
+}
+
+// firstByte notes when the first bytes were read.
+type firstByte struct {
+	r  io.Reader
+	at time.Time
+}
+
+func (f *firstByte) Read(b []byte) (int, error) {
+	n, err := f.r.Read(b)
+	if n > 0 && f.at.IsZero() {
+		f.at = time.Now()
+	}
+	return n, err
 }
