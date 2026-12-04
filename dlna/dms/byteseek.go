@@ -22,15 +22,17 @@ import (
 // time, cut or padded with null packets to the length asked.
 
 // The constant rate of byte-seeking transcodes when a profile doesn't fix
-// one (TranscodeMuxRateMbps): the source's bitrate times
-// DefaultTranscodeMuxRateFactor, within the minimum and the maximum. The
-// video gets three quarters of it: H.264 needs about twice what HEVC does
-// for the same quality, and the CRF sets the quality under that cap. A low
-// rate seeks faster: the renderer fills its buffer sooner.
+// one (TranscodeMuxRateMbps). The video is capped at the source's bitrate
+// times DefaultTranscodeVideoRateFactor: x264 at CRF 18 takes about 2.4
+// times what HEVC did (measured), more in hard scenes; the CRF sets the
+// quality under the cap. The video gets three quarters of the rate, the
+// rest is for the audio and the container; the rate is kept within the
+// minimum and the maximum. A lower rate seeks faster: the renderer fills
+// its buffer sooner.
 const (
-	DefaultTranscodeMuxRateFactor  = 3
-	DefaultTranscodeMuxRateMinMbps = 10
-	DefaultTranscodeMuxRateMaxMbps = 40
+	DefaultTranscodeVideoRateFactor = 3.5
+	DefaultTranscodeMuxRateMinMbps  = 6
+	DefaultTranscodeMuxRateMaxMbps  = 40
 )
 
 const tsPacket = 188
@@ -64,10 +66,11 @@ func (p *Profile) muxRate(plan transcodePlan) int64 {
 		}
 		return d
 	}
-	factor := orDefault(p.TranscodeMuxRateFactor, DefaultTranscodeMuxRateFactor)
+	factor := orDefault(p.TranscodeVideoRateFactor, DefaultTranscodeVideoRateFactor)
 	minMbps := orDefault(p.TranscodeMuxRateMinMbps, DefaultTranscodeMuxRateMinMbps)
 	maxMbps := max(orDefault(p.TranscodeMuxRateMaxMbps, DefaultTranscodeMuxRateMaxMbps), minMbps)
-	mbps := float64(plan.bitrate) * factor / 1e6
+	videoCap := float64(plan.bitrate) * factor
+	mbps := videoCap * 4 / 3 / 1e6 // the video gets three quarters
 	return int64(min(max(mbps, minMbps), maxMbps) * 1e6)
 }
 

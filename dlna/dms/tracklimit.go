@@ -31,12 +31,13 @@ type Profile struct {
 	// byte are exact (the padding is sent too).
 	TranscodeSeek string `json:",omitempty"`
 	// The constant rate of byte-seeking transcodes, Mb/s: fixed, or else
-	// the source's bitrate times the factor, within the minimum and the
-	// maximum (DefaultTranscodeMuxRate... when 0).
-	TranscodeMuxRateMbps    float64 `json:",omitempty"`
-	TranscodeMuxRateFactor  float64 `json:",omitempty"`
-	TranscodeMuxRateMinMbps float64 `json:",omitempty"`
-	TranscodeMuxRateMaxMbps float64 `json:",omitempty"`
+	// so that the video, capped at the source's bitrate times the factor,
+	// gets three quarters of it, within the minimum and the maximum (the
+	// Default... values when 0).
+	TranscodeMuxRateMbps     float64 `json:",omitempty"`
+	TranscodeVideoRateFactor float64 `json:",omitempty"`
+	TranscodeMuxRateMinMbps  float64 `json:",omitempty"`
+	TranscodeMuxRateMaxMbps  float64 `json:",omitempty"`
 	// The video it plays; others are transcoded (TranscodeVideo) when
 	// transcoding. Empty: all.
 	Video []VideoFormat
