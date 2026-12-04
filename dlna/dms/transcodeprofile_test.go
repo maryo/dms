@@ -42,3 +42,19 @@ func TestTranscodeSwitch(t *testing.T) {
 		}
 	}
 }
+
+func TestDLNAProfileName(t *testing.T) {
+	for _, c := range []struct {
+		plan transcodePlan
+		want string
+	}{
+		{transcodePlan{audioCodec: "aac"}, "AVC_TS_MP_HD_AAC_MULT5_ISO"},
+		{transcodePlan{audioCodec: "eac3"}, "AVC_TS_MP_HD_AC3_ISO"},
+		{transcodePlan{audioCodec: "dts", transcodeAudio: true}, "AVC_TS_MP_HD_AC3_ISO"}, // to AC3 by default
+		{transcodePlan{audioCodec: "opus"}, ""},
+	} {
+		if got := c.plan.dlnaProfileName(DefaultTranscodeAudio); got != c.want {
+			t.Errorf("%+v: %s, want %s", c.plan, got, c.want)
+		}
+	}
+}

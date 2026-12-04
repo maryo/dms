@@ -52,7 +52,7 @@ const profileTranscode = "profile"
 
 // profileTranscodeResource is the res of the transcode for the profile,
 // listed first: renderers take the first they play. It seeks by time.
-func profileTranscodeResource(host string, query url.Values, resolution, duration string) upnpav.Resource {
+func profileTranscodeResource(host string, query url.Values, dlnaProfileName, resolution, duration string) upnpav.Resource {
 	q := url.Values{}
 	for k, v := range query {
 		q[k] = v
@@ -60,6 +60,7 @@ func profileTranscodeResource(host string, query url.Values, resolution, duratio
 	q.Set("transcode", profileTranscode)
 	return upnpav.Resource{
 		ProtocolInfo: "http-get:*:video/mpeg:" + dlna.ContentFeatures{
+			ProfileName:     dlnaProfileName,
 			SupportTimeSeek: true,
 			Transcoded:      true,
 		}.String(),
@@ -73,7 +74,32 @@ func profileTranscodeResource(host string, query url.Values, resolution, duratio
 type transcodePlan struct {
 	video, audio                   int // stream indexes; -1 for none
 	audioDefault                   bool
+	audioCodec                     string
 	transcodeVideo, transcodeAudio bool
+}
+
+// dlnaProfileName is the DLNA profile of the MPEG-TS made, by its audio:
+// renderers (older Samsung TVs) skip a transcode without one. The names
+// are Jellyfin's for H.264 in MPEG-TS.
+func (p transcodePlan) dlnaProfileName(audioArgs []string) string {
+	audio := p.audioCodec
+	if p.transcodeAudio {
+		audio = ""
+		for i, a := range audioArgs {
+			if (a == "-c:a" || a == "-acodec" || a == "-codec:a") && i+1 < len(audioArgs) {
+				audio = audioArgs[i+1]
+			}
+		}
+	}
+	switch strings.ToLower(audio) {
+	case "ac3", "eac3":
+		return "AVC_TS_MP_HD_AC3_ISO"
+	case "aac", "libfdk_aac":
+		return "AVC_TS_MP_HD_AAC_MULT5_ISO"
+	case "mp3", "libmp3lame":
+		return "AVC_TS_MP_HD_MPEG1_L3_ISO"
+	}
+	return ""
 }
 
 func (p transcodePlan) needed() bool { return p.transcodeVideo || p.transcodeAudio }
@@ -117,6 +143,7 @@ func (s *Server) planTranscode(path string, p *Profile) (plan transcodePlan, ok 
 			plan.audio = index
 			plan.audioDefault = number(disp["default"]) == 1
 			codec, _ := st["codec_name"].(string)
+			plan.audioCodec = codec
 			plan.transcodeAudio = len(p.Audio) > 0 && !slices.ContainsFunc(p.Audio, func(c string) bool { return strings.EqualFold(c, codec) })
 		}
 	}
@@ -140,7 +167,8 @@ func number(v interface{}) float64 {
 // copied.
 func (s *Server) profileTranscodeSpec(plan transcodePlan) transcodeSpec {
 	return transcodeSpec{
-		mimeType: "video/mpeg",
+		mimeType:        "video/mpeg",
+		DLNAProfileName: plan.dlnaProfileName(s.transcodeAudioArgs()),
 		Transcode: func(path string, start, length time.Duration, stderr io.Writer) (io.ReadCloser, error) {
 			args := []string{"ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error"}
 			if start > 0 {
