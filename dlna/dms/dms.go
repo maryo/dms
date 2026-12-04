@@ -309,6 +309,8 @@ type Server struct {
 	// Which profile was last chosen for each client address, to log a
 	// change.
 	clientProfiles sync.Map
+	// What short subtitle URLs stand for, by token (see captionURL).
+	subtitleLinks sync.Map
 	// The character set subtitle files are read in when they aren't UTF-8,
 	// nor UTF-16 (with a byte order mark or without), e.g. "windows-1250":
 	// it can't be told reliably which 8-bit one it is. Empty: sent as they are.
@@ -883,6 +885,7 @@ func (server *Server) initMux(mux *http.ServeMux) {
 	mux.HandleFunc(contentDirectoryEventSubURL, server.contentDirectoryEventSubHandler)
 	mux.HandleFunc(iconPath, server.serveIcon)
 	mux.HandleFunc(subtitlePath, server.serveSubtitle)
+	mux.HandleFunc(subtitlePath+"/", server.serveSubtitle)
 	mux.HandleFunc(resPath, func(w http.ResponseWriter, r *http.Request) {
 		filePath := server.filePath(r.URL.Query().Get("path"))
 		if ignored, err := server.IgnorePath(filePath); err != nil {

@@ -343,7 +343,7 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 		}
 		me.prefetchEmbeddedCaptions(captions)
 		for i, c := range captions {
-			u := captionURL(host, cdsObject.Path, i, resQuery.Get("profile"))
+			u := me.captionURL(host, cdsObject.Path, i, resQuery.Get("profile"), c.captionType())
 			item.Res = append(item.Res, upnpav.Resource{
 				URL:          u,
 				ProtocolInfo: "http-get:*:text/" + c.captionType() + ":*",

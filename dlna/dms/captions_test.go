@@ -2,7 +2,9 @@ package dms
 
 import (
 	"encoding/binary"
+	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"unicode/utf16"
@@ -112,5 +114,27 @@ func TestUTF16AndFromUTF8(t *testing.T) {
 	}
 	if got, name, _ := fromUTF8([]byte("x"), "UTF-8"); string(got) != "x" || name != "utf-8" {
 		t.Errorf("to UTF-8: %q %s", got, name)
+	}
+}
+
+func TestCaptionURL(t *testing.T) {
+	s := &Server{}
+	video := "TV Shows/Yellowstone/Yellowstone - Season 01 [2018] 1080p BDRip x265 TrueHD 5.1 Kira [SEV]/Yellowstone - S01.E01 - Daybreak.mkv"
+	u := s.captionURL("192.168.1.10:1338", video, 1, "samsung-ue55h6200 + All TVs", "srt")
+	if len(u) > 60 || !strings.HasSuffix(u, ".srt") {
+		t.Errorf("not short: %s", u)
+	}
+	if again := s.captionURL("192.168.1.10:1338", video, 1, "samsung-ue55h6200 + All TVs", "srt"); again != u {
+		t.Errorf("not the same: %s, %s", u, again)
+	}
+	if v, n, p, ok := s.subtitleRequest(httptest.NewRequest("GET", u, nil)); !ok || v != video || n != 1 || p != "samsung-ue55h6200 + All TVs" {
+		t.Errorf("%s: %q %d %q %v", u, v, n, p, ok)
+	}
+	if _, _, _, ok := (&Server{}).subtitleRequest(httptest.NewRequest("GET", u, nil)); ok {
+		t.Error("a token of before a restart found")
+	}
+	// as URLs were before
+	if v, n, p, ok := s.subtitleRequest(httptest.NewRequest("GET", "/subtitle?n=2&path=a%2Fb.mkv&profile=x", nil)); !ok || v != "a/b.mkv" || n != 2 || p != "x" {
+		t.Errorf("query: %q %d %q %v", v, n, p, ok)
 	}
 }

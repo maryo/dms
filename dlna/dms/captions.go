@@ -2,6 +2,8 @@ package dms
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -121,17 +123,44 @@ func (c caption) captionType() string {
 	return "srt"
 }
 
-// captionURL is where the video's n-th caption is served; profile (may be
-// empty) is the renderer's, which says how it wants them.
-func captionURL(host, videoPath string, n int, profile string) string {
-	q := url.Values{
-		"path": {videoPath},
-		"n":    {strconv.Itoa(n)},
+// subtitleLink is what a short subtitle URL stands for: the video's n-th
+// caption, for the profile (may be empty), which says how the renderer
+// wants them.
+type subtitleLink struct {
+	videoPath string
+	n         int
+	profile   string
+}
+
+// captionURL is where the video's n-th caption is served: a short URL,
+// /subtitle/<token>.<type>. An older Samsung TV ignores subtitles at
+// longer URLs (about 140 characters and over, path and profile in the
+// query, it took no subtitles at all, though it played the videos at
+// longer ones). The token stands for the link until dms is restarted;
+// renderers browse again after that.
+func (s *Server) captionURL(host, videoPath string, n int, profile, captionType string) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d\x00%s", videoPath, n, profile)))
+	token := hex.EncodeToString(sum[:8])
+	s.subtitleLinks.Store(token, subtitleLink{videoPath: videoPath, n: n, profile: profile})
+	return (&url.URL{Scheme: "http", Host: host, Path: subtitlePath + "/" + token + "." + captionType}).String()
+}
+
+// subtitleRequest is the video, caption and profile a subtitle request is
+// for: by its token (see captionURL), or by path, n and profile in the
+// query, as URLs were before.
+func (s *Server) subtitleRequest(r *http.Request) (videoPath string, n int, profile string, ok bool) {
+	if name, found := strings.CutPrefix(r.URL.Path, subtitlePath+"/"); found {
+		token, _, _ := strings.Cut(name, ".")
+		v, ok := s.subtitleLinks.Load(token)
+		if !ok {
+			return "", 0, "", false
+		}
+		l := v.(subtitleLink)
+		return l.videoPath, l.n, l.profile, true
 	}
-	if profile != "" {
-		q.Set("profile", profile)
-	}
-	return (&url.URL{Scheme: "http", Host: host, Path: subtitlePath, RawQuery: q.Encode()}).String()
+	q := r.URL.Query()
+	n, _ = strconv.Atoi(q.Get("n"))
+	return s.filePath(q.Get("path")), n, q.Get("profile"), true
 }
 
 // serveSubtitle serves the n-th caption of the video in path (the first
@@ -139,13 +168,16 @@ func captionURL(host, videoPath string, n int, profile string) string {
 // PreferredSubtitleCharset, srt for formats renderers don't take, and
 // without markup for profiles with PlainSubtitles.
 func (me *Server) serveSubtitle(w http.ResponseWriter, r *http.Request) {
-	videoPath := me.filePath(r.URL.Query().Get("path"))
+	videoPath, n, profileName, ok := me.subtitleRequest(r)
+	if !ok {
+		http.Error(w, "no such subtitles (dms restarted since they were offered?)", http.StatusNotFound)
+		return
+	}
 	if ignored, err := me.IgnorePath(videoPath); err != nil || ignored {
 		http.Error(w, "no such object", http.StatusNotFound)
 		return
 	}
-	n, _ := strconv.Atoi(r.URL.Query().Get("n"))
-	p := me.profileByName(r.URL.Query().Get("profile"))
+	p := me.profileByName(profileName)
 	captions := me.captionsFor(videoPath, me.wantsEmbeddedCaptions(videoPath, p), p)
 	if n < 0 || n >= len(captions) {
 		http.Error(w, "no such subtitles", http.StatusNotFound)
@@ -324,10 +356,10 @@ func (me *Server) setCaptionInfoHeader(w http.ResponseWriter, r *http.Request, v
 	if !me.offersCaptions(videoPath, p) {
 		return
 	}
-	if len(me.captionsFor(videoPath, me.wantsEmbeddedCaptions(videoPath, p), p)) > 0 {
+	if captions := me.captionsFor(videoPath, me.wantsEmbeddedCaptions(videoPath, p), p); len(captions) > 0 {
 		// as MiniDLNA writes it, not canonicalized ("Captioninfo.sec"):
 		// renderers may match it case-sensitively
-		w.Header()["CaptionInfo.sec"] = []string{captionURL(r.Host, videoPath, 0, r.URL.Query().Get("profile"))}
+		w.Header()["CaptionInfo.sec"] = []string{me.captionURL(r.Host, videoPath, 0, r.URL.Query().Get("profile"), captions[0].captionType())}
 	}
 }
 
