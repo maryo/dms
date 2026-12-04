@@ -247,8 +247,7 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 		resDuration   string
 	)
 	if !me.NoProbe {
-		var probeErr error
-		ffInfo, probeErr = me.ffmpegProbe(entryFilePath)
+		ffInfo, probeErr := me.ffmpegProbe(entryFilePath)
 		switch probeErr {
 		case nil:
 			if ffInfo != nil {
@@ -328,9 +327,6 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 				}.Encode(),
 			}).String(),
 			ProtocolInfo: "http-get:*:image/jpeg:DLNA.ORG_PN=JPEG_TN",
-			// its size: an older Samsung TV takes 160×160 without it, and
-			// stretches the picture to a square
-			Resolution: thumbnailResolution(ffInfo, thumbnailSize),
 		})
 	}
 	ret = item
