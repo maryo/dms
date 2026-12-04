@@ -82,7 +82,7 @@ Files dms keeps:
   config folder (`%APPDATA%`, `~/.config`). Not in the cache folder: it can't
   be made again.
 - `BookmarkMinSeconds`: positions under this remove the bookmark (default
-  30, as MiniDLNA).
+  30).
 
 Renderer profiles:
 
@@ -179,8 +179,8 @@ profiles for the same device) is logged; the other profiles still apply.
   - `MimeType`: the MIME type to give files in these containers, for devices
     that take only another one.
 - `MaxTracks`: the most tracks a Matroska file may have; files with more are
-  served with fewer subtitle tracks, rewritten on the fly (the file isn't
-  changed). Some TVs crash seeking in files with many tracks.
+  served with fewer subtitle tracks (the file itself isn't changed), for TVs
+  that crash seeking in files with many tracks.
 - `PreferredSubtitleLanguages`: subtitle languages wanted first, ISO 639
   (`["cze", "eng"]`).
 - `PlainSubtitles`: subtitle files without markup (`<i>`, `{\an8}`), for
@@ -196,9 +196,10 @@ profiles for the same device) is logged; the other profiles still apply.
     [Subtitles burnt in](#subtitles-burnt-in));
   - `BurnInTextSize`: the height of burnt-in text subtitles' letters, in
     percent of the picture's (default 7.6);
-  - advanced: `VideoArgs`, `AudioArgs` (ffmpeg's arguments for the video and
-    audio transcoded), `MuxRateMbps`, `VideoRateFactor`, `MuxRateMinMbps`,
-    `MuxRateMaxMbps` (the rate of `"ts-bytes"` transcodes).
+  - advanced, rarely needed: `VideoArgs`, `AudioArgs` (ffmpeg's arguments
+    for the video and audio transcoded); `MuxRateMbps`, `VideoRateFactor`,
+    `MuxRateMinMbps`, `MuxRateMaxMbps` (the bitrate of `"ts-bytes"`
+    transcodes, by default following the original's).
 
 ## Subtitles
 
@@ -207,17 +208,15 @@ profiles for the same device) is logged; the other profiles still apply.
 Subtitle files next to a video are offered with it, as Jellyfin and Kodi find
 them: named as the video, then optional tags, then the extension.
 
-- Extensions: `srt`, `smi`, `ass`, `ssa`, `vtt`. `srt` and `smi` are sent as
-  they are; the others as srt, converted by ffmpeg.
+- Extensions: `srt`, `smi`, `ass`, `ssa`, `vtt`.
 - Tags: a language (ISO 639-1 or -2, or its English name: `cs`, `cze`,
   `ces`, `Czech`), `forced` or `foreign` (only the foreign-language parts),
   `sdh`, `cc` or `hi` (for the hard of hearing).
 - Examples: `Film.srt`, `Film.cs.srt`, `Film.eng.forced.srt`.
 
-They are sent as UTF-8: a file in UTF-8 or UTF-16 (with a byte order mark or
-without) as it is, another as `SubtitleFallbackCharset`. Which 8-bit
-character set a file is in can't be told reliably (a detector took Czech
-windows-1250 files for windows-1252), so it is a setting.
+Files in UTF-8 or UTF-16 are read as they are; others in
+`SubtitleFallbackCharset`: which older character set a file is in can't be
+told reliably.
 
 ### Order
 
@@ -229,22 +228,17 @@ Some renderers show only the first subtitles offered, so they are ordered:
    ones before SDH before forced;
 2. then the others, by language.
 
-### Samsung TVs
+### Older Samsung TVs
 
-Older Samsung TVs take subtitle files only from `sec:CaptionInfoEx` in the
-item (and from a `CaptionInfo.sec` header, when they ask with
-`getCaptionInfo.sec`), as MiniDLNA gives them, and show only the first.
-
-When a video has a subtitle file next to it, such a TV shows that one and
-not the embedded ones; without one, it shows the embedded ones and lets one
-choose.
+They show only the first subtitle file offered. When a video has a subtitle
+file next to it, they show that one, not the embedded subtitles; without
+one, they show the embedded ones and let one choose.
 
 ### Transcodes
 
-Embedded text subtitles don't survive transcoding into MPEG-TS, so for a
-transcoded video they are extracted (once, kept in the cache) and offered
-as files too. Image subtitles (Blu-ray's PGS, DVD's VobSub) can't be files;
-they can be burnt in.
+A transcoded video's embedded text subtitles are offered as subtitle files.
+Image subtitles (Blu-ray's PGS, DVD's VobSub) can't be; they can be burnt
+in.
 
 ### Subtitles burnt in
 
@@ -255,8 +249,7 @@ wanted language, or untagged, are burnt in.
 - `"image"` (the default): image subtitles, when no text subtitles are in a
   language as wanted. They would be lost otherwise.
 - `"all"`: the most wanted subtitles, text or image, for devices that show
-  no subtitle files. Text is drawn by libass, with its markup (`<i>`, `<b>`,
-  `<font color>`, `{\an8}`).
+  no subtitle files. Their formatting (italics, colours, position) is kept.
 - `"none"`.
 
 Only videos transcoded anyway are burnt into: a video the device plays isn't
@@ -267,45 +260,31 @@ transcoded for its subtitles.
 A device whose profile has `Supported` gets videos it doesn't play
 transcoded, only the transcode offered:
 
-- the first video stream and the default (else first) audio stream;
+- with its video and its default (else first) audio track;
 - into MPEG-TS, which DLNA renderers play;
-- what the device plays copied, the rest transcoded (default: H.264 at CRF
-  18 and AC-3 at 640 kb/s, which keeps 5.1).
+- what the device plays kept as it is, the rest converted (by default to
+  H.264 and to AC-3, which keeps 5.1).
 
 A device whose profile doesn't say what it plays gets upstream dms's generic
 transcodes besides the file (`t` MPEG-PS, `vp8` WebM, `chromecast` and `web`
 MP4), and picks itself.
 
 `NoTranscode` turns off both; a profile's `Transcode.Enabled: false` its
-device's. `.ts` files are served as `video/mpeg`, as DLNA's MPEG-TS profiles
-give it (some TVs don't take `video/mp2t`).
+device's.
 
 ### Seeking
 
 `Transcode.Format` says how a device seeks in transcodes:
 
-- `"ts"` (the default): by time. The device asks for a time
-  (`TimeSeekRange.dlna.org: npt=1200-`) and dms starts ffmpeg there. Windows
-  Media Player does so, and most TVs in UMS's profiles (LG, Sony, Panasonic,
-  newer Samsung).
-- `"ts-bytes"`: by bytes, for devices that seek only so (an older Samsung TV
-  shows no time and no seek bar on a transcode seeking by time). The
-  transcode has a constant rate, so its size is known before it is made and
-  each byte is a time; a range asked for is ffmpeg's output from that time,
-  padded to the length asked. Video and audio are then always transcoded
-  (copied streams start at the keyframe before, which puts bytes off times).
-  The rate follows the source: the video capped at its bitrate times
-  `VideoRateFactor` (3.5) gets three quarters of it, within `MuxRateMinMbps`
-  (6) and `MuxRateMaxMbps` (40), unless `MuxRateMbps` fixes it.
-
-Players that take a URL as a plain file (VLC, mpv, Kodi) seek by bytes only
-in files, not in transcodes.
+- `"ts"` (the default): by time, as most TVs and Windows Media Player do.
+- `"ts-bytes"`: for TVs that can't seek by time in transcodes (an older
+  Samsung TV shows no time and no seek bar then). The transcode is made so
+  that such a TV seeks in it as in a file, precisely.
 
 ## Bookmarks
 
-Samsung TVs keep where they stopped playing (`X_SetBookmark`) and resume from
-there when dms gives the position back (`sec:dcmInfo`), as MiniDLNA does.
-dms keeps each device's own, by its UUID, in `BookmarksPath`:
+Samsung TVs resume videos where they stopped. dms keeps each TV's positions
+in `BookmarksPath`:
 
 ```json
 {
@@ -319,16 +298,12 @@ dms keeps each device's own, by its UUID, in `BookmarksPath`:
 }
 ```
 
-`Addresses` lets dms know a device by its address after a restart, before it
-reads its description again. A TV may reset the position itself near the
-end of a video.
+A TV may reset the position itself near the end of a video.
 
 ## Thumbnails and the cache
 
-Thumbnails are made by ffmpeg (a representative frame a tenth into a video)
-as JPEG: DLNA's JPEG_TN (160×160 box) and a bigger JPEG_SM (480×480), with
-their sizes given, which older Samsung TVs need not to stretch them. They are
-kept in `CachePath`.
+Thumbnails of videos and pictures are made by ffmpeg and kept in
+`CachePath`.
 
 ## Windows
 
@@ -336,7 +311,7 @@ kept in `CachePath`.
 - The firewall must let `dms.exe` in on the network's profile (Private or
   Public); a service gets no prompt.
 - Programs on the same computer (Windows Explorer's network view, Windows
-  Media Player) find dms: SSDP multicast loopback is on.
+  Media Player) find dms too.
 - ffmpeg and ffprobe must be on the `PATH` of the service.
 
 ## Examples
