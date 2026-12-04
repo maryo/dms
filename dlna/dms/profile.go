@@ -112,8 +112,8 @@ type SupportedFormat struct {
 	Video []VideoFormat `json:",omitempty"`
 	Audio []string      `json:",omitempty"`
 	// The MIME type to give it for files in these containers, when not the
-	// usual one: an older Samsung TV won't play MPEG-TS as video/mp2t,
-	// which isn't among the types it takes, but does as video/mpeg.
+	// usual one (as DLNA gives it: MPEG-TS video/mpeg, say), for renderers
+	// that take only some other one.
 	MimeType string `json:",omitempty"`
 }
 

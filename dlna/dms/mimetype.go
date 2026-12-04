@@ -19,8 +19,11 @@ func init() {
 	if err := mime.AddExtensionType(".ogg", "audio/ogg"); err != nil {
 		slog.Info("could not register MIME type", "mime_type", "audio/ogg", "error", err)
 	}
-	if err := mime.AddExtensionType(".ts", "video/mp2t"); err != nil {
-		slog.Info("could not register MIME type", "mime_type", "video/mp2t", "error", err)
+	// MPEG-TS as DLNA's MPEG_TS_* and AVC_TS_* profiles give it, and
+	// MiniDLNA: an older Samsung TV doesn't play it as video/mp2t, which
+	// isn't among the types it takes.
+	if err := mime.AddExtensionType(".ts", "video/mpeg"); err != nil {
+		slog.Info("could not register MIME type", "mime_type", "video/mpeg", "error", err)
 	}
 }
 
