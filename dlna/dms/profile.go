@@ -78,12 +78,6 @@ type Profile struct {
 
 // TranscodeSettings are how a profile's transcodes are made.
 type TranscodeSettings struct {
-	// What transcodes are made into: "mpegts" (the default; "ts") or
-	// "matroska" ("mkv"): Matroska with all the video's subtitles, embedded
-	// (text and image) and files next to it (those first), for renderers
-	// that seek by time and pick subtitles in Matroska themselves. Not with
-	// SeekByBytes: a Matroska file's size isn't known before it is made.
-	Container string `json:",omitempty"`
 	// false: nothing transcoded for the renderer, though it doesn't play
 	// it (as NoTranscode for the server). Default true.
 	Enabled *bool `json:",omitempty"`
@@ -104,12 +98,12 @@ type TranscodeSettings struct {
 	VideoArgs []string `json:",omitempty"`
 	AudioArgs []string `json:",omitempty"`
 	// Subtitles burnt into transcodes, always shown then (only in a language
-	// wanted, or untagged): "none" (the default); "image": image subtitles
-	// (Blu-ray's PGS, DVD's VobSub), which can't be given as subtitle files,
-	// in the most wanted language, when no text subtitles are in a language
-	// as wanted; "all": the most wanted subtitles, text or image, for
-	// renderers that show no subtitle files. Videos the renderer plays are
-	// not transcoded for it.
+	// wanted, or untagged): "image" (the default): image subtitles (Blu-ray's
+	// PGS, DVD's VobSub), which can't be given as subtitle files, in the most
+	// wanted language, when no text subtitles are in a language as wanted
+	// (none into Matroska, which carries them); "all": the most wanted
+	// subtitles, text or image, for renderers that show no subtitle files;
+	// "none". Videos the renderer plays are not transcoded for it.
 	BurnInSubtitles string `json:",omitempty"`
 	// The height of burnt in text subtitles' letters, in percent of the
 	// picture's height (DefaultBurnInTextSize when 0).
@@ -248,12 +242,6 @@ func (p *Profile) specificity(userAgent string, devices []DeviceDescription) int
 
 func (p *Profile) validate() error {
 	var errs []error
-	switch c := p.Transcode.container(); {
-	case c != "mpegts" && c != "matroska":
-		errs = append(errs, fmt.Errorf("Transcode Container %q: not \"mpegts\" or \"matroska\"", p.Transcode.Container))
-	case c == "matroska" && p.Transcode.SeekByBytes:
-		errs = append(errs, errors.New("Transcode Container \"matroska\" with SeekByBytes: Matroska seeks by time"))
-	}
 	switch strings.ToLower(p.Transcode.BurnInSubtitles) {
 	case "", "none", "image", "all":
 	default:

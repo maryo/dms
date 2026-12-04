@@ -20,21 +20,18 @@ func TestMatroskaSubtitleArgs(t *testing.T) {
 }
 
 func TestTranscodeContainer(t *testing.T) {
-	for in, want := range map[string]string{"": "mpegts", "ts": "mpegts", "MKV": "matroska", "matroska": "matroska", "avi": "avi"} {
-		if got := (TranscodeSettings{Container: in}).container(); got != want {
-			t.Errorf("%q: %s, want %s", in, got, want)
-		}
-	}
+	mkv := []SupportedFormat{{Containers: []string{"mkv"}}}
 	for _, c := range []struct {
-		t   TranscodeSettings
-		bad bool
+		p    Profile
+		want string
 	}{
-		{TranscodeSettings{Container: "mkv"}, false},
-		{TranscodeSettings{Container: "avi"}, true},
-		{TranscodeSettings{Container: "mkv", SeekByBytes: true}, true},
+		{Profile{Supported: mkv}, "matroska"},
+		{Profile{Supported: []SupportedFormat{{Video: []VideoFormat{{Codec: "h264"}}}}}, "matroska"}, // any container
+		{Profile{Supported: []SupportedFormat{{Containers: []string{"mp4", "ts"}}}}, "mpegts"},
+		{Profile{Supported: mkv, Transcode: TranscodeSettings{SeekByBytes: true}}, "mpegts"},
 	} {
-		if err := (&Profile{Transcode: c.t}).validate(); (err != nil) != c.bad {
-			t.Errorf("%+v: %v", c.t, err)
+		if got := c.p.transcodeContainer(); got != c.want {
+			t.Errorf("%+v: %s, want %s", c.p, got, c.want)
 		}
 	}
 }

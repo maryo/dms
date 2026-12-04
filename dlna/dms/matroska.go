@@ -9,7 +9,8 @@ import (
 	"strings"
 )
 
-// Transcodes into Matroska (Transcode Container "matroska") carry all the
+// Transcodes into Matroska (for renderers that play it and seek by time,
+// see Profile.transcodeContainer) carry all the
 // video's subtitles: the files next to it (those in a language wanted
 // first, as offered as files), and its embedded ones, text and image,
 // copied; the renderer lets one pick them.

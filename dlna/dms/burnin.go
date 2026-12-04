@@ -26,9 +26,12 @@ var imageSubtitleCodecs = map[string]bool{
 	"hdmv_pgs_subtitle": true, "dvd_subtitle": true, "dvb_subtitle": true, "xsub": true,
 }
 
-// burnInMode is the profile's TranscodeBurnInSubtitles: "none" (or
-// empty), "image" or "all".
+// burnInMode is the profile's Transcode BurnInSubtitles: "image" (the
+// default), "all" or "none".
 func (p *Profile) burnInMode() string {
+	if p.Transcode.BurnInSubtitles == "" {
+		return "image"
+	}
 	return strings.ToLower(p.Transcode.BurnInSubtitles)
 }
 
@@ -48,7 +51,7 @@ func (p *Profile) wantsLanguage(c caption) bool {
 // which renderers are given instead. "all": the most wanted of all.
 func (s *Server) subtitlesToBurnIn(videoPath string, streams []map[string]interface{}, p *Profile) (image int, text *caption) {
 	mode := p.burnInMode()
-	if mode != "image" && mode != "all" || mode == "image" && p.Transcode.container() == "matroska" {
+	if mode != "image" && mode != "all" || mode == "image" && p.transcodeContainer() == "matroska" {
 		return -1, nil // image subtitles go into Matroska as they are
 	}
 	image, imageRank := -1, 0

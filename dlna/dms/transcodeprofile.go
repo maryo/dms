@@ -156,17 +156,15 @@ func (t TranscodeSettings) enabled() bool {
 	return t.Enabled == nil || *t.Enabled
 }
 
-// container is ffprobe's name of the container transcodes are made into:
-// "mpegts" or "matroska" (others are wrong).
-func (t TranscodeSettings) container() string {
-	c := strings.ToLower(t.Container)
-	if a, ok := containerAliases[c]; ok {
-		c = a
+// transcodeContainer is ffprobe's name of what the profile's transcodes are
+// made into: Matroska, with all the video's subtitles, when the renderer
+// plays it (see Supported) and seeks by time (a Matroska file's size isn't
+// known before it is made); else MPEG-TS, which DLNA renderers play.
+func (p *Profile) transcodeContainer() string {
+	if !p.seeksByBytes() && slices.ContainsFunc(p.Supported, func(f SupportedFormat) bool { return f.inContainers("matroska") }) {
+		return "matroska"
 	}
-	if c == "" {
-		c = "mpegts"
-	}
-	return c
+	return "mpegts"
 }
 
 // planTranscode says whether the video at path needs transcoding for the
@@ -221,7 +219,7 @@ func (s *Server) planTranscode(path string, p *Profile) (plan transcodePlan, ok 
 	if p.supports(container, videoCodec, videoProfile, videoLevel, plan.audioCodec) {
 		return plan, false
 	}
-	plan.container, plan.profile, plan.path = p.Transcode.container(), p, path
+	plan.container, plan.profile, plan.path = p.transcodeContainer(), p, path
 	plan.transcodeVideo = !p.supports(plan.container, videoCodec, videoProfile, videoLevel, "")
 	plan.transcodeAudio = plan.audioCodec != "" && !p.supports(plan.container, "", "", 0, plan.audioCodec)
 	plan.remux = !plan.transcodeVideo && !plan.transcodeAudio
