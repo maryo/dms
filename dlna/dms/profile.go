@@ -77,6 +77,9 @@ type Profile struct {
 
 // TranscodeSettings are how a profile's transcodes are made.
 type TranscodeSettings struct {
+	// false: nothing transcoded for the renderer, though it doesn't play
+	// it (as NoTranscode for the server). Default true.
+	Enabled *bool `json:",omitempty"`
 	// For renderers that seek only by bytes: MPEG-TS at a constant rate, so
 	// that its size and the time at each byte are exact (the padding is
 	// sent too). Else DLNA time seeks (TimeSeekRange).

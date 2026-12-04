@@ -127,8 +127,13 @@ func (p transcodePlan) needed() bool { return p.transcodeVideo || p.transcodeAud
 // profile: when its renderer doesn't play it (see Profile.Supported), with
 // its (first) video stream and its (default, else first) audio stream. It
 // is transcoded into MPEG-TS, what the renderer plays in MPEG-TS copied.
+// enabled says whether the profile's renderer is given transcodes.
+func (t TranscodeSettings) enabled() bool {
+	return t.Enabled == nil || *t.Enabled
+}
+
 func (s *Server) planTranscode(path string, p *Profile) (plan transcodePlan, ok bool) {
-	if p == nil || len(p.Supported) == 0 || s.NoProbe || s.NoTranscode {
+	if p == nil || len(p.Supported) == 0 || !p.Transcode.enabled() || s.NoProbe || s.NoTranscode {
 		return
 	}
 	info, err := s.ffmpegProbe(path)

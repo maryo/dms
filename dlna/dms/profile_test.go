@@ -53,6 +53,7 @@ func TestLoadProfiles(t *testing.T) {
 		"My TVs": {"UserAgent": "z"},
 		"Models": {"ModelName": "^UE", "PlainSubtitles": false},
 		"Mine too": {"Transcode": {"SeekByBytes": false}},
+		"No transcodes": {"Ip": "10.0.0.8", "Transcode": {"Enabled": false}},
 		"Old": {"Ip": "10.0.0.6", "TranscodeSeek": "bytes"},
 		"Star": {"Ip": "10.0.0.7", "Supported": [{"Containers": ["*"]}]},
 		"Both": {"Uuid": "y", "Ip": "1.2.3.4"},
@@ -101,6 +102,12 @@ func TestLoadProfiles(t *testing.T) {
 	ps.built = sync.Map{} // dms started again
 	if q := ps.byNames("generic + samsung + All + Models + Kids"); q == nil || q.PlainSubtitles || q.PreferredSubtitleLanguages[0] != "deu" {
 		t.Errorf("by name, built again: %+v", q)
+	}
+	if !ps.Default.Transcode.enabled() {
+		t.Error("transcodes not enabled by default")
+	}
+	if p, _ := ps.forDevice("VLC", "10.0.0.8", nil); p.Transcode.enabled() || !p.seeksByBytes() {
+		t.Errorf("Enabled false, the rest kept: %+v", p.Transcode)
 	}
 	if ps.byNames("generic + gone") != nil {
 		t.Error("an unknown profile found")
