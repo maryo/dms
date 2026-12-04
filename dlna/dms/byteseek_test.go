@@ -51,8 +51,11 @@ func TestProfileMuxRate(t *testing.T) {
 	if got := p.muxRate(transcodePlan{transcodeVideo: true}); got != DefaultTranscodeMuxRateMbps*1e6 {
 		t.Errorf("default %d", got)
 	}
-	// video copied at 40 Mb/s: room for it
-	if got := p.muxRate(transcodePlan{bitrate: 40e6}); got != 50e6 {
-		t.Errorf("copied video %d", got)
+	bytes := &Profile{TranscodeSeek: "bytes"}
+	if got := bytes.byteSeekPlan(transcodePlan{audio: 1, transcodeAudio: true}); !got.transcodeVideo || !got.transcodeAudio {
+		t.Errorf("seeking by bytes: everything transcoded, %+v", got)
+	}
+	if got := p.byteSeekPlan(transcodePlan{audio: 1}); got.transcodeVideo || got.transcodeAudio {
+		t.Errorf("seeking by time: as planned, %+v", got)
 	}
 }

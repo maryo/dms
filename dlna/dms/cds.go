@@ -285,6 +285,7 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 	if transcoded {
 		var size, rate int64
 		if profile.seeksByBytes() {
+			plan = profile.byteSeekPlan(plan)
 			rate = profile.muxRate(plan)
 			size = byteSeekSize(rate, plan.duration)
 		}
