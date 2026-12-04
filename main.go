@@ -61,6 +61,9 @@ type dmsConfig struct {
 	// The character set of subtitle files that aren't UTF-8 (e.g.
 	// "windows-1250"); they are sent as UTF-8.
 	SubtitleFallbackCharset string
+	// Whether to transcode what a profile's renderer doesn't play (its
+	// Video, Audio); a profile's Transcode overrides it. Off by default.
+	Transcode bool
 	// ffmpeg arguments for video and audio a profile's renderer doesn't
 	// play (default: H.264 by libx264, medium, CRF 18; AC3 640k).
 	TranscodeVideo []string
@@ -343,6 +346,7 @@ func mainErr() error {
 		Profiles:                   config.Profiles,
 		PreferredSubtitleLanguages: config.PreferredSubtitleLanguages,
 		SubtitleFallbackCharset:    config.SubtitleFallbackCharset,
+		Transcode:                  config.Transcode,
 		TranscodeVideo:             config.TranscodeVideo,
 		TranscodeAudio:             config.TranscodeAudio,
 	}

@@ -82,7 +82,7 @@ func (p transcodePlan) needed() bool { return p.transcodeVideo || p.transcodeAud
 // profile: its (first) video stream isn't in the profile's Video, or its
 // (default, else first) audio stream isn't in its Audio.
 func (s *Server) planTranscode(path string, p *Profile) (plan transcodePlan, ok bool) {
-	if p == nil || (len(p.Video) == 0 && len(p.Audio) == 0) || s.NoProbe || s.NoTranscode {
+	if p == nil || (len(p.Video) == 0 && len(p.Audio) == 0) || s.NoProbe || s.NoTranscode || !s.transcodes(p) {
 		return
 	}
 	info, err := s.ffmpegProbe(path)
@@ -182,4 +182,13 @@ func (s *Server) transcodeAudioArgs() []string {
 		return s.TranscodeAudio
 	}
 	return DefaultTranscodeAudio
+}
+
+// transcodes says whether to transcode for the profile what it doesn't
+// play: its Transcode if set, else the server's.
+func (s *Server) transcodes(p *Profile) bool {
+	if p.Transcode != nil {
+		return *p.Transcode
+	}
+	return s.Transcode
 }

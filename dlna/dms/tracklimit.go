@@ -22,12 +22,15 @@ type Profile struct {
 	// The character set subtitle files are sent in (e.g. "windows-1250"),
 	// for renderers that don't take UTF-8; UTF-8 when empty.
 	SubtitleCharset string
-	// The video it plays; others are transcoded (TranscodeVideo). Empty:
-	// all.
+	// Whether to transcode what it doesn't play (see Video, Audio): set,
+	// it overrides the server's Transcode.
+	Transcode *bool `json:",omitempty"`
+	// The video it plays; others are transcoded (TranscodeVideo) when
+	// transcoding. Empty: all.
 	Video []VideoFormat
 	// The audio codecs it plays (ffprobe's codec_name); others are
-	// transcoded (TranscodeAudio), the video copied if it plays it. Empty:
-	// all.
+	// transcoded (TranscodeAudio) when transcoding, the video copied if it
+	// plays it. Empty: all.
 	Audio []string
 }
 

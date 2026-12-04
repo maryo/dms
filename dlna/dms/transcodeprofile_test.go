@@ -28,3 +28,17 @@ func TestVideoFormatPlays(t *testing.T) {
 		}
 	}
 }
+
+func TestTranscodeSwitch(t *testing.T) {
+	on, off := true, false
+	for _, c := range []struct {
+		server  bool
+		profile *bool
+		want    bool
+	}{{false, nil, false}, {true, nil, true}, {false, &on, true}, {true, &off, false}} {
+		s := &Server{Transcode: c.server}
+		if got := s.transcodes(&Profile{Transcode: c.profile}); got != c.want {
+			t.Errorf("server %v profile %v: %v", c.server, c.profile, got)
+		}
+	}
+}

@@ -306,6 +306,9 @@ type Server struct {
 	// The character set of subtitle files that aren't UTF-8 (e.g.
 	// "windows-1250"); they are sent as UTF-8. Empty: sent as they are.
 	SubtitleFallbackCharset string
+	// Whether to transcode what a profile's renderer doesn't play (its
+	// Video, Audio); a profile's Transcode overrides it.
+	Transcode bool
 	// ffmpeg arguments for video and audio a profile's renderer doesn't
 	// play; DefaultTranscodeVideo, DefaultTranscodeAudio when empty.
 	TranscodeVideo []string
