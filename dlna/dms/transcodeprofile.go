@@ -3,6 +3,7 @@ package dms
 import (
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -167,8 +168,9 @@ func number(v interface{}) float64 {
 // copied.
 func (s *Server) profileTranscodeSpec(plan transcodePlan) transcodeSpec {
 	return transcodeSpec{
-		mimeType:        "video/mpeg",
-		DLNAProfileName: plan.dlnaProfileName(s.transcodeAudioArgs()),
+		exactTimeSeekRange: true,
+		mimeType:           "video/mpeg",
+		DLNAProfileName:    plan.dlnaProfileName(s.transcodeAudioArgs()),
 		Transcode: func(path string, start, length time.Duration, stderr io.Writer) (io.ReadCloser, error) {
 			args := []string{"ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error"}
 			if start > 0 {
@@ -219,4 +221,18 @@ func (s *Server) transcodes(p *Profile) bool {
 		return *p.Transcode
 	}
 	return s.Transcode
+}
+
+// setTimeSeekRange answers a time seek with the range and the duration, as
+// Jellyfin and UMS do: "npt=<start>-<end>/<duration>" in seconds, and
+// X-AvailableSeekRange; not canonicalized, as they write them.
+func setTimeSeekRange(w http.ResponseWriter, r dlna.NPTRange, duration time.Duration) {
+	end := r.End
+	if end <= 0 || end > duration {
+		end = duration
+	}
+	h := w.Header()
+	delete(h, http.CanonicalHeaderKey(dlna.TimeSeekRangeDomain))
+	h["TimeSeekRange.dlna.org"] = []string{fmt.Sprintf("npt=%.3f-%.3f/%.3f", r.Start.Seconds(), end.Seconds(), duration.Seconds())}
+	h["X-AvailableSeekRange"] = []string{fmt.Sprintf("1 npt=0.000-%.3f", duration.Seconds())}
 }

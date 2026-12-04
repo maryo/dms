@@ -63,6 +63,9 @@ type transcodeSpec struct {
 	mimeType        string
 	DLNAProfileName string
 	DLNAFlags       string
+	// Answer time seeks with the duration, as Jellyfin and UMS do (an
+	// older Samsung TV seeks only then), not with "/*".
+	exactTimeSeekRange bool
 	Transcode       func(path string, start, length time.Duration, stderr io.Writer) (r io.ReadCloser, err error)
 }
 
@@ -464,6 +467,13 @@ func (me *Server) serveDLNATranscode(w http.ResponseWriter, r *http.Request, pat
 	range_, partialResponse, ok := handleDLNARange(w, r.Header, dynamicMode)
 	if !ok {
 		return
+	}
+	if ts.exactTimeSeekRange && partialResponse {
+		if info, _ := me.ffmpegProbe(path_); info != nil {
+			if d, err := info.Duration(); err == nil && d > 0 {
+				setTimeSeekRange(w, range_, d)
+			}
+		}
 	}
 
 	// Samsung Frame TVs send a HEAD request first. If we don't terminate processing here,

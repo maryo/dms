@@ -1,6 +1,12 @@
 package dms
 
-import "testing"
+import (
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/anacrolix/dms/dlna"
+)
 
 func TestVideoFormatPlays(t *testing.T) {
 	samsung := []VideoFormat{{Codec: "h264"}, {Codec: "hevc", Profiles: []string{"Main"}}, {Codec: "hevc", Profiles: []string{"Main 10"}, MaxLevel: 93}}
@@ -56,5 +62,20 @@ func TestDLNAProfileName(t *testing.T) {
 		if got := c.plan.dlnaProfileName(DefaultTranscodeAudio); got != c.want {
 			t.Errorf("%+v: %s, want %s", c.plan, got, c.want)
 		}
+	}
+}
+
+func TestSetTimeSeekRange(t *testing.T) {
+	w := httptest.NewRecorder()
+	w.Header().Set(dlna.TimeSeekRangeDomain, "npt=600-/*")
+	setTimeSeekRange(w, dlna.NPTRange{Start: 600 * time.Second}, 3000500*time.Millisecond)
+	if got := w.Header()["TimeSeekRange.dlna.org"]; len(got) != 1 || got[0] != "npt=600.000-3000.500/3000.500" {
+		t.Errorf("TimeSeekRange %q", got)
+	}
+	if len(w.Header()["Timeseekrange.dlna.org"]) != 0 {
+		t.Error("the /* one still there")
+	}
+	if got := w.Header()["X-AvailableSeekRange"]; len(got) != 1 || got[0] != "1 npt=0.000-3000.500" {
+		t.Errorf("X-AvailableSeekRange %q", got)
 	}
 }
