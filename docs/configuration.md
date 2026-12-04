@@ -234,9 +234,8 @@ Some renderers show only the first subtitles offered, so they are ordered:
 Older Samsung TVs take subtitle files only from `sec:CaptionInfoEx` in the
 item (and from a `CaptionInfo.sec` header, when they ask with
 `getCaptionInfo.sec`), as MiniDLNA gives them, and show only the first.
-They ignore subtitle URLs longer than about 140 characters (a UE55H6200 took
-those of 141, not those of 151, while playing videos at longer URLs), so
-subtitle URLs are short: `/subtitle/<token>/<file name, cut short>.srt`. The
+They ignore long subtitle URLs (while playing videos at longer ones), so
+subtitle URLs are kept short: `/subtitle/<token>/<file name, cut short>.srt`. The
 token stands for the video and the subtitles until dms restarts; renderers
 browse again after that.
 
