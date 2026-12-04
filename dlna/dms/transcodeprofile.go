@@ -95,6 +95,13 @@ type transcodePlan struct {
 	bitrate              int64 // the file's, bits per second; 0 if unknown
 	// An image subtitle stream burnt into the video; -1 for none.
 	burnIn int
+	// Text subtitles burnt into the video; nil for none.
+	burnText *caption
+}
+
+// burnsIn says whether subtitles are burnt into the video.
+func (plan transcodePlan) burnsIn() bool {
+	return plan.burnIn >= 0 || plan.burnText != nil
 }
 
 // dlnaProfileName is the DLNA profile of the MPEG-TS made, by its audio:
@@ -182,10 +189,8 @@ func (s *Server) planTranscode(path string, p *Profile) (plan transcodePlan, ok 
 	plan.transcodeVideo = !p.supports("mpegts", videoCodec, videoProfile, videoLevel, "")
 	plan.transcodeAudio = plan.audioCodec != "" && !p.supports("mpegts", "", "", 0, plan.audioCodec)
 	plan.remux = !plan.transcodeVideo && !plan.transcodeAudio
-	if p.burnsInImageSubtitles() {
-		if plan.burnIn = s.imageSubtitleToBurnIn(path, info.Streams, p); plan.burnIn >= 0 {
-			plan.transcodeVideo = true // drawn into it
-		}
+	if plan.burnIn, plan.burnText = s.subtitlesToBurnIn(path, info.Streams, p); plan.burnsIn() {
+		plan.transcodeVideo, plan.remux = true, false // drawn into it
 	}
 	return plan, true
 }
@@ -209,7 +214,14 @@ func number(v interface{}) float64 {
 // the rest padded.
 func (s *Server) profileTranscodeArgs(path string, plan transcodePlan, start, length time.Duration, muxRate int64) []string {
 	args := []string{"ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error"}
-	burnIn := plan.burnIn >= 0
+	burnIn := plan.burnsIn()
+	var textFilter string
+	if plan.burnText != nil {
+		var err error
+		if textFilter, err = s.subtitlesFilter(*plan.burnText); err != nil {
+			s.Logger.Error("subtitles not burnt in", "path", path, "error", err)
+		}
+	}
 	if burnIn {
 		// the file's times throughout: the subtitles are read from
 		// earlier than the video (below), and overlaid by time
@@ -219,7 +231,7 @@ func (s *Server) profileTranscodeArgs(path string, plan transcodePlan, start, le
 		args = append(args, "-ss", misc.FormatDurationSexagesimal(start))
 	}
 	args = append(args, "-i", path)
-	if burnIn {
+	if plan.burnIn >= 0 {
 		// the subtitles from a while before: one shown at the start began
 		// before it, and a seek skips it
 		args = append(args, "-ss", misc.FormatDurationSexagesimal(max(start-burnInLead, 0)), "-i", path)
@@ -231,12 +243,16 @@ func (s *Server) profileTranscodeArgs(path string, plan transcodePlan, start, le
 			args = append(args, "-t", misc.FormatDurationSexagesimal(length))
 		}
 	}
-	if burnIn {
+	switch {
+	case plan.burnIn >= 0:
 		// the subtitle pictures over the video, scaled to it
 		args = append(args, "-filter_complex", fmt.Sprintf(
 			"[1:%d][0:%d]scale2ref[sub][v];[v][sub]overlay=eof_action=pass[out]", plan.burnIn, plan.video),
 			"-map", "[out]")
-	} else {
+	case textFilter != "":
+		// the text drawn by libass, by the file's times (-copyts)
+		args = append(args, "-filter_complex", fmt.Sprintf("[0:%d]%s[out]", plan.video, textFilter), "-map", "[out]")
+	default:
 		args = append(args, "-map", fmt.Sprintf("0:%d", plan.video))
 	}
 	if plan.audio >= 0 {

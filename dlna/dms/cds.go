@@ -341,7 +341,10 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 			item.Res = append(item.Res, transcodeResources(host, cdsObject.Path, resolution, resDuration)...)
 		}
 		captions := me.captionsFor(cdsObject.Path, transcoded, profile)
-		if transcoded && plan.burnIn >= 0 {
+		if transcoded && plan.burnsIn() {
+			if plan.burnText != nil {
+				me.prefetchEmbeddedCaptions([]caption{*plan.burnText})
+			}
 			captions = nil // subtitles burnt into the video: no others over them
 		}
 		me.prefetchEmbeddedCaptions(captions)

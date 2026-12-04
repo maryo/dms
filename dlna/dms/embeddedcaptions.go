@@ -73,7 +73,7 @@ func (s *Server) wantsEmbeddedCaptions(videoPath string, p *Profile) bool {
 // video: not when subtitles are burnt into its transcode.
 func (s *Server) offersCaptions(videoPath string, p *Profile) bool {
 	plan, transcoded := s.planTranscode(videoPath, p)
-	return !transcoded || plan.burnIn < 0
+	return !transcoded || !plan.burnsIn()
 }
 
 // embeddedCaptionText is the embedded subtitle as srt: from the cache, else

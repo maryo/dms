@@ -97,10 +97,13 @@ type TranscodeSettings struct {
 	// (DefaultTranscodeVideoArgs, DefaultTranscodeAudioArgs when empty).
 	VideoArgs []string `json:",omitempty"`
 	AudioArgs []string `json:",omitempty"`
-	// Subtitles burnt into transcodes, always shown then: "none" (the
-	// default) or "image": image subtitles (Blu-ray's PGS, DVD's VobSub),
-	// which can't be given as subtitle files, in the most wanted language,
-	// when no text subtitles are in a language as wanted.
+	// Subtitles burnt into transcodes, always shown then (only in a language
+	// wanted, or untagged): "none" (the default); "image": image subtitles
+	// (Blu-ray's PGS, DVD's VobSub), which can't be given as subtitle files,
+	// in the most wanted language, when no text subtitles are in a language
+	// as wanted; "all": the most wanted subtitles, text or image, for
+	// renderers that show no subtitle files. Videos the renderer plays are
+	// not transcoded for it.
 	BurnInSubtitles string `json:",omitempty"`
 }
 
@@ -237,9 +240,9 @@ func (p *Profile) specificity(userAgent string, devices []DeviceDescription) int
 func (p *Profile) validate() error {
 	var errs []error
 	switch strings.ToLower(p.Transcode.BurnInSubtitles) {
-	case "", "none", "image":
+	case "", "none", "image", "all":
 	default:
-		errs = append(errs, fmt.Errorf("Transcode BurnInSubtitles %q: not \"none\" or \"image\"", p.Transcode.BurnInSubtitles))
+		errs = append(errs, fmt.Errorf("Transcode BurnInSubtitles %q: not \"none\", \"image\" or \"all\"", p.Transcode.BurnInSubtitles))
 	}
 	for i, f := range p.Supported {
 		if slices.Contains(f.Containers, "*") {
