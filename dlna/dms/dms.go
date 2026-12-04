@@ -10,13 +10,11 @@ import (
 	"io/fs"
 	"io/ioutil"
 	"log/slog"
-	"math/rand"
 	"net"
 	"net/http"
 	"net/http/pprof"
 	"net/url"
 	"os"
-	"os/exec"
 	"os/user"
 	"path"
 	"path/filepath"
@@ -297,6 +295,8 @@ type Server struct {
 	Logger              *slog.Logger
 	eventingLogger      *slog.Logger
 	FS                  fs.FS
+	// Where thumbnails, once made, are kept; empty: made each time.
+	ThumbnailCachePath string
 }
 
 // UPnP SOAP service.
@@ -687,36 +687,6 @@ func (s *Server) realFilePath(fsPath string) string {
 	return filepath.Join(s.rootPath, filepath.FromSlash(fsPath))
 }
 
-func (me *Server) serveIcon(w http.ResponseWriter, r *http.Request) {
-	filePath := me.filePath(r.URL.Query().Get("path"))
-	c := r.URL.Query().Get("c")
-	if c == "" {
-		c = "png"
-	}
-	args := []string{}
-	_, fqThumbnail := os.LookupEnv("DMS_THUMBNAIL_FULLQUALITY")
-	if fqThumbnail {
-		args = append(args, "-s", "0", "-q", "10")
-	}
-
-	_, randThumbnail := os.LookupEnv("DMS_THUMBNAIL_RANDOM")
-	if randThumbnail {
-		args = append(args, "-t", strconv.Itoa(rand.Intn(100)))
-	}
-
-	args = append(args, "-i", me.realFilePath(filePath), "-o", "/dev/stdout", "-c"+c)
-	cmd := exec.Command("ffmpegthumbnailer", args...)
-	// cmd.Stderr = os.Stderr
-	body, err := cmd.Output()
-	if err != nil {
-		// serve 1st Icon if no ffmpegthumbnailer
-		w.Header().Set("Content-Type", me.Icons[0].Mimetype)
-		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(me.Icons[0].Bytes))
-		// http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	http.ServeContent(w, r, "", time.Now(), bytes.NewReader(body))
-}
 
 func (me *Server) serveSubtitle(w http.ResponseWriter, r *http.Request) {
 	filePath := me.filePath(r.URL.Query().Get("path"))

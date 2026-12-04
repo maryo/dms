@@ -53,6 +53,8 @@ type dmsConfig struct {
 	AllowedIpNets       []*net.IPNet `json:"-"` // Parsed IP networks, not directly from JSON
 	AllowDynamicStreams bool
 	TranscodeLogPattern string
+	// Where thumbnails, once made, are kept; empty: made each time.
+	ThumbnailCachePath string
 }
 
 func (config *dmsConfig) load(configPath string) {
@@ -137,6 +139,7 @@ func mainErr() error {
 	logHeaders := flag.Bool("logHeaders", config.LogHeaders, "log HTTP headers")
 	fFprobeCachePath := flag.String("fFprobeCachePath", config.FFprobeCachePath, "path to FFprobe cache file")
 	configFilePath := flag.String("config", "", "json configuration file")
+	flag.StringVar(&config.ThumbnailCachePath, "thumbnailCachePath", "", "folder to keep thumbnails in once made")
 	allowedIps := flag.String("allowedIps", "", "allowed ip of clients, separated by comma")
 	forceTranscodeTo := flag.String("forceTranscodeTo", config.ForceTranscodeTo, "force transcoding to certain format, supported: 'chromecast', 'vp8', 'web'")
 	transcodeLogPattern := flag.String("transcodeLogPattern", "", "pattern where to write transcode logs to. The [tsname] placeholder is replaced with the name of the item currently being played. The default is $HOME/.dms/log/[tsname]")
@@ -296,6 +299,7 @@ func mainErr() error {
 		IgnoreUnreadable:    config.IgnoreUnreadable,
 		IgnorePaths:         config.IgnorePaths,
 		AllowedIpNets:       config.AllowedIpNets,
+		ThumbnailCachePath:  config.ThumbnailCachePath,
 	}
 	if err := dmsServer.Init(); err != nil {
 		slog.Error("error initing dms server", "error", err)
