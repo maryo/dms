@@ -333,10 +333,17 @@ func (cache *fFprobeCache) load(path string) error {
 	if err != nil {
 		return err
 	}
+	added := 0
 	for _, item := range items {
+		// failed probes are tried again after a restart: the file, or dms,
+		// may have been fixed since
+		if item.Value == nil || len(item.Value.Streams) == 0 {
+			continue
+		}
 		cache.Set(item.Key, item.Value)
+		added++
 	}
-	slog.Info("added items from cache", "count", len(items))
+	slog.Info("added items from cache", "count", added, "skipped_failed", len(items)-added)
 	return nil
 }
 
