@@ -20,6 +20,8 @@ profiles only in the config file.
 
 `dms -config config.json`. The file is JSON with comments (`//`, `/* */`) and
 trailing commas allowed (JSONC/HuJSON). Setting names are not case-sensitive.
+An example with the settings commented out is `config.example.json`
+(`config.json` in releases).
 
 - A setting dms doesn't know is logged as an error and left out; the rest of
   the file still applies.

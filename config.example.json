@@ -1,0 +1,63 @@
+// dms config: run "dms -config config.json". Comments and trailing commas
+// are allowed. Every setting is optional; remove "//" to use one. More in
+// docs/configuration.md (https://github.com/maryo/dms).
+{
+  // What to serve: a folder; folders side by side, as a list
+  // (["D:\\Videos", "E:\\Films"]); or folders with names
+  // ({"D:\\Videos": "Videos"}).
+  // "Path": "D:\\Videos",
+
+  // The name TVs show.
+  // "FriendlyName": "Home",
+
+  // Hidden or unreadable files and folders left out; folders of these
+  // names left out wherever they are.
+  // "IgnoreHidden": true,
+  // "IgnoreUnreadable": true,
+  // "IgnorePaths": ["thumbs"],
+
+  // Where dms listens; the only network interface to use; the only
+  // clients allowed (IPs and ranges, comma-separated).
+  // "Http": ":1338",
+  // "IfName": "Ethernet",
+  // "AllowedIps": "192.168.1.0/24",
+
+  // The character set of subtitle files neither UTF-8 nor UTF-16.
+  // "SubtitleFallbackCharset": "windows-1250",
+
+  // Transcode nothing.
+  // "NoTranscode": true,
+
+  // What dms makes once and keeps (default: dms in your cache folder);
+  // where TVs stopped playing (default: dms\bookmarks.json in your
+  // settings folder), and from how many seconds on it is kept.
+  // "CachePath": "cache",
+  // "BookmarksPath": "bookmarks.json",
+  // "BookmarkMinSeconds": 30,
+
+  // The folder of the profiles supplied with dms (default: profiles, beside
+  // this file).
+  // "ProfilesPath": "profiles",
+
+  // Your own profiles, by name: settings for all TVs (no selectors), a
+  // kind of TV (UserAgent, Manufacturer, ModelName, ModelNumber,
+  // FriendlyName: regular expressions) or one TV (Uuid or Ip). dms logs
+  // the TVs it sees, with these fields.
+  "Profiles": {
+    // "All TVs": {
+    //   // subtitle languages wanted first
+    //   "PreferredSubtitleLanguages": ["cze", "eng"]
+    // },
+    // "Living room": {
+    //   "Uuid": "uuid:0a21fe81-00aa-1000-adfd-244b0319d200",
+    //   // what the TV plays; the rest is transcoded
+    //   "Supported": [{ "Video": [{ "Codec": "h264" }], "Audio": ["aac", "ac3"] }],
+    //   "Transcode": {
+    //     // "ts" (the default) or "ts-bytes", for TVs that can't seek by time
+    //     "Format": "ts",
+    //     // subtitles drawn into transcodes: "image" (the default), "all", "none"
+    //     "BurnInSubtitles": "image"
+    //   }
+    // }
+  }
+}

@@ -11,14 +11,16 @@ builds:
 upx:
   - enabled: true
 archives:
-  # dms with the supplied renderer profiles next to it, where it looks for
-  # them without a config file
+  # dms with the supplied renderer profiles next to it (where it looks for
+  # them without a config file) and an example config
   - formats: [tar.gz]
     format_overrides:
       - goos: windows
         formats: [zip]
     files:
+      # the licence asks for its notice with binaries
       - LICENSE
-      - README.rst
-      - docs/*
       - profiles/*
+      # the example config, with comments, as config.json
+      - src: config.example.json
+        dst: config.json
