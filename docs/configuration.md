@@ -274,9 +274,9 @@ device's.
 `Transcode.Format` says how a device seeks in transcodes:
 
 - `"ts"` (the default): by time, as most TVs and Windows Media Player do.
-- `"ts-bytes"`: for TVs that seek only by bytes, not by time (older
-  Samsungs, for example). The transcode has a constant bitrate, so that
-  they can seek in it by bytes.
+- `"ts-bytes"`: for TVs that can't seek by time (older Samsungs, for
+  example): the transcode has a constant bitrate, so that they can seek in
+  it by bytes.
 
 ## Bookmarks
 
