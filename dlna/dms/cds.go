@@ -258,8 +258,12 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 				if strm["codec_type"] != "video" {
 					continue
 				}
-				width := strm["width"]
-				height := strm["height"]
+				// json.Number from ffprobe, float64 from a JSON cache
+				width, err1 := ffprobe.AnyAsFloat64(strm["width"])
+				height, err2 := ffprobe.AnyAsFloat64(strm["height"])
+				if err1 != nil || err2 != nil {
+					continue
+				}
 				return fmt.Sprintf("%.0fx%.0f", width, height)
 			}
 		}
