@@ -299,6 +299,9 @@ type Server struct {
 	Logger              *slog.Logger
 	eventingLogger      *slog.Logger
 	FS                  fs.FS
+	// Whether to transcode, for renderers whose profile says they don't
+	// play a video, what they don't play (see Profile.Supported).
+	Transcode bool
 	// Renderer profiles (see LoadProfiles); nil: the default settings for
 	// all.
 	Profiles  *Profiles

@@ -19,12 +19,13 @@ import (
 	"golang.org/x/text/encoding/htmlindex"
 )
 
-// Profile is how a kind of renderer (a brand, a series, a model) is
-// served: what it plays, what it is given instead, how it wants subtitles.
-// Its settings are ProfileDefaults' overridden by the profile's own (see
-// LoadProfiles); the default profile, for renderers no profile matches, is
-// ProfileDefaults alone. The settings of a renderer in Devices override
-// its profile's.
+// Profile is how a renderer is served. A profile file says what a kind of
+// renderer (a brand, a series, a model) can do: what it plays, how it
+// seeks, how it takes subtitles (see LoadProfiles); the server's Devices
+// say what is wanted for renderers: all ("*") or one (by UUID or IP
+// address), the subtitle languages, the transcoding. A Profile is both:
+// the settings of a profile, or of none for renderers no profile matches,
+// with those wanted for the renderer.
 type Profile struct {
 	// Its name, in the URLs of what its renderers are offered.
 	Name string `json:",omitempty"`
@@ -35,10 +36,6 @@ type Profile struct {
 	// profile over its brand's, say.
 	Priority int `json:",omitempty"`
 
-	// Subtitle languages wanted first (ISO 639-2, e.g. "cze", "eng"): of a
-	// video's subtitles, offered first (renderers may show only the
-	// first), and kept first when MaxTracks leaves some out.
-	PreferredSubtitleLanguages []string `json:",omitempty"`
 	// The most tracks in one Matroska file; files with more are served with
 	// fewer subtitle tracks (see package tracklimit). 0 for no limit.
 	MaxTracks int `json:",omitempty"`
@@ -49,20 +46,9 @@ type Profile struct {
 	// for renderers that don't take UTF-8; UTF-8 when empty.
 	DeviceSubtitleCharset string `json:",omitempty"`
 
-	// What it plays, by container; the rest is transcoded when Transcode is
-	// on. Empty: everything.
+	// What it plays, by container; the rest is transcoded when the server
+	// transcodes. Empty: everything.
 	Supported []SupportedFormat `json:",omitempty"`
-	// Whether to transcode what it doesn't play (see Supported).
-	Transcode bool `json:",omitempty"`
-	// ffmpeg arguments for the video and the audio it doesn't play
-	// (DefaultTranscodeVideoArgs, DefaultTranscodeAudioArgs when empty).
-	TranscodeVideoArgs []string `json:",omitempty"`
-	TranscodeAudioArgs []string `json:",omitempty"`
-	// Subtitles burnt into its transcodes, always shown then: "none" (the
-	// default) or "image": image subtitles (Blu-ray's PGS, DVD's VobSub),
-	// which can't be given as subtitle files, in the most wanted language,
-	// when no text subtitles are in a language as wanted.
-	TranscodeBurnInSubtitles string `json:",omitempty"`
 	// How its transcodes seek: "time" (the default: DLNA time seeks,
 	// TimeSeekRange) or "bytes", for renderers that seek only by bytes:
 	// MPEG-TS at a constant rate, so that its size and the time at each
@@ -77,8 +63,31 @@ type Profile struct {
 	TranscodeMuxRateMinMbps  float64 `json:",omitempty"`
 	TranscodeMuxRateMaxMbps  float64 `json:",omitempty"`
 
+	// What is wanted (in Devices, not in profile files):
+
+	// Subtitle languages wanted first (ISO 639-2, e.g. "cze", "eng"): of a
+	// video's subtitles, offered first (renderers may show only the
+	// first), and kept first when MaxTracks leaves some out.
+	PreferredSubtitleLanguages []string `json:",omitempty"`
+	// ffmpeg arguments for the video and the audio a renderer doesn't play
+	// (DefaultTranscodeVideoArgs, DefaultTranscodeAudioArgs when empty).
+	TranscodeVideoArgs []string `json:",omitempty"`
+	TranscodeAudioArgs []string `json:",omitempty"`
+	// Subtitles burnt into transcodes, always shown then: "none" (the
+	// default) or "image": image subtitles (Blu-ray's PGS, DVD's VobSub),
+	// which can't be given as subtitle files, in the most wanted language,
+	// when no text subtitles are in a language as wanted.
+	TranscodeBurnInSubtitles string `json:",omitempty"`
+
 	match    []matcher      // Match, compiled
-	settings map[string]any // as read, ProfileDefaults' with its own
+	settings map[string]any // as read: the profile's with Devices' "*"
+}
+
+// deviceSettings are the settings of Devices; the others are profiles'.
+var deviceSettings = []string{"PreferredSubtitleLanguages", "TranscodeVideoArgs", "TranscodeAudioArgs", "TranscodeBurnInSubtitles"}
+
+func isDeviceSetting(key string) bool {
+	return slices.ContainsFunc(deviceSettings, func(k string) bool { return strings.EqualFold(k, key) })
 }
 
 // ProfileMatch says which renderers a profile is for, by regular
@@ -242,14 +251,15 @@ func (p *Profile) validate() error {
 	return errors.Join(errs...)
 }
 
-// Profiles are the renderer profiles, as LoadProfiles reads them.
+// Profiles are the renderer profiles, as LoadProfiles reads them, with the
+// settings wanted for renderers.
 type Profiles struct {
 	// For renderers no profile matches.
 	Default Profile
 	// In file order.
 	List []Profile
-	// Settings of single renderers, by UUID (their UPnP UDN) or IP
-	// address, over their profile's.
+	// Settings wanted for single renderers, by UUID (their UPnP UDN) or IP
+	// address, over those for all.
 	devices map[string]map[string]any
 	// The profiles with a renderer's settings, by name (see profileFor).
 	forDevices sync.Map
@@ -261,42 +271,27 @@ const deviceSeparator = "|"
 
 // LoadProfiles reads the profiles in the *.json files of dir (JSON with
 // comments allowed, as the config), in the order of their names: each file
-// holds a profile or an array of them, each with its own Name. Settings a
-// profile hasn't are defaults' (a JSON object of profile settings,
-// ProfileDefaults in the config; may be empty); devices' (by a renderer's
-// UUID or IP address) override its profile's for it. A missing dir has no
-// profiles. What is wrong is returned as an error, with all that is fine.
-func LoadProfiles(dir string, defaults []byte, devices map[string]json.RawMessage) (*Profiles, error) {
+// holds a profile or an array of them, each with its own Name. devices are
+// the settings wanted for renderers, by "*" for all, or a renderer's UUID
+// or IP address for it (over those for all). A missing dir has no profiles.
+// What is wrong is returned as an error, with all that is fine.
+func LoadProfiles(dir string, devices map[string]json.RawMessage) (*Profiles, error) {
 	var errs []error
 	ret := &Profiles{devices: map[string]map[string]any{}}
-	defaultsMap := map[string]any{}
-	if len(bytes.TrimSpace(defaults)) > 0 {
-		if err := json.Unmarshal(defaults, &defaultsMap); err != nil {
-			errs = append(errs, fmt.Errorf("ProfileDefaults: %w", err))
-			defaultsMap = map[string]any{}
-		}
-	}
-	if err := onlySettings(defaultsMap); err != nil {
-		errs = append(errs, fmt.Errorf("ProfileDefaults: %w", err))
-	}
-	if err := decodeProfile(defaultsMap, &ret.Default); err != nil {
-		errs = append(errs, fmt.Errorf("ProfileDefaults: %w", err))
-		ret.Default = Profile{}
-		defaultsMap = map[string]any{}
-	} else if err := ret.Default.validate(); err != nil {
-		errs = append(errs, fmt.Errorf("ProfileDefaults: %w", err))
-	}
-	ret.Default.settings = defaultsMap
-
+	all := map[string]any{}
 	for key, raw := range devices {
 		var m map[string]any
 		err := json.Unmarshal(raw, &m)
 		if err == nil {
-			err = onlySettings(m)
+			for k := range m {
+				if !isDeviceSetting(k) {
+					err = errors.Join(err, fmt.Errorf("%s: not a setting of Devices (of those: %s)", k, strings.Join(deviceSettings, ", ")))
+				}
+			}
 		}
 		if err == nil {
 			var p Profile
-			if err = decodeProfile(mergeJSON(defaultsMap, m), &p); err == nil {
+			if err = decodeProfile(m, &p); err == nil {
 				err = p.validate()
 			}
 		}
@@ -304,8 +299,16 @@ func LoadProfiles(dir string, defaults []byte, devices map[string]json.RawMessag
 			errs = append(errs, fmt.Errorf("Devices %q: %w", key, err))
 			continue
 		}
-		ret.devices[normalizeDeviceKey(key)] = m
+		if key == "*" {
+			all = m
+		} else {
+			ret.devices[normalizeDeviceKey(key)] = m
+		}
 	}
+	if err := decodeProfile(all, &ret.Default); err != nil {
+		errs = append(errs, err)
+	}
+	ret.Default.settings = all
 
 	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
 	if err != nil {
@@ -344,8 +347,13 @@ func LoadProfiles(dir string, defaults []byte, devices map[string]json.RawMessag
 					return fmt.Errorf("profile %q: another in %s has the same Name", name, seen[name])
 				}
 				seen[name] = file
+				for k := range o {
+					if isDeviceSetting(k) {
+						return fmt.Errorf("profile %q: %s belongs in the config's Devices", name, k)
+					}
+				}
 				var p Profile
-				p.settings = mergeJSON(defaultsMap, o)
+				p.settings = mergeJSON(o, all)
 				err := decodeProfile(p.settings, &p)
 				if err == nil {
 					err = p.compileMatch()
@@ -368,21 +376,6 @@ func LoadProfiles(dir string, defaults []byte, devices map[string]json.RawMessag
 		}
 	}
 	return ret, errors.Join(errs...)
-}
-
-// onlySettings says what of the settings belongs only in profiles, and
-// leaves it out.
-func onlySettings(m map[string]any) error {
-	var errs []error
-	for k := range m {
-		for _, only := range []string{"Name", "Match", "Priority"} {
-			if strings.EqualFold(k, only) {
-				errs = append(errs, fmt.Errorf("%s belongs in profiles", k))
-				delete(m, k)
-			}
-		}
-	}
-	return errors.Join(errs...)
 }
 
 // normalizeDeviceKey is a UUID or an IP address as compared: a UUID in

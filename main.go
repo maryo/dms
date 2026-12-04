@@ -53,11 +53,12 @@ type dmsConfig struct {
 	AllowedIpNets       []*net.IPNet `json:"-"` // Parsed IP networks, not directly from JSON
 	AllowDynamicStreams bool
 	TranscodeLogPattern string
-	// Renderer settings (see dms.Profile), for all renderers; profiles
-	// override them for some.
-	ProfileDefaults json.RawMessage
-	// Settings of single renderers over their profile's, by UUID (as in
-	// their device description, "uuid:...") or IP address.
+	// Whether to transcode, for renderers whose profile says they don't
+	// play a video, what they don't play. Off by default.
+	Transcode bool
+	// Settings wanted for renderers (see dms.Profile): "*" for all, a
+	// renderer's UUID (as in its device description, "uuid:...") or IP
+	// address for it, over those for all.
 	Devices map[string]json.RawMessage
 	// The folder of the profiles' files (see dms.LoadProfiles), relative to
 	// the config file's; default "profiles".
@@ -241,7 +242,7 @@ func mainErr() error {
 	if !filepath.IsAbs(profilesPath) && *configFilePath != "" {
 		profilesPath = filepath.Join(filepath.Dir(*configFilePath), profilesPath)
 	}
-	profiles, err := dms.LoadProfiles(profilesPath, config.ProfileDefaults, config.Devices)
+	profiles, err := dms.LoadProfiles(profilesPath, config.Devices)
 	if err != nil {
 		logger.Error("profiles", "path", profilesPath, "error", err)
 	}
@@ -363,6 +364,7 @@ func mainErr() error {
 		IgnorePaths:         config.IgnorePaths,
 		AllowedIpNets:       config.AllowedIpNets,
 		Profiles:            profiles,
+		Transcode:           config.Transcode,
 		SubtitleFileCharset: config.SubtitleFileCharset,
 		ThumbnailCachePath:  config.ThumbnailCachePath,
 		SubtitleCachePath:   config.SubtitleCachePath,

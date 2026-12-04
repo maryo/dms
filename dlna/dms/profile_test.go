@@ -37,36 +37,43 @@ func TestLoadProfiles(t *testing.T) {
 		}`,
 		"samsung2.json": `{"Name": "Samsung", "Match": {"UserAgent": "x"}}`,
 		"more.json": `[{"Name": "Other", "Match": {"UserAgent": "Other"}, "PlainSubtitles": true},
-			{"Name": "Broken", "Match": {"UserAgent": "x"}, "Video": []}]`,
+			{"Name": "Broken", "Match": {"UserAgent": "x"}, "Video": []},
+			{"Name": "Wanting", "Match": {"UserAgent": "x"}, "PreferredSubtitleLanguages": ["eng"]}]`,
 	})
-	defaults := []byte(`{"PreferredSubtitleLanguages": ["cze"], "Transcode": true, "MaxTracks": 99}`)
 	devices := map[string]json.RawMessage{
+		"*":        json.RawMessage(`{"PreferredSubtitleLanguages": ["cze"], "TranscodeBurnInSubtitles": "image"}`),
 		"uuid:ABC": json.RawMessage(`{"PreferredSubtitleLanguages": ["eng"]}`),
-		"10.0.0.1": json.RawMessage(`{"Match": {"UserAgent": "x"}}`),
+		"10.0.0.1": json.RawMessage(`{"MaxTracks": 3}`),
 		"10.0.0.2": json.RawMessage(`{"Bogus": 1}`),
 	}
 
-	ps, err := LoadProfiles(dir, defaults, devices)
-	for _, want := range []string{`"Broken": json: unknown field "Video"`, `another in`, `"10.0.0.1": Match belongs in profiles`, `"10.0.0.2": json: unknown field "Bogus"`} {
+	ps, err := LoadProfiles(dir, devices)
+	for _, want := range []string{
+		`"Broken": json: unknown field "Video"`,
+		`another in`,
+		`"Wanting": PreferredSubtitleLanguages belongs in the config's Devices`,
+		`"10.0.0.1": MaxTracks: not a setting of Devices`,
+		`"10.0.0.2": Bogus: not a setting of Devices`,
+	} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("error %v, want %s", err, want)
 		}
 	}
-	if def := ps.Default; def.MaxTracks != 99 || !def.Transcode || len(def.PreferredSubtitleLanguages) != 1 {
+	if def := ps.Default; len(def.PreferredSubtitleLanguages) != 1 || def.MaxTracks != 0 {
 		t.Errorf("default %+v", def)
 	}
 	// more.json, samsung.json, samsung2.json (the second Samsung: left out)
 	if len(ps.List) != 2 || ps.List[0].Name != "Other" || ps.List[1].Name != "Samsung" {
 		t.Fatalf("profiles %+v", ps.List)
 	}
-	if s := ps.List[1]; s.MaxTracks != 32 || !s.Transcode || s.PreferredSubtitleLanguages[0] != "cze" || len(s.Supported) != 1 {
+	if s := ps.List[1]; s.MaxTracks != 32 || s.PreferredSubtitleLanguages[0] != "cze" || !s.burnsInImageSubtitles() || len(s.Supported) != 1 {
 		t.Errorf("Samsung %+v", s)
 	}
-	if o := ps.List[0]; !o.PlainSubtitles || o.MaxTracks != 99 {
+	if o := ps.List[0]; !o.PlainSubtitles || o.MaxTracks != 0 {
 		t.Errorf("Other %+v", o)
 	}
 	d := ps.byName("Samsung|abc")
-	if d == nil || d.PreferredSubtitleLanguages[0] != "eng" || d.MaxTracks != 32 {
+	if d == nil || d.PreferredSubtitleLanguages[0] != "eng" || d.MaxTracks != 32 || !d.burnsInImageSubtitles() {
 		t.Errorf("Samsung for device abc: %+v", d)
 	}
 	if ps.byName("Samsung|10.0.0.2") != nil {
@@ -82,9 +89,9 @@ func TestProfileFor(t *testing.T) {
 			{"Name": "Samsung H too", "Priority": 10, "Match": {"ModelName": "^UE55H"}}
 		]`,
 	})
-	ps, err := LoadProfiles(dir, nil, map[string]json.RawMessage{
-		"uuid:0AF0": json.RawMessage(`{"MaxTracks": 5}`),
-		"10.0.0.9":  json.RawMessage(`{"MaxTracks": 6}`),
+	ps, err := LoadProfiles(dir, map[string]json.RawMessage{
+		"uuid:0AF0": json.RawMessage(`{"PreferredSubtitleLanguages": ["a"]}`),
+		"10.0.0.9":  json.RawMessage(`{"PreferredSubtitleLanguages": ["b"]}`),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -114,10 +121,10 @@ func TestProfileFor(t *testing.T) {
 			t.Errorf("%s %s: %q, want %q", c.ip, c.ua, got, c.want)
 		}
 	}
-	if p := s.profileByName("Samsung|0af0"); p.MaxTracks != 5 {
+	if p := s.profileByName("Samsung|0af0"); p.PreferredSubtitleLanguages[0] != "a" {
 		t.Errorf("by name: %+v", p)
 	}
-	if p := s.profileByName("|10.0.0.9"); p.MaxTracks != 6 {
+	if p := s.profileByName("|10.0.0.9"); p.PreferredSubtitleLanguages[0] != "b" {
 		t.Errorf("default for 10.0.0.9: %+v", p)
 	}
 }
