@@ -21,9 +21,17 @@ import (
 // is a time, exactly. A byte range is served as ffmpeg's output from that
 // time, cut or padded with null packets to the length asked.
 
-// DefaultTranscodeMuxRateMbps is the constant rate of byte-seeking
-// transcodes when a profile doesn't set one.
-const DefaultTranscodeMuxRateMbps = 25
+// The constant rate of byte-seeking transcodes when a profile doesn't fix
+// one (TranscodeMuxRateMbps): the source's bitrate times
+// DefaultTranscodeMuxRateFactor, within the minimum and the maximum. The
+// video gets three quarters of it: H.264 needs about twice what HEVC does
+// for the same quality, and the CRF sets the quality under that cap. A low
+// rate seeks faster: the renderer fills its buffer sooner.
+const (
+	DefaultTranscodeMuxRateFactor  = 3
+	DefaultTranscodeMuxRateMinMbps = 10
+	DefaultTranscodeMuxRateMaxMbps = 40
+)
 
 const tsPacket = 188
 
@@ -45,13 +53,22 @@ func (p *Profile) seeksByBytes() bool {
 }
 
 // muxRate is the constant rate (bits per second) of a byte-seeking
-// transcode.
-func (p *Profile) muxRate(transcodePlan) int64 {
-	mbps := p.TranscodeMuxRateMbps
-	if mbps <= 0 {
-		mbps = DefaultTranscodeMuxRateMbps
+// transcode of the plan's file.
+func (p *Profile) muxRate(plan transcodePlan) int64 {
+	if p.TranscodeMuxRateMbps > 0 {
+		return int64(p.TranscodeMuxRateMbps * 1e6)
 	}
-	return int64(mbps * 1e6)
+	orDefault := func(v, d float64) float64 {
+		if v > 0 {
+			return v
+		}
+		return d
+	}
+	factor := orDefault(p.TranscodeMuxRateFactor, DefaultTranscodeMuxRateFactor)
+	minMbps := orDefault(p.TranscodeMuxRateMinMbps, DefaultTranscodeMuxRateMinMbps)
+	maxMbps := max(orDefault(p.TranscodeMuxRateMaxMbps, DefaultTranscodeMuxRateMaxMbps), minMbps)
+	mbps := float64(plan.bitrate) * factor / 1e6
+	return int64(min(max(mbps, minMbps), maxMbps) * 1e6)
 }
 
 // byteSeekSize is the size of a byte-seeking transcode: whole packets of

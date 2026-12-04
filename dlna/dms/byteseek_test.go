@@ -48,8 +48,21 @@ func TestPadNullPackets(t *testing.T) {
 
 func TestProfileMuxRate(t *testing.T) {
 	p := &Profile{}
-	if got := p.muxRate(transcodePlan{transcodeVideo: true}); got != DefaultTranscodeMuxRateMbps*1e6 {
-		t.Errorf("default %d", got)
+	for _, c := range []struct{ source, want int64 }{
+		{0, 10e6},         // unknown: the minimum
+		{2_231_346, 10e6}, // The Anarchists: 6.7, the minimum
+		{5e6, 15e6},
+		{20e6, 40e6}, // the maximum
+	} {
+		if got := p.muxRate(transcodePlan{bitrate: c.source}); got != c.want {
+			t.Errorf("source %d: %d, want %d", c.source, got, c.want)
+		}
+	}
+	if got := (&Profile{TranscodeMuxRateMbps: 25}).muxRate(transcodePlan{bitrate: 5e6}); got != 25e6 {
+		t.Errorf("fixed: %d", got)
+	}
+	if got := (&Profile{TranscodeMuxRateFactor: 4, TranscodeMuxRateMinMbps: 5}).muxRate(transcodePlan{bitrate: 2e6}); got != 8e6 {
+		t.Errorf("profile's factor and minimum: %d", got)
 	}
 	bytes := &Profile{TranscodeSeek: "bytes"}
 	if got := bytes.byteSeekPlan(transcodePlan{audio: 1, transcodeAudio: true}); !got.transcodeVideo || !got.transcodeAudio {
