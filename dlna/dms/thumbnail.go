@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/anacrolix/dms/dlna"
 )
 
 // Thumbnails are made by ffmpeg (ffmpegthumbnailer, used before, isn't
@@ -28,6 +30,11 @@ const (
 	thumbnailSize      = 160
 	thumbnailSizeSmall = 480
 )
+
+// thumbnailContentFeatures are a JPEG_TN thumbnail's: no seeking, not
+// converted, interactive transfer (DLNA's flags for images), as Jellyfin
+// gives them.
+const thumbnailContentFeatures = "DLNA.ORG_PN=JPEG_TN;DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=00D00000000000000000000000000000"
 
 // thumbnailSlots limits the ffmpeg runs at once: renderers ask for the
 // thumbnails of a whole folder together.
@@ -58,6 +65,15 @@ func (me *Server) serveIcon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "image/"+format)
+	// DLNA's headers for images, as Jellyfin gives them (an older Samsung
+	// TV stretched thumbnails to its tiles without them): the transfer mode
+	// asked echoed, and the content features when asked
+	if tm := r.Header.Get(dlna.TransferModeDomain); tm != "" {
+		w.Header().Set(dlna.TransferModeDomain, tm)
+	}
+	if r.Header.Get("getContentFeatures.dlna.org") != "" && format == "jpeg" {
+		w.Header().Set(dlna.ContentFeaturesDomain, thumbnailContentFeatures)
+	}
 	http.ServeContent(w, r, "", fi.ModTime(), bytes.NewReader(img))
 }
 
