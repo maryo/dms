@@ -277,28 +277,34 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 		// file, so the profile goes in the URL.
 		resQuery.Set("profile", p.Name)
 	}
-	if plan, needed := me.planTranscode(entryFilePath, profile); needed && mimeType.IsVideo() {
+	// For a renderer whose profile says it doesn't play the file, only the
+	// transcode: offered the file too, an older Samsung TV took the file,
+	// which it can seek in by bytes.
+	plan, transcoded := me.planTranscode(entryFilePath, profile)
+	transcoded = transcoded && mimeType.IsVideo()
+	if transcoded {
 		item.Res = append(item.Res, profileTranscodeResource(host, resQuery,
 			plan.dlnaProfileName(me.transcodeAudioArgs()), resolution, resDuration))
+	} else {
+		item.Res = append(item.Res, upnpav.Resource{
+			URL: (&url.URL{
+				Scheme:   "http",
+				Host:     host,
+				Path:     resPath,
+				RawQuery: resQuery.Encode(),
+			}).String(),
+			ProtocolInfo: fmt.Sprintf("http-get:*:%s:%s", mimeType, dlna.ContentFeatures{
+				SupportRange: true,
+			}.String()),
+			Bitrate:    nativeBitrate,
+			Duration:   resDuration,
+			Size:       uint64(fileInfo.Size()),
+			Resolution: resolution,
+		})
 	}
-	item.Res = append(item.Res, upnpav.Resource{
-		URL: (&url.URL{
-			Scheme:   "http",
-			Host:     host,
-			Path:     resPath,
-			RawQuery: resQuery.Encode(),
-		}).String(),
-		ProtocolInfo: fmt.Sprintf("http-get:*:%s:%s", mimeType, dlna.ContentFeatures{
-			SupportRange: true,
-		}.String()),
-		Bitrate:    nativeBitrate,
-		Duration:   resDuration,
-		Size:       uint64(fileInfo.Size()),
-		Resolution: resolution,
-	})
 	if mimeType.IsVideo() {
 		item.SecDcmInfo = me.dcmInfo(cdsObject.Path, obj.Title)
-		if !me.NoTranscode {
+		if !me.NoTranscode && !transcoded {
 			item.Res = append(item.Res, transcodeResources(host, cdsObject.Path, resolution, resDuration)...)
 		}
 		for i, c := range me.captionsFor(cdsObject.Path) {
