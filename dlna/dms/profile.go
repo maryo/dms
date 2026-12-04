@@ -399,8 +399,14 @@ func (s *Server) profileFor(r *http.Request) *Profile {
 			name = "(default)"
 		}
 		attrs := []any{"client", client, "user_agent", r.UserAgent(), "profile", name}
+		var models []string // a device may have several descriptions
 		for _, d := range devices {
-			attrs = append(attrs, "model_name", d.ModelName)
+			if d.ModelName != "" && !slices.Contains(models, d.ModelName) {
+				models = append(models, d.ModelName)
+			}
+		}
+		if len(models) > 0 {
+			attrs = append(attrs, "model_name", strings.Join(models, ", "))
 		}
 		s.Logger.Info("renderer profile", attrs...)
 	}
