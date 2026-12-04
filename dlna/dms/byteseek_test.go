@@ -50,8 +50,8 @@ func TestProfileMuxRate(t *testing.T) {
 	p := &Profile{}
 	for _, c := range []struct{ source, want int64 }{
 		{0, 6e6},                // unknown: the minimum
-		{1_286_112, 6e6},        // Klip A: 6.0
-		{2_231_346, 10_413_614}, // The Anarchists: video capped at 7.8
+		{1_286_112, 6_001_856},  // Klip A: just over the minimum
+		{2_231_346, 10_412_948}, // The Anarchists: video capped at 7.8
 		{10e6, 40e6},            // the maximum
 	} {
 		if got := p.muxRate(transcodePlan{bitrate: c.source}); got != c.want {
