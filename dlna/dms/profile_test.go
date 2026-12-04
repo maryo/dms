@@ -223,3 +223,15 @@ func TestSpecificity(t *testing.T) {
 		}
 	}
 }
+
+// TestSuppliedProfiles loads the profiles supplied with dms.
+func TestSuppliedProfiles(t *testing.T) {
+	ps, err := LoadProfiles("../../profiles", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tv := []DeviceDescription{{Manufacturer: "Samsung Electronics", ModelName: "UE55H6200"}}
+	if p, _ := ps.forDevice("SEC_HHP_[TV]Samsung LED55/1.0 DLNADOC/1.50", "192.168.1.13", tv); p.Name != "samsung-ue55h6200" || !p.seeksByBytes() || p.MaxTracks != 32 {
+		t.Errorf("the UE55H6200: %+v", p)
+	}
+}

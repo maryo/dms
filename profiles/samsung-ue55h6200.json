@@ -1,0 +1,31 @@
+// Samsung UE55H6200 (2014): what was tried on it
+{
+  // by its model; by its User-Agent (that of all Samsung TVs) until dms has
+  // read its device description
+  "UserAgent": "^SEC_HHP_",
+  "ModelName": "^UE55H6200$",
+  // seeking crashes it in a Matroska file of more tracks
+  "MaxTracks": 32,
+  // it hides <i> and the like, and shows {\i1} as text
+  "PlainSubtitles": true,
+  "Supported": [
+    {
+      "Video": [
+        { "Codec": "h264" },
+        { "Codec": "hevc", "Profiles": ["Main"] },
+        // 10-bit HEVC only up to level 3.1
+        { "Codec": "hevc", "Profiles": ["Main 10"], "MaxLevel": 93 },
+        { "Codec": "mpeg4" },
+        { "Codec": "mpeg2video" },
+        { "Codec": "vc1" },
+        { "Codec": "mjpeg" },
+        { "Codec": "mpeg1video" },
+        { "Codec": "wmv2" },
+        { "Codec": "wmv3" }
+      ],
+      "Audio": ["aac", "ac3", "eac3", "mp3", "dts", "mp2", "wmav2", "wmapro", "flac"]
+    }
+  ],
+  // it seeks in transcodes only by bytes
+  "Transcode": { "Format": "ts-bytes" }
+}

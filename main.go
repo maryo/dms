@@ -60,7 +60,8 @@ type dmsConfig struct {
 	// those in ProfilesPath.
 	Profiles json.RawMessage
 	// The folder of supplied or imported profiles (see dms.LoadProfiles),
-	// relative to the config file's; default "profiles".
+	// relative to the config file's (without one, to dms'); default
+	// "profiles".
 	ProfilesPath string
 	// The character set subtitle files are read in when they aren't UTF-8,
 	// nor UTF-16 (with a byte order mark or without), e.g. "windows-1250":
@@ -173,7 +174,7 @@ func mainErr() error {
 	flag.StringVar(&config.CachePath, "cachePath", "", "folder to keep ffprobe's results, thumbnails and subtitles in once made (default dms in the user's cache folder)")
 	configFilePath := flag.String("config", "", "json configuration file")
 	flag.StringVar(&config.BookmarksPath, "bookmarksPath", "", "file to keep where renderers stopped playing videos, Samsung TVs resume from there (default dms/bookmarks.json in the user's config folder)")
-	flag.StringVar(&config.ProfilesPath, "profilesPath", "", "folder of supplied or imported renderer profiles (default \"profiles\" beside the config file)")
+	flag.StringVar(&config.ProfilesPath, "profilesPath", "", "folder of supplied or imported renderer profiles (default \"profiles\" beside the config file, else beside dms)")
 	flag.StringVar(&config.SubtitleFallbackCharset, "subtitleFallbackCharset", "", "character set of subtitle files neither UTF-8 nor UTF-16, e.g. windows-1250")
 	flag.IntVar(&config.BookmarkMinSeconds, "bookmarkMinSeconds", dms.DefaultBookmarkMinSeconds, "positions under this many seconds remove a bookmark")
 	allowedIps := flag.String("allowedIps", "", "allowed ip of clients, separated by comma")
@@ -242,8 +243,13 @@ func mainErr() error {
 	if profilesPath == "" {
 		profilesPath = "profiles"
 	}
-	if !filepath.IsAbs(profilesPath) && *configFilePath != "" {
-		profilesPath = filepath.Join(filepath.Dir(*configFilePath), profilesPath)
+	if !filepath.IsAbs(profilesPath) {
+		// beside the config file, else beside dms, as releases have them
+		if *configFilePath != "" {
+			profilesPath = filepath.Join(filepath.Dir(*configFilePath), profilesPath)
+		} else if exe, err := os.Executable(); err == nil {
+			profilesPath = filepath.Join(filepath.Dir(exe), profilesPath)
+		}
 	}
 	profiles, err := dms.LoadProfiles(profilesPath, config.Profiles)
 	if err != nil {

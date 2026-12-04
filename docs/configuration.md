@@ -87,7 +87,8 @@ Files dms keeps:
 Renderer profiles:
 
 - `ProfilesPath`: the folder of supplied or imported profiles (default
-  `profiles` beside the config file).
+  `profiles` beside the config file, or beside dms without one, as releases
+  have it).
 - `Profiles`: your own profiles, by name.
 
 ## Renderer profiles
@@ -101,8 +102,8 @@ serves every renderer alike, as upstream dms does.
 Profiles are in two places, in the same format:
 
 - the folder `ProfilesPath`: one profile per file, named as the file without
-  `.json`. These are profiles supplied with dms or imported; you don't edit
-  them.
+  `.json`. These are profiles supplied with dms (in the repository's and
+  releases' `profiles` folder) or imported; you don't edit them.
 - `Profiles` in the config file: an object of profiles by name. These are
   your own.
 

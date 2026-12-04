@@ -11,4 +11,14 @@ builds:
 upx:
   - enabled: true
 archives:
-  - format: binary
+  # dms with the supplied renderer profiles next to it, where it looks for
+  # them without a config file
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE
+      - README.rst
+      - docs/*
+      - profiles/*
