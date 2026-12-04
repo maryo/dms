@@ -75,6 +75,8 @@ type dmsConfig struct {
 	// Positions under this many seconds remove a bookmark (stopped right at
 	// the start, or played to the end).
 	BookmarkMinSeconds int
+	// Where thumbnails, once made, are kept; empty: made each time.
+	ThumbnailCachePath string
 }
 
 // load reads the JSON config file: JSON with comments (// and /* */) and
@@ -163,6 +165,7 @@ func mainErr() error {
 	configFilePath := flag.String("config", "", "json configuration file")
 	bookmarksPath := flag.String("bookmarks", "", "file to keep where renderers stopped playing videos (Samsung TVs resume from there)")
 	flag.IntVar(&config.BookmarkMinSeconds, "bookmarkMinSeconds", dms.DefaultBookmarkMinSeconds, "positions under this many seconds remove a bookmark")
+	flag.StringVar(&config.ThumbnailCachePath, "thumbnailCachePath", "", "folder to keep thumbnails in once made")
 	allowedIps := flag.String("allowedIps", "", "allowed ip of clients, separated by comma")
 	forceTranscodeTo := flag.String("forceTranscodeTo", config.ForceTranscodeTo, "force transcoding to certain format, supported: 'chromecast', 'vp8', 'web'")
 	transcodeLogPattern := flag.String("transcodeLogPattern", "", "pattern where to write transcode logs to. The [tsname] placeholder is replaced with the name of the item currently being played. The default is $HOME/.dms/log/[tsname]")
@@ -353,6 +356,7 @@ func mainErr() error {
 		Transcode:                  config.Transcode,
 		TranscodeVideo:             config.TranscodeVideo,
 		TranscodeAudio:             config.TranscodeAudio,
+		ThumbnailCachePath:         config.ThumbnailCachePath,
 	}
 	if err := dmsServer.Init(); err != nil {
 		slog.Error("error initing dms server", "error", err)
