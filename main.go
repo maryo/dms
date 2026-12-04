@@ -56,9 +56,9 @@ type dmsConfig struct {
 	// Whether to transcode, for renderers whose profile says they don't
 	// play a video, what they don't play. Off by default.
 	Transcode bool
-	// The user's own renderer profiles (see dms.Profile), over those in
-	// ProfilesPath.
-	Profiles []json.RawMessage
+	// The user's own renderer profiles (see dms.Profile) by name, besides
+	// those in ProfilesPath.
+	Profiles json.RawMessage
 	// The folder of supplied or imported profiles (see dms.LoadProfiles),
 	// relative to the config file's; default "profiles".
 	ProfilesPath string
