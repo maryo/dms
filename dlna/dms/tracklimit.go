@@ -29,6 +29,11 @@ type Profile struct {
 	// an older Samsung TV won't play MPEG-TS files offered as video/mp2t,
 	// which isn't among the types it takes.
 	MimeTypes map[string]string `json:",omitempty"`
+	// Subtitles burnt into its transcodes, always shown then: "none" (the
+	// default) or "image": image subtitles (Blu-ray's PGS, DVD's VobSub),
+	// which can't be given as subtitle files, in the most wanted language,
+	// when no text subtitles are in a language as wanted.
+	TranscodeBurnInSubtitles string `json:",omitempty"`
 	// How its transcodes seek: "time" (the default: DLNA time seeks,
 	// TimeSeekRange) or "bytes", for renderers that seek only by bytes:
 	// MPEG-TS at a constant rate, so that its size and the time at each

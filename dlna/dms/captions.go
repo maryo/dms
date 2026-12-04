@@ -79,36 +79,37 @@ func (s *Server) captionsFor(videoPath string, embedded bool) []caption {
 	if embedded {
 		ret = append(ret, s.embeddedCaptions(videoPath)...)
 	}
-	langRank := func(c caption) int {
-		if c.Language == "" {
-			return len(s.PreferredSubtitleLanguages)
-		}
-		for i, l := range s.PreferredSubtitleLanguages {
-			if canonicalLanguage(l) == c.Language {
-				return i
-			}
-		}
-		return len(s.PreferredSubtitleLanguages) + 1
-	}
-	kind := func(c caption) int {
-		switch {
-		case c.Forced:
-			return 2
-		case c.SDH:
-			return 1
-		}
-		return 0
-	}
 	sort.SliceStable(ret, func(i, j int) bool {
-		if a, b := langRank(ret[i]), langRank(ret[j]); a != b {
-			return a < b
-		}
-		if a, b := kind(ret[i]), kind(ret[j]); a != b {
+		if a, b := s.captionRank(ret[i]), s.captionRank(ret[j]); a != b {
 			return a < b
 		}
 		return ret[i].Path < ret[j].Path
 	})
 	return ret
+}
+
+// captionRank orders subtitles, the lower the more wanted: the preferred
+// languages in their order, then untagged, then the others; within a
+// language full ones before SDH before forced.
+func (s *Server) captionRank(c caption) int {
+	lang := len(s.PreferredSubtitleLanguages) + 1
+	if c.Language == "" {
+		lang = len(s.PreferredSubtitleLanguages)
+	}
+	for i, l := range s.PreferredSubtitleLanguages {
+		if canonicalLanguage(l) == c.Language {
+			lang = i
+			break
+		}
+	}
+	kind := 0
+	switch {
+	case c.Forced:
+		kind = 2
+	case c.SDH:
+		kind = 1
+	}
+	return lang*3 + kind
 }
 
 // captionType is the caption's type for Samsung renderers: what they are
@@ -271,8 +272,11 @@ func (me *Server) setCaptionInfoHeader(w http.ResponseWriter, r *http.Request, v
 	if r.Header.Get("getCaptionInfo.sec") == "" {
 		return
 	}
-	embedded := me.wantsEmbeddedCaptions(videoPath, me.profileByName(r.URL.Query().Get("profile")))
-	if len(me.captionsFor(videoPath, embedded)) > 0 {
+	p := me.profileByName(r.URL.Query().Get("profile"))
+	if !me.offersCaptions(videoPath, p) {
+		return
+	}
+	if len(me.captionsFor(videoPath, me.wantsEmbeddedCaptions(videoPath, p))) > 0 {
 		// as MiniDLNA writes it, not canonicalized ("Captioninfo.sec"):
 		// renderers may match it case-sensitively
 		w.Header()["CaptionInfo.sec"] = []string{captionURL(r.Host, videoPath, 0, r.URL.Query().Get("profile"))}

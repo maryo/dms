@@ -326,6 +326,9 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 			item.Res = append(item.Res, transcodeResources(host, cdsObject.Path, resolution, resDuration)...)
 		}
 		captions := me.captionsFor(cdsObject.Path, transcoded)
+		if transcoded && plan.burnIn >= 0 {
+			captions = nil // subtitles burnt into the video: no others over them
+		}
 		me.prefetchEmbeddedCaptions(captions)
 		for i, c := range captions {
 			u := captionURL(host, cdsObject.Path, i, resQuery.Get("profile"))

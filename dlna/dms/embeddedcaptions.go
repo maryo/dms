@@ -31,6 +31,9 @@ var embeddedTextCodecs = map[string]bool{
 
 // embeddedCaptions are the video's embedded text subtitles.
 func (s *Server) embeddedCaptions(videoPath string) []caption {
+	if s.NoProbe {
+		return nil
+	}
 	info, err := s.ffmpegProbe(videoPath)
 	if err != nil || info == nil {
 		return nil
@@ -64,6 +67,13 @@ func (s *Server) embeddedCaptions(videoPath string) []caption {
 func (s *Server) wantsEmbeddedCaptions(videoPath string, p *Profile) bool {
 	_, transcoded := s.planTranscode(videoPath, p)
 	return transcoded
+}
+
+// offersCaptions says whether the renderer is given subtitle files for the
+// video: not when subtitles are burnt into its transcode.
+func (s *Server) offersCaptions(videoPath string, p *Profile) bool {
+	plan, transcoded := s.planTranscode(videoPath, p)
+	return !transcoded || plan.burnIn < 0
 }
 
 // embeddedCaptionText is the embedded subtitle as srt: from the cache, else
