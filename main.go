@@ -66,8 +66,9 @@ type dmsConfig struct {
 	// nor UTF-16 (with a byte order mark or without), e.g. "windows-1250":
 	// it can't be told reliably which 8-bit one it is.
 	SubtitleFallbackCharset string
-	// The file keeping where renderers stopped playing videos; empty: not
-	// kept.
+	// The file keeping where renderers stopped playing videos, relative to
+	// the config file's. Default: dms/bookmarks.json in the user's config
+	// folder (os.UserConfigDir): not in CachePath, as it can't be made again.
 	BookmarksPath string
 	// Positions under this many seconds remove a bookmark (stopped right at
 	// the start, or played to the end).
@@ -171,7 +172,9 @@ func mainErr() error {
 	fFprobeCachePath := flag.String("fFprobeCachePath", "", "path to FFprobe cache file (default ffprobe.json in the cache folder)")
 	flag.StringVar(&config.CachePath, "cachePath", "", "folder to keep ffprobe's results, thumbnails and subtitles in once made (default dms in the user's cache folder)")
 	configFilePath := flag.String("config", "", "json configuration file")
-	bookmarksPath := flag.String("bookmarks", "", "file to keep where renderers stopped playing videos (Samsung TVs resume from there)")
+	flag.StringVar(&config.BookmarksPath, "bookmarksPath", "", "file to keep where renderers stopped playing videos, Samsung TVs resume from there (default dms/bookmarks.json in the user's config folder)")
+	flag.StringVar(&config.ProfilesPath, "profilesPath", "", "folder of supplied or imported renderer profiles (default \"profiles\" beside the config file)")
+	flag.StringVar(&config.SubtitleFallbackCharset, "subtitleFallbackCharset", "", "character set of subtitle files neither UTF-8 nor UTF-16, e.g. windows-1250")
 	flag.IntVar(&config.BookmarkMinSeconds, "bookmarkMinSeconds", dms.DefaultBookmarkMinSeconds, "positions under this many seconds remove a bookmark")
 	allowedIps := flag.String("allowedIps", "", "allowed ip of clients, separated by comma")
 	forceTranscodeTo := flag.String("forceTranscodeTo", config.ForceTranscodeTo, "force transcoding to certain format, supported: 'chromecast', 'vp8', 'web'")
@@ -206,7 +209,6 @@ func mainErr() error {
 	config.ForceTranscodeTo = *forceTranscodeTo
 	config.IgnorePaths = strings.Split(*ignorePaths, ",")
 	config.TranscodeLogPattern = *transcodeLogPattern
-	config.BookmarksPath = *bookmarksPath
 
 	if config.TranscodeLogPattern == "" {
 		u, err := user.Current()
@@ -277,12 +279,22 @@ func mainErr() error {
 	}
 
 	var bookmarks *dms.Bookmarks
-	if config.BookmarksPath != "" {
+	bookmarksPath := config.BookmarksPath
+	if bookmarksPath == "" {
+		if dir, err := os.UserConfigDir(); err == nil {
+			bookmarksPath = filepath.Join(dir, "dms", "bookmarks.json")
+		} else {
+			logger.Error("bookmarks: no config folder; not kept", "error", err)
+		}
+	} else if !filepath.IsAbs(bookmarksPath) && *configFilePath != "" {
+		bookmarksPath = filepath.Join(filepath.Dir(*configFilePath), bookmarksPath)
+	}
+	if bookmarksPath != "" {
 		var err error
-		if bookmarks, err = dms.LoadBookmarks(config.BookmarksPath, config.BookmarkMinSeconds); err != nil {
+		if bookmarks, err = dms.LoadBookmarks(bookmarksPath, config.BookmarkMinSeconds); err != nil {
 			return fmt.Errorf("bookmarks: %w", err)
 		}
-		logger.Info("bookmarks", "path", config.BookmarksPath, "min_seconds", config.BookmarkMinSeconds)
+		logger.Info("bookmarks", "path", bookmarksPath, "min_seconds", config.BookmarkMinSeconds)
 	}
 
 	dmsServer := &dms.Server{
