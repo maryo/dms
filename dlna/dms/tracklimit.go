@@ -25,6 +25,13 @@ type Profile struct {
 	// Whether to transcode what it doesn't play (see Video, Audio): set,
 	// it overrides the server's Transcode.
 	Transcode *bool `json:",omitempty"`
+	// Transcodes also advertise seeking by bytes (DLNA.ORG_OP=11, not 10),
+	// as UMS's Samsung H-series profiles do (SeekByTime = true).
+	TranscodeSeekBytes bool `json:",omitempty"`
+	// The size given for transcodes in the content directory, unknown
+	// ahead: some renderers want one (UMS's TranscodedVideoFileSize). 0:
+	// none.
+	TranscodeSize int64 `json:",omitempty"`
 	// The video it plays; others are transcoded (TranscodeVideo) when
 	// transcoding. Empty: all.
 	Video []VideoFormat

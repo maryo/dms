@@ -66,6 +66,8 @@ type transcodeSpec struct {
 	// Answer time seeks with the duration, as Jellyfin and UMS do (an
 	// older Samsung TV seeks only then), not with "/*".
 	exactTimeSeekRange bool
+	// Also advertise seeking by bytes (DLNA.ORG_OP=11).
+	supportRange bool
 	Transcode       func(path string, start, length time.Duration, stderr io.Writer) (r io.ReadCloser, err error)
 }
 
@@ -458,6 +460,7 @@ func (me *Server) serveDLNATranscode(w http.ResponseWriter, r *http.Request, pat
 	w.Header().Set(dlna.ContentFeaturesDomain, (dlna.ContentFeatures{
 		Transcoded:      true,
 		SupportTimeSeek: !dynamicMode,
+		SupportRange:    ts.supportRange,
 		ProfileName:     ts.DLNAProfileName,
 		Flags:           ts.DLNAFlags,
 	}).String())
@@ -977,8 +980,9 @@ func (server *Server) initMux(mux *http.ServeMux) {
 		}
 		spec, ok := transcodes[k]
 		if k == profileTranscode {
-			plan, needed := server.planTranscode(filePath, server.profileByName(r.URL.Query().Get("profile")))
-			spec, ok = server.profileTranscodeSpec(plan), needed
+			p := server.profileByName(r.URL.Query().Get("profile"))
+			plan, needed := server.planTranscode(filePath, p)
+			spec, ok = server.profileTranscodeSpec(p, plan), needed
 		}
 		if !ok {
 			http.Error(w, fmt.Sprintf("bad transcode spec key: %s", k), http.StatusBadRequest)
@@ -987,6 +991,9 @@ func (server *Server) initMux(mux *http.ServeMux) {
 		// Samsung renderers take the duration for the seek bar from here,
 		// for transcodes too
 		server.setMediaInfoHeader(w, r, filePath)
+		if k == profileTranscode && r.Header.Get("Range") != "" {
+			server.Logger.Info("transcode: byte range asked, served from the start", "range", r.Header.Get("Range"))
+		}
 		server.serveDLNATranscode(w, r, filePath, spec, k, false)
 	})
 	mux.HandleFunc(rootDescPath, func(w http.ResponseWriter, r *http.Request) {

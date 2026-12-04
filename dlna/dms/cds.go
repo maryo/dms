@@ -283,7 +283,7 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 	plan, transcoded := me.planTranscode(entryFilePath, profile)
 	transcoded = transcoded && mimeType.IsVideo()
 	if transcoded {
-		item.Res = append(item.Res, profileTranscodeResource(host, resQuery,
+		item.Res = append(item.Res, profileTranscodeResource(host, resQuery, profile,
 			plan.dlnaProfileName(me.transcodeAudioArgs()), resolution, resDuration))
 	} else {
 		item.Res = append(item.Res, upnpav.Resource{
