@@ -214,6 +214,12 @@ them: named as the video, then optional tags, then the extension.
   `sdh`, `cc` or `hi` (for the hard of hearing).
 - Examples: `Film.srt`, `Film.cs.srt`, `Film.eng.forced.srt`.
 
+Some TVs (older Samsungs, for example) ignore long subtitle URLs, while
+playing videos at longer ones, so subtitle URLs are kept short:
+`/subtitle/<token>/<file name, cut short>.srt`. The token stands for the
+video and the subtitles until dms restarts; renderers browse again after
+that.
+
 They are sent as UTF-8: a file in UTF-8 or UTF-16 (with a byte order mark or
 without) as it is, another as `SubtitleFallbackCharset`. Which 8-bit
 character set a file is in can't be told reliably (a detector took Czech
@@ -234,10 +240,6 @@ Some renderers show only the first subtitles offered, so they are ordered:
 Older Samsung TVs take subtitle files only from `sec:CaptionInfoEx` in the
 item (and from a `CaptionInfo.sec` header, when they ask with
 `getCaptionInfo.sec`), as MiniDLNA gives them, and show only the first.
-They ignore long subtitle URLs (while playing videos at longer ones), so
-subtitle URLs are kept short: `/subtitle/<token>/<file name, cut short>.srt`. The
-token stands for the video and the subtitles until dms restarts; renderers
-browse again after that.
 
 When a video has a subtitle file next to it, such a TV shows that one and
 not the embedded ones; without one, it shows the embedded ones and lets one
