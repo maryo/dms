@@ -214,12 +214,6 @@ them: named as the video, then optional tags, then the extension.
   `sdh`, `cc` or `hi` (for the hard of hearing).
 - Examples: `Film.srt`, `Film.cs.srt`, `Film.eng.forced.srt`.
 
-Some TVs (older Samsungs, for example) ignore long subtitle URLs, while
-playing videos at longer ones, so subtitle URLs are kept short:
-`/subtitle/<token>/<file name, cut short>.srt`. The token stands for the
-video and the subtitles until dms restarts; renderers browse again after
-that.
-
 They are sent as UTF-8: a file in UTF-8 or UTF-16 (with a byte order mark or
 without) as it is, another as `SubtitleFallbackCharset`. Which 8-bit
 character set a file is in can't be told reliably (a detector took Czech
