@@ -984,6 +984,9 @@ func (server *Server) initMux(mux *http.ServeMux) {
 			http.Error(w, fmt.Sprintf("bad transcode spec key: %s", k), http.StatusBadRequest)
 			return
 		}
+		// Samsung renderers take the duration for the seek bar from here,
+		// for transcodes too
+		server.setMediaInfoHeader(w, r, filePath)
 		server.serveDLNATranscode(w, r, filePath, spec, k, false)
 	})
 	mux.HandleFunc(rootDescPath, func(w http.ResponseWriter, r *http.Request) {
