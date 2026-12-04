@@ -53,7 +53,7 @@ const profileTranscode = "profile"
 
 // profileTranscodeResource is the res of the transcode for the profile,
 // listed first: renderers take the first they play. It seeks by time.
-func profileTranscodeResource(host string, query url.Values, dlnaProfileName, resolution, duration string) upnpav.Resource {
+func profileTranscodeResource(host string, query url.Values, p *Profile, dlnaProfileName, resolution, duration string) upnpav.Resource {
 	q := url.Values{}
 	for k, v := range query {
 		q[k] = v
@@ -63,11 +63,13 @@ func profileTranscodeResource(host string, query url.Values, dlnaProfileName, re
 		ProtocolInfo: "http-get:*:video/mpeg:" + dlna.ContentFeatures{
 			ProfileName:     dlnaProfileName,
 			SupportTimeSeek: true,
+			SupportRange:    p.TranscodeSeekBytes,
 			Transcoded:      true,
 		}.String(),
 		URL:        (&url.URL{Scheme: "http", Host: host, Path: resPath, RawQuery: q.Encode()}).String(),
 		Resolution: resolution,
 		Duration:   duration,
+		Size:       uint64(max(p.TranscodeSize, 0)),
 	}
 }
 
@@ -166,9 +168,10 @@ func number(v interface{}) float64 {
 // profileTranscodeSpec transcodes as planned into MPEG-TS: what the
 // renderer doesn't play by TranscodeVideo and TranscodeAudio, the rest
 // copied.
-func (s *Server) profileTranscodeSpec(plan transcodePlan) transcodeSpec {
+func (s *Server) profileTranscodeSpec(p *Profile, plan transcodePlan) transcodeSpec {
 	return transcodeSpec{
 		exactTimeSeekRange: true,
+		supportRange:       p != nil && p.TranscodeSeekBytes,
 		mimeType:           "video/mpeg",
 		DLNAProfileName:    plan.dlnaProfileName(s.transcodeAudioArgs()),
 		Transcode: func(path string, start, length time.Duration, stderr io.Writer) (io.ReadCloser, error) {
