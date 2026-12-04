@@ -52,25 +52,31 @@ var (
 const profileTranscode = "profile"
 
 // profileTranscodeResource is the res of the transcode for the profile,
-// listed first: renderers take the first they play. It seeks by time.
-func profileTranscodeResource(host string, query url.Values, p *Profile, dlnaProfileName, resolution, duration string) upnpav.Resource {
+// the only one: renderers take what they like of those listed. It seeks by
+// time, or by bytes for profiles with TranscodeSeek "bytes" (then size is
+// its exact size).
+func profileTranscodeResource(host string, query url.Values, p *Profile, dlnaProfileName, resolution, duration string, size int64) upnpav.Resource {
 	q := url.Values{}
 	for k, v := range query {
 		q[k] = v
 	}
 	q.Set("transcode", profileTranscode)
-	return upnpav.Resource{
+	bytes := p.seeksByBytes()
+	res := upnpav.Resource{
 		ProtocolInfo: "http-get:*:video/mpeg:" + dlna.ContentFeatures{
 			ProfileName:     dlnaProfileName,
-			SupportTimeSeek: true,
-			SupportRange:    p.TranscodeSeekBytes,
+			SupportTimeSeek: !bytes,
+			SupportRange:    bytes,
 			Transcoded:      true,
 		}.String(),
 		URL:        (&url.URL{Scheme: "http", Host: host, Path: resPath, RawQuery: q.Encode()}).String(),
 		Resolution: resolution,
 		Duration:   duration,
-		Size:       uint64(max(p.TranscodeSize, 0)),
 	}
+	if bytes && size > 0 {
+		res.Size = uint64(size)
+	}
+	return res
 }
 
 // transcodePlan is what of a file to transcode for a profile.
@@ -79,6 +85,8 @@ type transcodePlan struct {
 	audioDefault                   bool
 	audioCodec                     string
 	transcodeVideo, transcodeAudio bool
+	duration                       time.Duration
+	bitrate                        int64 // the file's, bits per second; 0 if unknown
 }
 
 // dlnaProfileName is the DLNA profile of the MPEG-TS made, by its audio:
@@ -119,6 +127,10 @@ func (s *Server) planTranscode(path string, p *Profile) (plan transcodePlan, ok 
 		return
 	}
 	plan = transcodePlan{video: -1, audio: -1}
+	plan.duration, _ = info.Duration()
+	if b, err := info.Bitrate(); err == nil {
+		plan.bitrate = int64(b)
+	}
 	for _, st := range info.Streams {
 		index := int(number(st["index"]))
 		switch st["codec_type"] {
@@ -165,40 +177,59 @@ func number(v interface{}) float64 {
 	return f
 }
 
-// profileTranscodeSpec transcodes as planned into MPEG-TS: what the
-// renderer doesn't play by TranscodeVideo and TranscodeAudio, the rest
-// copied.
-func (s *Server) profileTranscodeSpec(p *Profile, plan transcodePlan) transcodeSpec {
+// profileTranscodeArgs are the ffmpeg arguments transcoding as planned into
+// MPEG-TS, from start for length (0: to the end): what the renderer doesn't
+// play by TranscodeVideo and TranscodeAudio, the rest copied. A muxRate
+// (bits per second; 0: none) makes it constant: the video kept under it,
+// the rest padded.
+func (s *Server) profileTranscodeArgs(path string, plan transcodePlan, start, length time.Duration, muxRate int64) []string {
+	args := []string{"ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error"}
+	if start > 0 {
+		args = append(args, "-ss", misc.FormatDurationSexagesimal(start))
+	}
+	args = append(args, "-i", path)
+	if length > 0 {
+		args = append(args, "-t", misc.FormatDurationSexagesimal(length))
+	}
+	args = append(args, "-map", fmt.Sprintf("0:%d", plan.video))
+	if plan.audio >= 0 {
+		args = append(args, "-map", fmt.Sprintf("0:%d", plan.audio))
+	}
+	if plan.transcodeVideo {
+		args = append(args, s.transcodeVideoArgs()...)
+		if muxRate > 0 {
+			// later options win: under the mux rate, with room for audio
+			// and the container
+			v := muxRate * 3 / 4
+			args = append(args, "-maxrate", strconv.FormatInt(v, 10), "-bufsize", strconv.FormatInt(v, 10))
+		}
+	} else {
+		args = append(args, "-c:v", "copy")
+	}
+	if plan.transcodeAudio {
+		args = append(args, s.transcodeAudioArgs()...)
+	} else {
+		args = append(args, "-c:a", "copy")
+	}
+	if start > 0 {
+		// the times of the file, not from 0 at each seek
+		args = append(args, "-output_ts_offset", strconv.FormatFloat(start.Seconds(), 'f', 3, 64))
+	}
+	args = append(args, "-f", "mpegts")
+	if muxRate > 0 {
+		args = append(args, "-muxrate", strconv.FormatInt(muxRate, 10))
+	}
+	return append(args, "pipe:")
+}
+
+// profileTranscodeSpec transcodes as planned, seeking by time.
+func (s *Server) profileTranscodeSpec(plan transcodePlan) transcodeSpec {
 	return transcodeSpec{
 		exactTimeSeekRange: true,
-		supportRange:       p != nil && p.TranscodeSeekBytes,
 		mimeType:           "video/mpeg",
 		DLNAProfileName:    plan.dlnaProfileName(s.transcodeAudioArgs()),
 		Transcode: func(path string, start, length time.Duration, stderr io.Writer) (io.ReadCloser, error) {
-			args := []string{"ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error"}
-			if start > 0 {
-				args = append(args, "-ss", misc.FormatDurationSexagesimal(start))
-			}
-			args = append(args, "-i", path)
-			if length > 0 {
-				args = append(args, "-t", misc.FormatDurationSexagesimal(length))
-			}
-			args = append(args, "-map", fmt.Sprintf("0:%d", plan.video))
-			if plan.audio >= 0 {
-				args = append(args, "-map", fmt.Sprintf("0:%d", plan.audio))
-			}
-			if plan.transcodeVideo {
-				args = append(args, s.transcodeVideoArgs()...)
-			} else {
-				args = append(args, "-c:v", "copy")
-			}
-			if plan.transcodeAudio {
-				args = append(args, s.transcodeAudioArgs()...)
-			} else {
-				args = append(args, "-c:a", "copy")
-			}
-			args = append(args, "-f", "mpegts", "pipe:")
-			return transcode.Pipe(args, stderr)
+			return transcode.Pipe(s.profileTranscodeArgs(path, plan, start, length, 0), stderr)
 		},
 	}
 }

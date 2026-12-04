@@ -1,0 +1,167 @@
+package dms
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/anacrolix/dms/dlna"
+	"github.com/anacrolix/dms/transcode"
+)
+
+// Transcodes seeking by bytes (TranscodeSeek "bytes"), for renderers that
+// seek only so (an older Samsung TV shows no time and no seek bar on a
+// transcode seeking by time): MPEG-TS at a constant rate, padded by the
+// muxer, so that its size is the rate times the duration and a byte offset
+// is a time, exactly. A byte range is served as ffmpeg's output from that
+// time, cut or padded with null packets to the length asked.
+
+// DefaultTranscodeMuxRateMbps is the constant rate of byte-seeking
+// transcodes when a profile doesn't set one.
+const DefaultTranscodeMuxRateMbps = 25
+
+const tsPacket = 188
+
+// seeksByBytes says whether the profile's transcodes seek by bytes.
+func (p *Profile) seeksByBytes() bool {
+	return p != nil && strings.EqualFold(p.TranscodeSeek, "bytes")
+}
+
+// muxRate is the constant rate (bits per second) of a byte-seeking
+// transcode for the plan: the profile's, or higher for video copied at a
+// higher rate.
+func (p *Profile) muxRate(plan transcodePlan) int64 {
+	mbps := p.TranscodeMuxRateMbps
+	if mbps <= 0 {
+		mbps = DefaultTranscodeMuxRateMbps
+	}
+	rate := int64(mbps * 1e6)
+	if !plan.transcodeVideo && plan.bitrate > 0 {
+		rate = max(rate, plan.bitrate*5/4)
+	}
+	return rate
+}
+
+// byteSeekSize is the size of a byte-seeking transcode: whole packets of
+// the rate times the duration.
+func byteSeekSize(rate int64, d time.Duration) int64 {
+	n := int64(d.Seconds() * float64(rate) / 8)
+	return n / tsPacket * tsPacket
+}
+
+// byteSeekTime is the time at a byte offset of a transcode at the rate.
+func byteSeekTime(rate, offset int64) time.Duration {
+	return time.Duration(float64(offset) * 8 / float64(rate) * float64(time.Second))
+}
+
+// parseByteRange reads "bytes=a-b" (b optional) for a file of the size.
+func parseByteRange(h string, size int64) (start, end int64, ok bool) {
+	spec, found := strings.CutPrefix(strings.TrimSpace(h), "bytes=")
+	if !found || strings.Contains(spec, ",") {
+		return 0, 0, false
+	}
+	a, b, _ := strings.Cut(spec, "-")
+	start, err := strconv.ParseInt(strings.TrimSpace(a), 10, 64)
+	if err != nil || start < 0 || start >= size {
+		return 0, 0, false
+	}
+	end = size - 1
+	if b = strings.TrimSpace(b); b != "" {
+		if end, err = strconv.ParseInt(b, 10, 64); err != nil || end < start {
+			return 0, 0, false
+		}
+		end = min(end, size-1)
+	}
+	return start, end, true
+}
+
+// serveByteSeekTranscode serves the transcode for a byte-seeking profile.
+func (me *Server) serveByteSeekTranscode(w http.ResponseWriter, r *http.Request, path string, p *Profile, plan transcodePlan) {
+	rate := p.muxRate(plan)
+	size := byteSeekSize(rate, plan.duration)
+	if size <= 0 {
+		http.Error(w, "unknown duration", http.StatusInternalServerError)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "video/mpeg")
+	h.Set("Accept-Ranges", "bytes")
+	h.Set(dlna.TransferModeDomain, "Streaming")
+	h.Set(dlna.ContentFeaturesDomain, dlna.ContentFeatures{
+		ProfileName:  plan.dlnaProfileName(me.transcodeAudioArgs()),
+		SupportRange: true,
+		Transcoded:   true,
+	}.String())
+	start, end, status := int64(0), size-1, http.StatusOK
+	if rh := r.Header.Get("Range"); rh != "" {
+		var ok bool
+		if start, end, ok = parseByteRange(rh, size); !ok {
+			h.Set("Content-Range", fmt.Sprintf("bytes */%d", size))
+			http.Error(w, "bad range", http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		status = http.StatusPartialContent
+		h.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
+	}
+	length := end - start + 1
+	h.Set("Content-Length", strconv.FormatInt(length, 10))
+	if r.Method == http.MethodHead {
+		w.WriteHeader(status)
+		return
+	}
+	at := byteSeekTime(rate, start)
+	args := me.profileTranscodeArgs(me.realFilePath(path), plan, at, 0, rate)
+	logFile := me.transcodeLog(path)
+	if logFile != nil {
+		defer logFile.Close()
+	}
+	out, err := transcode.Pipe(args, logFile)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	defer out.Close()
+	w.WriteHeader(status)
+	n, err := io.Copy(w, io.LimitReader(out, length))
+	if err == nil && n < length {
+		// the output ended short of the size: null packets for the rest
+		padNullPackets(w, length-n)
+	}
+}
+
+// padNullPackets writes n bytes of MPEG-TS null packets (PID 0x1FFF).
+func padNullPackets(w io.Writer, n int64) {
+	var pkt [tsPacket]byte
+	pkt[0], pkt[1], pkt[2], pkt[3] = 0x47, 0x1F, 0xFF, 0x10
+	for i := 4; i < tsPacket; i++ {
+		pkt[i] = 0xFF
+	}
+	for n > 0 {
+		m := min(n, tsPacket)
+		if _, err := w.Write(pkt[:m]); err != nil {
+			return
+		}
+		n -= m
+	}
+}
+
+// transcodeLog is the file ffmpeg's errors go to (TranscodeLogPattern);
+// nil without one.
+func (me *Server) transcodeLog(path string) *os.File {
+	p := strings.Replace(me.TranscodeLogPattern, "[tsname]", filepath.Join(profileTranscode, filepath.Base(path)), -1)
+	if p == "" {
+		return nil
+	}
+	os.MkdirAll(filepath.Dir(p), 0o750)
+	f, err := os.Create(p)
+	if err != nil {
+		me.Logger.Info("couldn't create transcode log file", "error", err)
+		return nil
+	}
+	return f
+}

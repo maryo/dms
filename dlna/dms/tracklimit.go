@@ -25,13 +25,14 @@ type Profile struct {
 	// Whether to transcode what it doesn't play (see Video, Audio): set,
 	// it overrides the server's Transcode.
 	Transcode *bool `json:",omitempty"`
-	// Transcodes also advertise seeking by bytes (DLNA.ORG_OP=11, not 10),
-	// as UMS's Samsung H-series profiles do (SeekByTime = true).
-	TranscodeSeekBytes bool `json:",omitempty"`
-	// The size given for transcodes in the content directory, unknown
-	// ahead: some renderers want one (UMS's TranscodedVideoFileSize). 0:
-	// none.
-	TranscodeSize int64 `json:",omitempty"`
+	// How its transcodes seek: "time" (the default: DLNA time seeks,
+	// TimeSeekRange) or "bytes", for renderers that seek only by bytes:
+	// MPEG-TS at a constant rate, TranscodeMuxRateMbps, so that its size
+	// and the time at each byte are exact (the padding is sent too).
+	TranscodeSeek string `json:",omitempty"`
+	// The constant rate of byte-seeking transcodes, Mb/s
+	// (DefaultTranscodeMuxRateMbps when 0).
+	TranscodeMuxRateMbps float64 `json:",omitempty"`
 	// The video it plays; others are transcoded (TranscodeVideo) when
 	// transcoding. Empty: all.
 	Video []VideoFormat
