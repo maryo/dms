@@ -217,7 +217,9 @@ func (s *Server) profileTranscodeArgs(path string, plan transcodePlan, start, le
 	}
 	args = append(args, "-f", "mpegts")
 	if muxRate > 0 {
-		args = append(args, "-muxrate", strconv.FormatInt(muxRate, 10))
+		// no mux delay: the time at byte b is exactly b / rate, which
+		// renderers seeking by bytes look for
+		args = append(args, "-muxrate", strconv.FormatInt(muxRate, 10), "-muxdelay", "0", "-muxpreload", "0")
 	}
 	return append(args, "pipe:")
 }
