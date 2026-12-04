@@ -13,21 +13,27 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/tailscale/hujson"
 	"golang.org/x/text/encoding/htmlindex"
 )
 
-// Profile is how a kind of renderer is served: what it plays, what it is
-// given instead, how it wants subtitles. Its settings are the server's
-// ProfileDefaults overridden by the profile's files (see LoadProfiles); the
-// default profile, for renderers no profile matches, is ProfileDefaults
-// alone.
+// Profile is how a kind of renderer (a brand, a series, a model) is
+// served: what it plays, what it is given instead, how it wants subtitles.
+// Its settings are ProfileDefaults' overridden by the profile's own (see
+// LoadProfiles); the default profile, for renderers no profile matches, is
+// ProfileDefaults alone. The settings of a renderer in Devices override
+// its profile's.
 type Profile struct {
 	// Its name, in the URLs of what its renderers are offered.
 	Name string `json:",omitempty"`
 	// The renderers it is for.
 	Match ProfileMatch `json:",omitzero"`
+	// Of the profiles matching a renderer, the one of the highest
+	// priority applies (of those, the first in file order): a model's
+	// profile over its brand's, say.
+	Priority int `json:",omitempty"`
 
 	// Subtitle languages wanted first (ISO 639-2, e.g. "cze", "eng"): of a
 	// video's subtitles, offered first (renderers may show only the
@@ -71,16 +77,17 @@ type Profile struct {
 	TranscodeMuxRateMinMbps  float64 `json:",omitempty"`
 	TranscodeMuxRateMaxMbps  float64 `json:",omitempty"`
 
-	match []matcher // Match, compiled
+	match    []matcher      // Match, compiled
+	settings map[string]any // as read, ProfileDefaults' with its own
 }
 
-// ProfileMatch says which renderers a profile is for: regular expressions
-// (Go's syntax; "(?i)" for any case), all of those given matching. The
-// renderer's User-Agent is that of its requests; the others are from its
-// UPnP device description, which dms reads when the renderer announces
-// itself on the network (or answers dms's search). Of the profiles
-// matching a renderer, the one matching the most of these applies, of
-// those the first.
+// ProfileMatch says which renderers a profile is for, by regular
+// expressions (Go's syntax; "(?i)" for any case): those whose User-Agent
+// matches UserAgent, or whose UPnP device description matches all of
+// Manufacturer, ModelName and FriendlyName given. dms reads a renderer's
+// description when the renderer announces itself on the network (or
+// answers dms's search), so a renderer may be known by its User-Agent
+// first, then by its description too.
 type ProfileMatch struct {
 	UserAgent    string `json:",omitempty"`
 	Manufacturer string `json:",omitempty"`
@@ -185,32 +192,29 @@ func (p *Profile) compileMatch() error {
 	return nil
 }
 
-// matches is how many criteria of the profile the renderer meets, 0 when
-// it doesn't meet them all: by its User-Agent and its device descriptions
-// (one of them meeting all those about the description).
-func (p *Profile) matches(userAgent string, devices []DeviceDescription) int {
-	if len(p.match) == 0 {
-		return 0
-	}
+// matches says whether the profile is for the renderer of the User-Agent
+// and the device descriptions (those at its address; one must match all
+// the profile's criteria about descriptions).
+func (p *Profile) matches(userAgent string, devices []DeviceDescription) bool {
 	byDevice := false
 	for _, m := range p.match {
 		if m.field == "UserAgent" {
-			if !m.re.MatchString(userAgent) {
-				return 0
+			if m.re.MatchString(userAgent) {
+				return true
 			}
 		} else {
 			byDevice = true
 		}
 	}
 	if !byDevice {
-		return len(p.match)
+		return false
 	}
 	for _, d := range devices {
 		if !slices.ContainsFunc(p.match, func(m matcher) bool { return m.field != "UserAgent" && !m.re.MatchString(d.field(m.field)) }) {
-			return len(p.match)
+			return true
 		}
 	}
-	return 0
+	return false
 }
 
 func (p *Profile) validate() error {
@@ -238,18 +242,33 @@ func (p *Profile) validate() error {
 	return errors.Join(errs...)
 }
 
+// Profiles are the renderer profiles, as LoadProfiles reads them.
+type Profiles struct {
+	// For renderers no profile matches.
+	Default Profile
+	// In file order.
+	List []Profile
+	// Settings of single renderers, by UUID (their UPnP UDN) or IP
+	// address, over their profile's.
+	devices map[string]map[string]any
+	// The profiles with a renderer's settings, by name (see profileFor).
+	forDevices sync.Map
+}
+
+// deviceSeparator separates a profile's name and a renderer's in the name
+// of a profile with a renderer's settings.
+const deviceSeparator = "|"
+
 // LoadProfiles reads the profiles in the *.json files of dir (JSON with
 // comments allowed, as the config), in the order of their names: each file
-// holds a profile or an array of them. Settings a profile hasn't are
-// defaults' (a JSON object of profile settings, ProfileDefaults in the
-// config; may be empty). Profiles of the same Name, in one file or
-// several, are one: the later's settings override the earlier's (objects
-// are merged, the rest replaced), so that a file such as
-// "samsung.local.json" can change some of "samsung.json". The default
-// profile is defaults alone. A missing dir has no profiles. What is wrong
-// is returned as an error, with all the profiles that are fine.
-func LoadProfiles(dir string, defaults []byte) (def Profile, profiles []Profile, err error) {
+// holds a profile or an array of them, each with its own Name. Settings a
+// profile hasn't are defaults' (a JSON object of profile settings,
+// ProfileDefaults in the config; may be empty); devices' (by a renderer's
+// UUID or IP address) override its profile's for it. A missing dir has no
+// profiles. What is wrong is returned as an error, with all that is fine.
+func LoadProfiles(dir string, defaults []byte, devices map[string]json.RawMessage) (*Profiles, error) {
 	var errs []error
+	ret := &Profiles{devices: map[string]map[string]any{}}
 	defaultsMap := map[string]any{}
 	if len(bytes.TrimSpace(defaults)) > 0 {
 		if err := json.Unmarshal(defaults, &defaultsMap); err != nil {
@@ -257,17 +276,35 @@ func LoadProfiles(dir string, defaults []byte) (def Profile, profiles []Profile,
 			defaultsMap = map[string]any{}
 		}
 	}
-	for k := range defaultsMap {
-		if strings.EqualFold(k, "Name") || strings.EqualFold(k, "Match") {
-			errs = append(errs, fmt.Errorf("ProfileDefaults: %s belongs in profiles", k))
-			delete(defaultsMap, k)
-		}
+	if err := onlySettings(defaultsMap); err != nil {
+		errs = append(errs, fmt.Errorf("ProfileDefaults: %w", err))
 	}
-	if err := decodeProfile(defaultsMap, &def); err != nil {
+	if err := decodeProfile(defaultsMap, &ret.Default); err != nil {
 		errs = append(errs, fmt.Errorf("ProfileDefaults: %w", err))
-		def = Profile{}
-	} else if err := def.validate(); err != nil {
+		ret.Default = Profile{}
+		defaultsMap = map[string]any{}
+	} else if err := ret.Default.validate(); err != nil {
 		errs = append(errs, fmt.Errorf("ProfileDefaults: %w", err))
+	}
+	ret.Default.settings = defaultsMap
+
+	for key, raw := range devices {
+		var m map[string]any
+		err := json.Unmarshal(raw, &m)
+		if err == nil {
+			err = onlySettings(m)
+		}
+		if err == nil {
+			var p Profile
+			if err = decodeProfile(mergeJSON(defaultsMap, m), &p); err == nil {
+				err = p.validate()
+			}
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("Devices %q: %w", key, err))
+			continue
+		}
+		ret.devices[normalizeDeviceKey(key)] = m
 	}
 
 	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
@@ -275,8 +312,7 @@ func LoadProfiles(dir string, defaults []byte) (def Profile, profiles []Profile,
 		errs = append(errs, err)
 	}
 	sort.Strings(files)
-	var names []string // in the order first seen
-	settings := map[string]map[string]any{}
+	seen := map[string]string{} // file by profile name
 	for _, file := range files {
 		data, err := os.ReadFile(file)
 		if err == nil {
@@ -298,37 +334,98 @@ func LoadProfiles(dir string, defaults []byte) (def Profile, profiles []Profile,
 		}
 		for i, o := range objects {
 			name, _ := lookupFold(o, "Name").(string)
-			if name == "" {
-				errs = append(errs, fmt.Errorf("%s: profile %d has no Name", file, i+1))
-				continue
-			}
-			if prev, ok := settings[name]; ok {
-				settings[name] = mergeJSON(prev, o)
-			} else {
-				names = append(names, name)
-				settings[name] = o
+			err := func() error {
+				switch {
+				case name == "":
+					return fmt.Errorf("profile %d has no Name", i+1)
+				case strings.Contains(name, deviceSeparator):
+					return fmt.Errorf("profile %q: %q in its Name", name, deviceSeparator)
+				case seen[name] != "":
+					return fmt.Errorf("profile %q: another in %s has the same Name", name, seen[name])
+				}
+				seen[name] = file
+				var p Profile
+				p.settings = mergeJSON(defaultsMap, o)
+				err := decodeProfile(p.settings, &p)
+				if err == nil {
+					err = p.compileMatch()
+				}
+				if err == nil && len(p.match) == 0 {
+					err = errors.New("no Match: it is for no renderer")
+				}
+				if err == nil {
+					err = p.validate()
+				}
+				if err != nil {
+					return fmt.Errorf("profile %q: %w", name, err)
+				}
+				ret.List = append(ret.List, p)
+				return nil
+			}()
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", file, err))
 			}
 		}
 	}
-	for _, name := range names {
-		var p Profile
-		err := decodeProfile(mergeJSON(defaultsMap, settings[name]), &p)
-		if err == nil {
-			err = p.compileMatch()
+	return ret, errors.Join(errs...)
+}
+
+// onlySettings says what of the settings belongs only in profiles, and
+// leaves it out.
+func onlySettings(m map[string]any) error {
+	var errs []error
+	for k := range m {
+		for _, only := range []string{"Name", "Match", "Priority"} {
+			if strings.EqualFold(k, only) {
+				errs = append(errs, fmt.Errorf("%s belongs in profiles", k))
+				delete(m, k)
+			}
 		}
-		if err == nil && len(p.match) == 0 {
-			err = errors.New("no Match: it is for no renderer")
-		}
-		if err == nil {
-			err = p.validate()
-		}
-		if err != nil {
-			errs = append(errs, fmt.Errorf("profile %q: %w", name, err))
-			continue
-		}
-		profiles = append(profiles, p)
 	}
-	return def, profiles, errors.Join(errs...)
+	return errors.Join(errs...)
+}
+
+// normalizeDeviceKey is a UUID or an IP address as compared: a UUID in
+// lower case without "uuid:".
+func normalizeDeviceKey(key string) string {
+	key = strings.ToLower(strings.TrimSpace(key))
+	return strings.TrimPrefix(key, "uuid:")
+}
+
+// forDevice is the profile with the settings for the renderer of the key
+// (in Devices) over it.
+func (ps *Profiles) forDevice(p *Profile, key string) *Profile {
+	name := p.Name + deviceSeparator + key
+	if v, ok := ps.forDevices.Load(name); ok {
+		return v.(*Profile)
+	}
+	d := &Profile{}
+	if err := decodeProfile(mergeJSON(p.settings, ps.devices[key]), d); err != nil {
+		return p // checked when loaded
+	}
+	d.Name, d.Match, d.Priority, d.match, d.settings = name, p.Match, p.Priority, p.match, p.settings
+	v, _ := ps.forDevices.LoadOrStore(name, d)
+	return v.(*Profile)
+}
+
+// byName is the profile of the name, nil for none.
+func (ps *Profiles) byName(name string) *Profile {
+	if name == "" {
+		return &ps.Default
+	}
+	for i := range ps.List {
+		if ps.List[i].Name == name {
+			return &ps.List[i]
+		}
+	}
+	if base, key, ok := strings.Cut(name, deviceSeparator); ok {
+		if _, known := ps.devices[key]; known {
+			if p := ps.byName(base); p != nil {
+				return ps.forDevice(p, key)
+			}
+		}
+	}
+	return nil
 }
 
 // decodeProfile decodes the settings, none unknown.
@@ -377,22 +474,38 @@ func lookupFold(m map[string]any, key string) any {
 	return nil
 }
 
-// profileFor is the profile of the renderer making the request: the
-// profile matching it best, else the default profile.
+// profileFor is the profile of the renderer making the request: of the
+// profiles matching it, the one of the highest priority, else the default
+// profile; with its settings in Devices over it, if it has some.
 func (s *Server) profileFor(r *http.Request) *Profile {
+	ps := s.profiles()
+	client, _, _ := net.SplitHostPort(r.RemoteAddr)
 	var devices []DeviceDescription
 	if s.renderers != nil {
-		if ip, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-			devices = s.renderers.devices(ip)
+		devices = s.renderers.devices(client)
+	}
+	best := &ps.Default
+	found := false
+	for i := range ps.List {
+		p := &ps.List[i]
+		if p.matches(r.UserAgent(), devices) && (!found || p.Priority > best.Priority) {
+			best, found = p, true
 		}
 	}
-	best, bestScore := &s.DefaultProfile, 0
-	for i := range s.Profiles {
-		if score := s.Profiles[i].matches(r.UserAgent(), devices); score > bestScore {
-			best, bestScore = &s.Profiles[i], score
+	if len(ps.devices) > 0 {
+		keys := []string{normalizeDeviceKey(client)}
+		for _, d := range devices {
+			if d.UDN != "" {
+				keys = append(keys, normalizeDeviceKey(d.UDN))
+			}
+		}
+		for _, k := range keys {
+			if _, ok := ps.devices[k]; ok {
+				best = ps.forDevice(best, k)
+				break
+			}
 		}
 	}
-	client, _, _ := net.SplitHostPort(r.RemoteAddr)
 	if prev, ok := s.clientProfiles.Swap(client, best.Name); !ok || prev != best.Name {
 		name := best.Name
 		if name == "" {
@@ -411,6 +524,13 @@ func (s *Server) profileFor(r *http.Request) *Profile {
 		s.Logger.Info("renderer profile", attrs...)
 	}
 	return best
+}
+
+func (s *Server) profiles() *Profiles {
+	if s.Profiles == nil {
+		return &Profiles{}
+	}
+	return s.Profiles
 }
 
 // mimeTypeFor is the MIME type to give the profile's renderer for the
@@ -437,12 +557,9 @@ func (s *Server) mimeTypeFor(p *Profile, path string, t mimeType) string {
 // profileByName is the profile named in a URL (see profileFor), the
 // default profile for none or one unknown.
 func (s *Server) profileByName(name string) *Profile {
-	if name != "" {
-		for i := range s.Profiles {
-			if s.Profiles[i].Name == name {
-				return &s.Profiles[i]
-			}
-		}
+	ps := s.profiles()
+	if p := ps.byName(name); p != nil {
+		return p
 	}
-	return &s.DefaultProfile
+	return &ps.Default
 }

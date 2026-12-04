@@ -26,6 +26,7 @@ import (
 // DeviceDescription is what a device's UPnP description says of it.
 type DeviceDescription struct {
 	Location     string
+	UDN          string // its UUID, "uuid:..."
 	DeviceType   string
 	Manufacturer string
 	ModelName    string
@@ -157,7 +158,7 @@ func (rs *renderers) fetch(ip, location string, e *deviceEntry) {
 			level = slog.LevelInfo
 		}
 		rs.logger.Log(context.Background(), level, "device", "ip", ip, "type", d.DeviceType,
-			"manufacturer", d.Manufacturer, "model_name", d.ModelName, "friendly_name", d.FriendlyName)
+			"manufacturer", d.Manufacturer, "model_name", d.ModelName, "friendly_name", d.FriendlyName, "udn", d.UDN)
 	}
 }
 
@@ -176,6 +177,7 @@ func (rs *renderers) readDescription(location string) (DeviceDescription, error)
 			FriendlyName string `xml:"friendlyName"`
 			Manufacturer string `xml:"manufacturer"`
 			ModelName    string `xml:"modelName"`
+			UDN          string `xml:"UDN"`
 		} `xml:"device"`
 	}
 	if err := xml.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&root); err != nil {
@@ -184,6 +186,7 @@ func (rs *renderers) readDescription(location string) (DeviceDescription, error)
 	t := strings.TrimSpace
 	return DeviceDescription{
 		Location:     location,
+		UDN:          t(root.Device.UDN),
 		DeviceType:   t(root.Device.DeviceType),
 		Manufacturer: t(root.Device.Manufacturer),
 		ModelName:    t(root.Device.ModelName),
