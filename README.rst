@@ -6,7 +6,7 @@ dms is looking for funding for further development. See https://github.com/spons
 dms
 ===
 
-`Changelog <CHANGELOG.md>`_ | `FAQ <FAQ.md>`_
+`Changelog <CHANGELOG.md>`_ | `FAQ <FAQ.md>`_ | `Configuration <docs/configuration.md>`_
 
 dms is a UPnP DLNA Digital Media Server. It runs from the terminal, and serves
 content directly from the filesystem from the working directory, or the path
