@@ -309,9 +309,10 @@ type Server struct {
 	// Which profile was last chosen for each client address, to log a
 	// change.
 	clientProfiles sync.Map
-	// The character set of subtitle files that aren't UTF-8 (e.g.
-	// "windows-1250"); they are read as it. Empty: sent as they are.
-	SubtitleFileCharset string
+	// The character set subtitle files are read in when they aren't UTF-8,
+	// nor UTF-16 (with a byte order mark or without), e.g. "windows-1250":
+	// it can't be told reliably which 8-bit one it is. Empty: sent as they are.
+	SubtitleFallbackCharset string
 	// Folders served side by side as top level folders, in this order,
 	// instead of RootObjectPath's content.
 	Roots []Root

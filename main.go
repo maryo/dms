@@ -62,9 +62,10 @@ type dmsConfig struct {
 	// The folder of supplied or imported profiles (see dms.LoadProfiles),
 	// relative to the config file's; default "profiles".
 	ProfilesPath string
-	// The character set of subtitle files that aren't UTF-8 (e.g.
-	// "windows-1250").
-	SubtitleFileCharset string
+	// The character set subtitle files are read in when they aren't UTF-8,
+	// nor UTF-16 (with a byte order mark or without), e.g. "windows-1250":
+	// it can't be told reliably which 8-bit one it is.
+	SubtitleFallbackCharset string
 	// The file keeping where renderers stopped playing videos; empty: not
 	// kept.
 	BookmarksPath string
@@ -353,17 +354,17 @@ func mainErr() error {
 			}
 			return icons
 		}(),
-		StallEventSubscribe: config.StallEventSubscribe,
-		NotifyInterval:      config.NotifyInterval,
-		IgnoreHidden:        config.IgnoreHidden,
-		IgnoreUnreadable:    config.IgnoreUnreadable,
-		IgnorePaths:         config.IgnorePaths,
-		AllowedIpNets:       config.AllowedIpNets,
-		Profiles:            profiles,
-		Transcode:           config.Transcode,
-		SubtitleFileCharset: config.SubtitleFileCharset,
-		ThumbnailCachePath:  config.ThumbnailCachePath,
-		SubtitleCachePath:   config.SubtitleCachePath,
+		StallEventSubscribe:     config.StallEventSubscribe,
+		NotifyInterval:          config.NotifyInterval,
+		IgnoreHidden:            config.IgnoreHidden,
+		IgnoreUnreadable:        config.IgnoreUnreadable,
+		IgnorePaths:             config.IgnorePaths,
+		AllowedIpNets:           config.AllowedIpNets,
+		Profiles:                profiles,
+		Transcode:               config.Transcode,
+		SubtitleFallbackCharset: config.SubtitleFallbackCharset,
+		ThumbnailCachePath:      config.ThumbnailCachePath,
+		SubtitleCachePath:       config.SubtitleCachePath,
 	}
 	if err := dmsServer.Init(); err != nil {
 		slog.Error("error initing dms server", "error", err)

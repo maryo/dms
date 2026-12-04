@@ -1,9 +1,11 @@
 package dms
 
 import (
+	"encoding/binary"
 	"reflect"
 	"testing"
 	"testing/fstest"
+	"unicode/utf16"
 )
 
 func TestCaptionsFor(t *testing.T) {
@@ -59,7 +61,7 @@ func TestPlainSRT(t *testing.T) {
 
 func TestToUTF8(t *testing.T) {
 	cp1250 := []byte{0xC8, 0x65, 0x9A, 0x74, 0x69, 0x6E, 0x61} // "Čeština"
-	s := &Server{SubtitleFileCharset: "windows-1250"}
+	s := &Server{SubtitleFallbackCharset: "windows-1250"}
 	if got, err := s.toUTF8(cp1250); err != nil || string(got) != "Čeština" {
 		t.Errorf("windows-1250: %q %v", got, err)
 	}
@@ -69,7 +71,7 @@ func TestToUTF8(t *testing.T) {
 	if got, _ := (&Server{}).toUTF8(cp1250); string(got) != string(cp1250) {
 		t.Error("no fallback: as it is")
 	}
-	if _, err := (&Server{SubtitleFileCharset: "nonsense"}).toUTF8(cp1250); err == nil {
+	if _, err := (&Server{SubtitleFallbackCharset: "nonsense"}).toUTF8(cp1250); err == nil {
 		t.Error("an unknown charset: error")
 	}
 }
@@ -79,9 +81,34 @@ func TestUTF16AndFromUTF8(t *testing.T) {
 	if got, err := (&Server{}).toUTF8(utf16le); err != nil || string(got) != "Ča" {
 		t.Errorf("UTF-16: %q %v", got, err)
 	}
-	got, name, err := fromUTF8([]byte("\xef\xbb\xbfČeština €✓"), "windows-1250")
-	if err != nil || name != "windows-1250" || string(got) != "\xc8e\x9atina \x80?" {
+	text := "1\r\n00:00:01,000 --> 00:00:02,000\r\nČeština, ať žije!\r\n"
+	for _, order := range []binary.AppendByteOrder{binary.LittleEndian, binary.BigEndian} {
+		var noBOM []byte
+		for _, u := range utf16.Encode([]rune(text)) {
+			noBOM = order.AppendUint16(noBOM, u)
+		}
+		s := &Server{SubtitleFallbackCharset: "windows-1250"}
+		if got, err := s.toUTF8(noBOM); err != nil || string(got) != text {
+			t.Errorf("UTF-16 %v without BOM: %q %v", order, got, err)
+		}
+		if want := map[binary.AppendByteOrder]string{binary.LittleEndian: "UTF-16LE", binary.BigEndian: "UTF-16BE"}[order]; s.subtitleCharset(noBOM) != want {
+			t.Errorf("UTF-16 %v without BOM for ffmpeg: %q", order, s.subtitleCharset(noBOM))
+		}
+	}
+	cp1250 := []byte("1\r\n00:00:01,000 --> 00:00:02,000\r\n\xc8e\x9atina\r\n")
+	if _, ok := utf16Order(cp1250); ok {
+		t.Error("windows-1250 taken for UTF-16")
+	}
+	if c := (&Server{SubtitleFallbackCharset: "windows-1250"}).subtitleCharset(cp1250); c != "windows-1250" {
+		t.Errorf("windows-1250 for ffmpeg: %q", c)
+	}
+	got, name, err := fromUTF8([]byte("\xef\xbb\xbfČeština €"), "windows-1250")
+	if err != nil || name != "windows-1250" || string(got) != "\xc8e\x9atina \x80" {
 		t.Errorf("to windows-1250: %q %s %v", got, name, err)
+	}
+	// characters it hasn't: UTF-8, as it is
+	if got, name, err := fromUTF8([]byte("Čeština 中文"), "windows-1250"); err != nil || name != "utf-8" || string(got) != "Čeština 中文" {
+		t.Errorf("to windows-1250, not all in it: %q %s %v", got, name, err)
 	}
 	if got, name, _ := fromUTF8([]byte("x"), "UTF-8"); string(got) != "x" || name != "utf-8" {
 		t.Errorf("to UTF-8: %q %s", got, name)

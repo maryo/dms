@@ -9,7 +9,7 @@ import (
 // from: a subtitle shown then began before it.
 const burnInLead = 10 * time.Second
 
-// Subtitles burnt into transcoded video (TranscodeBurnInSubtitles "image"):
+// Subtitles burnt into transcoded video (Transcode BurnInSubtitles "image"):
 // image subtitles (Blu-ray's PGS, DVD's VobSub) can't become the text
 // subtitle files renderers are given, but they can be drawn into the video
 // being transcoded, as Serviio's hard subs and Plex's "burn subtitles" do.
@@ -24,7 +24,7 @@ var imageSubtitleCodecs = map[string]bool{
 // burnsInImageSubtitles says whether the profile burns image subtitles into
 // its transcodes.
 func (p *Profile) burnsInImageSubtitles() bool {
-	return strings.EqualFold(p.TranscodeBurnInSubtitles, "image")
+	return strings.EqualFold(p.Transcode.BurnInSubtitles, "image")
 }
 
 // imageSubtitleToBurnIn is the index of the video's image subtitle stream

@@ -58,41 +58,46 @@ type Profile struct {
 	// renderers that show it as text, or show none of it anyway.
 	PlainSubtitles bool `json:",omitempty"`
 	// The character set subtitle files are sent in (e.g. "windows-1250"),
-	// for renderers that don't take UTF-8; UTF-8 when empty.
-	DeviceSubtitleCharset string `json:",omitempty"`
-
-	// What it plays, by container; the rest is transcoded when the server
-	// transcodes. Empty: everything.
-	Supported []SupportedFormat `json:",omitempty"`
-	// How its transcodes seek: "time" (the default: DLNA time seeks,
-	// TimeSeekRange) or "bytes", for renderers that seek only by bytes:
-	// MPEG-TS at a constant rate, so that its size and the time at each
-	// byte are exact (the padding is sent too).
-	TranscodeSeek string `json:",omitempty"`
-	// The constant rate of byte-seeking transcodes, Mb/s: fixed, or else
-	// so that the video, capped at the source's bitrate times the factor,
-	// gets three quarters of it, within the minimum and the maximum (the
-	// Default... values when 0).
-	TranscodeMuxRateMbps     float64 `json:",omitempty"`
-	TranscodeVideoRateFactor float64 `json:",omitempty"`
-	TranscodeMuxRateMinMbps  float64 `json:",omitempty"`
-	TranscodeMuxRateMaxMbps  float64 `json:",omitempty"`
-
+	// for renderers that don't take UTF-8: when all of the text fits in
+	// it, else UTF-8 (rather than characters lost). UTF-8 when empty.
+	PreferredSubtitleCharset string `json:",omitempty"`
 	// Subtitle languages wanted first (ISO 639-2, e.g. "cze", "eng"): of a
 	// video's subtitles, offered first (renderers may show only the
 	// first), and kept first when MaxTracks leaves some out.
 	PreferredSubtitleLanguages []string `json:",omitempty"`
+
+	// What it plays, by container; the rest is transcoded when the server
+	// transcodes. Empty: everything.
+	Supported []SupportedFormat `json:",omitempty"`
+	// How what it doesn't play is transcoded.
+	Transcode TranscodeSettings
+
+	match []matcher // the selectors of a kind, compiled
+}
+
+// TranscodeSettings are how a profile's transcodes are made.
+type TranscodeSettings struct {
+	// For renderers that seek only by bytes: MPEG-TS at a constant rate, so
+	// that its size and the time at each byte are exact (the padding is
+	// sent too). Else DLNA time seeks (TimeSeekRange).
+	SeekByBytes bool `json:",omitempty"`
+	// The constant rate of transcodes seeking by bytes, Mb/s: fixed, or else
+	// so that the video, capped at the source's bitrate times the factor,
+	// gets three quarters of it, within the minimum and the maximum (the
+	// Default... values when 0).
+	MuxRateMbps     float64 `json:",omitempty"`
+	VideoRateFactor float64 `json:",omitempty"`
+	MuxRateMinMbps  float64 `json:",omitempty"`
+	MuxRateMaxMbps  float64 `json:",omitempty"`
 	// ffmpeg arguments for the video and the audio a renderer doesn't play
 	// (DefaultTranscodeVideoArgs, DefaultTranscodeAudioArgs when empty).
-	TranscodeVideoArgs []string `json:",omitempty"`
-	TranscodeAudioArgs []string `json:",omitempty"`
+	VideoArgs []string `json:",omitempty"`
+	AudioArgs []string `json:",omitempty"`
 	// Subtitles burnt into transcodes, always shown then: "none" (the
 	// default) or "image": image subtitles (Blu-ray's PGS, DVD's VobSub),
 	// which can't be given as subtitle files, in the most wanted language,
 	// when no text subtitles are in a language as wanted.
-	TranscodeBurnInSubtitles string `json:",omitempty"`
-
-	match []matcher // the selectors of a kind, compiled
+	BurnInSubtitles string `json:",omitempty"`
 }
 
 // SupportedFormat is files a renderer plays: in one of the containers,
@@ -100,8 +105,8 @@ type Profile struct {
 type SupportedFormat struct {
 	// Containers by ffprobe's names ("matroska", "mp4", "mpegts", "avi",
 	// "asf", "mpeg") or by their usual extensions ("mkv", "ts", "wmv");
-	// "*" for any.
-	Containers []string
+	// empty: any.
+	Containers []string `json:",omitempty"`
 	// The video formats (see VideoFormat) and audio codecs (ffprobe's
 	// codec_name) it plays in them; empty: any.
 	Video []VideoFormat `json:",omitempty"`
@@ -125,12 +130,12 @@ var containerAliases = map[string]string{
 // inContainers says whether a file of the container (ffprobe's
 // format_name, as "mov,mp4,m4a,3gp,3g2,mj2") is in one of the format's.
 func (f SupportedFormat) inContainers(formatName string) bool {
+	if len(f.Containers) == 0 {
+		return true
+	}
 	names := strings.Split(strings.ToLower(formatName), ",")
 	for _, c := range f.Containers {
 		c = strings.ToLower(strings.TrimSpace(c))
-		if c == "*" {
-			return true
-		}
 		if a, ok := containerAliases[c]; ok {
 			c = a
 		}
@@ -226,24 +231,19 @@ func (p *Profile) specificity(userAgent string, devices []DeviceDescription) int
 
 func (p *Profile) validate() error {
 	var errs []error
-	switch strings.ToLower(p.TranscodeSeek) {
-	case "", "time", "bytes":
-	default:
-		errs = append(errs, fmt.Errorf("TranscodeSeek %q: not \"time\" or \"bytes\"", p.TranscodeSeek))
-	}
-	switch strings.ToLower(p.TranscodeBurnInSubtitles) {
+	switch strings.ToLower(p.Transcode.BurnInSubtitles) {
 	case "", "none", "image":
 	default:
-		errs = append(errs, fmt.Errorf("TranscodeBurnInSubtitles %q: not \"none\" or \"image\"", p.TranscodeBurnInSubtitles))
-	}
-	if p.DeviceSubtitleCharset != "" {
-		if _, err := htmlindex.Get(p.DeviceSubtitleCharset); err != nil {
-			errs = append(errs, fmt.Errorf("DeviceSubtitleCharset %q: %w", p.DeviceSubtitleCharset, err))
-		}
+		errs = append(errs, fmt.Errorf("Transcode BurnInSubtitles %q: not \"none\" or \"image\"", p.Transcode.BurnInSubtitles))
 	}
 	for i, f := range p.Supported {
-		if len(f.Containers) == 0 {
-			errs = append(errs, fmt.Errorf("Supported[%d]: no Containers (\"*\" for any)", i))
+		if slices.Contains(f.Containers, "*") {
+			errs = append(errs, fmt.Errorf("Supported[%d]: Containers \"*\": leave Containers out for any", i))
+		}
+	}
+	if p.PreferredSubtitleCharset != "" {
+		if _, err := htmlindex.Get(p.PreferredSubtitleCharset); err != nil {
+			errs = append(errs, fmt.Errorf("PreferredSubtitleCharset %q: %w", p.PreferredSubtitleCharset, err))
 		}
 	}
 	return errors.Join(errs...)
@@ -312,7 +312,9 @@ func LoadProfiles(dir string, config json.RawMessage) (*Profiles, error) {
 		}()
 		var e *profileEntry
 		if err == nil {
-			e, err = newProfileEntry(name, o)
+			if e, err = newProfileEntry(name, o); err != nil && from == "config Profiles" {
+				err = fmt.Errorf("profile %q: %w", name, err) // a file is known by its name
+			}
 		}
 		if err == nil {
 			switch {

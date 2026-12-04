@@ -14,7 +14,7 @@ import (
 	"github.com/anacrolix/dms/transcode"
 )
 
-// Transcodes seeking by bytes (TranscodeSeek "bytes"), for renderers that
+// Transcodes seeking by bytes (Transcode SeekByBytes), for renderers that
 // seek only so (an older Samsung TV shows no time and no seek bar on a
 // transcode seeking by time): MPEG-TS at a constant rate, padded by the
 // muxer, so that its size is the rate times the duration and a byte offset
@@ -22,7 +22,7 @@ import (
 // time, cut or padded with null packets to the length asked.
 
 // The constant rate of byte-seeking transcodes when a profile doesn't fix
-// one (TranscodeMuxRateMbps). The video is capped at the source's bitrate
+// one (Transcode MuxRateMbps). The video is capped at the source's bitrate
 // times DefaultTranscodeVideoRateFactor: x264 at CRF 18 takes about 2.4
 // times what HEVC did (measured), more in hard scenes; the CRF sets the
 // quality under the cap. The video gets three quarters of the rate, the
@@ -51,14 +51,14 @@ func (p *Profile) byteSeekPlan(plan transcodePlan) transcodePlan {
 
 // seeksByBytes says whether the profile's transcodes seek by bytes.
 func (p *Profile) seeksByBytes() bool {
-	return strings.EqualFold(p.TranscodeSeek, "bytes")
+	return p.Transcode.SeekByBytes
 }
 
 // muxRate is the constant rate (bits per second) of a byte-seeking
 // transcode of the plan's file.
 func (p *Profile) muxRate(plan transcodePlan) int64 {
-	if p.TranscodeMuxRateMbps > 0 {
-		return int64(p.TranscodeMuxRateMbps * 1e6)
+	if p.Transcode.MuxRateMbps > 0 {
+		return int64(p.Transcode.MuxRateMbps * 1e6)
 	}
 	orDefault := func(v, d float64) float64 {
 		if v > 0 {
@@ -66,9 +66,9 @@ func (p *Profile) muxRate(plan transcodePlan) int64 {
 		}
 		return d
 	}
-	factor := orDefault(p.TranscodeVideoRateFactor, DefaultTranscodeVideoRateFactor)
-	minMbps := orDefault(p.TranscodeMuxRateMinMbps, DefaultTranscodeMuxRateMinMbps)
-	maxMbps := max(orDefault(p.TranscodeMuxRateMaxMbps, DefaultTranscodeMuxRateMaxMbps), minMbps)
+	factor := orDefault(p.Transcode.VideoRateFactor, DefaultTranscodeVideoRateFactor)
+	minMbps := orDefault(p.Transcode.MuxRateMinMbps, DefaultTranscodeMuxRateMinMbps)
+	maxMbps := max(orDefault(p.Transcode.MuxRateMaxMbps, DefaultTranscodeMuxRateMaxMbps), minMbps)
 	videoCap := float64(plan.bitrate) * factor
 	mbps := videoCap * 4 / 3 / 1e6 // the video gets three quarters
 	return int64(min(max(mbps, minMbps), maxMbps) * 1e6)

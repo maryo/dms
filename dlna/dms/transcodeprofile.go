@@ -53,7 +53,7 @@ const profileTranscode = "profile"
 
 // profileTranscodeResource is the res of the transcode for the profile,
 // the only one: renderers take what they like of those listed. It seeks by
-// time, or by bytes for profiles with TranscodeSeek "bytes" (then size and
+// time, or by bytes for profiles with Transcode SeekByBytes (then size and
 // rate are its exact size and constant rate).
 func profileTranscodeResource(host string, query url.Values, p *Profile, dlnaProfileName, resolution, duration string, size, rate int64) upnpav.Resource {
 	q := url.Values{}
@@ -279,15 +279,15 @@ func (s *Server) profileTranscodeSpec(plan transcodePlan) transcodeSpec {
 }
 
 func (p *Profile) transcodeVideoArgs() []string {
-	if len(p.TranscodeVideoArgs) > 0 {
-		return p.TranscodeVideoArgs
+	if len(p.Transcode.VideoArgs) > 0 {
+		return p.Transcode.VideoArgs
 	}
 	return DefaultTranscodeVideoArgs
 }
 
 func (p *Profile) transcodeAudioArgs() []string {
-	if len(p.TranscodeAudioArgs) > 0 {
-		return p.TranscodeAudioArgs
+	if len(p.Transcode.AudioArgs) > 0 {
+		return p.Transcode.AudioArgs
 	}
 	return DefaultTranscodeAudioArgs
 }

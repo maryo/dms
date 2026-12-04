@@ -135,8 +135,8 @@ func captionURL(host, videoPath string, n int, profile string) string {
 }
 
 // serveSubtitle serves the n-th caption of the video in path (the first
-// without n): as UTF-8 (files that aren't are read as
-// SubtitleFileCharset), srt for formats renderers don't take, and
+// without n): as UTF-8 (see toUTF8) or the profile's
+// PreferredSubtitleCharset, srt for formats renderers don't take, and
 // without markup for profiles with PlainSubtitles.
 func (me *Server) serveSubtitle(w http.ResponseWriter, r *http.Request) {
 	videoPath := me.filePath(r.URL.Query().Get("path"))
@@ -162,8 +162,8 @@ func (me *Server) serveSubtitle(w http.ResponseWriter, r *http.Request) {
 	if p.PlainSubtitles && c.captionType() == "srt" {
 		text = plainSRT(text)
 	}
-	if p.DeviceSubtitleCharset != "" {
-		if text, charset, err = fromUTF8(text, p.DeviceSubtitleCharset); err != nil {
+	if p.PreferredSubtitleCharset != "" {
+		if text, charset, err = fromUTF8(text, p.PreferredSubtitleCharset); err != nil {
 			me.Logger.Info("subtitles", "path", c.Path, "error", err)
 			http.Error(w, "subtitles: "+err.Error(), http.StatusInternalServerError)
 			return
@@ -194,8 +194,10 @@ func (me *Server) captionText(c caption) ([]byte, error) {
 	}
 	// a text format renderers don't take: as srt, by ffmpeg
 	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error"}
-	if data, err := fs.ReadFile(me.FS, c.Path); err == nil && !utf8.Valid(data) && me.SubtitleFileCharset != "" {
-		args = append(args, "-sub_charenc", me.SubtitleFileCharset)
+	if data, err := fs.ReadFile(me.FS, c.Path); err == nil {
+		if charset := me.subtitleCharset(data); charset != "" {
+			args = append(args, "-sub_charenc", charset)
+		}
 	}
 	args = append(args, "-i", me.realFilePath(c.Path), "-f", "srt", "-")
 	cmd := exec.Command("ffmpeg", args...)
@@ -213,42 +215,89 @@ func (me *Server) captionText(c caption) ([]byte, error) {
 var fontTags = regexp.MustCompile(`(?i)</?font[^>]*>`)
 
 // toUTF8 is data as UTF-8: as it is if it is UTF-8, UTF-16 by its byte
-// order mark, else read as SubtitleFileCharset (as it is without one).
+// order mark or by its zero bytes, else read as SubtitleFallbackCharset
+// (as it is without one).
 func (me *Server) toUTF8(data []byte) ([]byte, error) {
 	if bytes.HasPrefix(data, []byte{0xFF, 0xFE}) || bytes.HasPrefix(data, []byte{0xFE, 0xFF}) {
 		return unicode.UTF16(unicode.LittleEndian, unicode.ExpectBOM).NewDecoder().Bytes(data)
 	}
-	if utf8.Valid(data) || me.SubtitleFileCharset == "" {
+	if order, ok := utf16Order(data); ok {
+		return unicode.UTF16(order, unicode.IgnoreBOM).NewDecoder().Bytes(data)
+	}
+	if utf8.Valid(data) || me.SubtitleFallbackCharset == "" {
 		return data, nil
 	}
-	enc, err := htmlindex.Get(me.SubtitleFileCharset)
+	enc, err := htmlindex.Get(me.SubtitleFallbackCharset)
 	if err != nil {
-		return nil, fmt.Errorf("SubtitleFileCharset %q: %w", me.SubtitleFileCharset, err)
+		return nil, fmt.Errorf("SubtitleFallbackCharset %q: %w", me.SubtitleFallbackCharset, err)
 	}
 	return enc.NewDecoder().Bytes(data)
 }
 
-// fromUTF8 is UTF-8 text in the charset, and the charset's name;
-// characters the charset hasn't become "?".
+// subtitleCharset is the charset to tell ffmpeg a subtitle file is in, as
+// toUTF8 reads it; "" when ffmpeg knows (UTF-8, UTF-16 with a byte order
+// mark).
+func (me *Server) subtitleCharset(data []byte) string {
+	if bytes.HasPrefix(data, []byte{0xFF, 0xFE}) || bytes.HasPrefix(data, []byte{0xFE, 0xFF}) {
+		return ""
+	}
+	if order, ok := utf16Order(data); ok {
+		if order == unicode.BigEndian {
+			return "UTF-16BE"
+		}
+		return "UTF-16LE"
+	}
+	if utf8.Valid(data) {
+		return ""
+	}
+	return me.SubtitleFallbackCharset
+}
+
+// utf16Order is the byte order of UTF-16 text without a byte order mark,
+// known by its zero bytes: the high bytes of most characters of Latin
+// scripts, digits, spaces and line breaks are zero, at odd offsets in
+// little-endian, at even ones in big-endian. Text in 8-bit charsets and
+// UTF-8 has none.
+func utf16Order(data []byte) (unicode.Endianness, bool) {
+	data = data[:min(len(data), 4096)&^1]
+	if len(data) < 16 {
+		return unicode.LittleEndian, false
+	}
+	var even, odd int
+	for i := 0; i < len(data); i += 2 {
+		if data[i] == 0 {
+			even++
+		}
+		if data[i+1] == 0 {
+			odd++
+		}
+	}
+	pairs := len(data) / 2
+	switch {
+	case odd > pairs/2 && even == 0:
+		return unicode.LittleEndian, true
+	case even > pairs/2 && odd == 0:
+		return unicode.BigEndian, true
+	}
+	return unicode.LittleEndian, false
+}
+
+// fromUTF8 is UTF-8 text in the charset, and the charset's name; as it is,
+// UTF-8, when the charset hasn't all of its characters.
 func fromUTF8(text []byte, charset string) ([]byte, string, error) {
 	enc, err := htmlindex.Get(charset)
 	if err != nil {
-		return nil, "", fmt.Errorf("DeviceSubtitleCharset %q: %w", charset, err)
+		return nil, "", fmt.Errorf("PreferredSubtitleCharset %q: %w", charset, err)
 	}
 	name, _ := htmlindex.Name(enc)
 	if name == "utf-8" {
 		return text, name, nil
 	}
-	e := enc.NewEncoder()
-	var out bytes.Buffer
-	for _, r := range string(bytes.TrimPrefix(text, []byte("\xef\xbb\xbf"))) {
-		if b, err := e.String(string(r)); err == nil {
-			out.WriteString(b)
-		} else {
-			out.WriteByte('?')
-		}
+	out, err := enc.NewEncoder().Bytes(bytes.TrimPrefix(text, []byte("\xef\xbb\xbf")))
+	if err != nil {
+		return text, "utf-8", nil
 	}
-	return out.Bytes(), name, nil
+	return out, name, nil
 }
 
 // Markup in srt files: the tags players take (<i>, <font color="...">,

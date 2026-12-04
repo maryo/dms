@@ -34,9 +34,9 @@ func TestLoadProfiles(t *testing.T) {
 			"UserAgent": "SEC_HHP_",
 			"MaxTracks": 32,
 			"PlainSubtitles": true,
-			"Supported": [{"Containers": ["*"], "Video": [{"Codec": "h264"}], "Audio": ["ac3"]}],
+			"Supported": [{"Video": [{"Codec": "h264"}], "Audio": ["ac3"]}],
 		}`,
-		"generic.json":  `{"PreferredSubtitleLanguages": ["eng"], "MaxTracks": 99, "TranscodeSeek": "bytes"}`,
+		"generic.json":  `{"PreferredSubtitleLanguages": ["eng"], "MaxTracks": 99, "Transcode": {"SeekByBytes": true, "MuxRateMbps": 20}}`,
 		"generic2.json": `{"MaxTracks": 1}`,
 		"broken.json":   `{"UserAgent": "x", "Video": []}`,
 		"both.json":     `{"UserAgent": "x", "Ip": "1.2.3.4"}`,
@@ -46,13 +46,15 @@ func TestLoadProfiles(t *testing.T) {
 		"My TVs.json":   `{"MaxTracks": 2, "UserAgent": "y"}`,
 	})
 	ps, err := LoadProfiles(dir, json.RawMessage(`{
-		"All": {"PreferredSubtitleLanguages": ["cze"], "MaxTracks": 30},
+		"All": {"PreferredSubtitleLanguages": ["cze"], "MaxTracks": 30, "Transcode": {"VideoArgs": ["-c:v", "x"]}},
 		"Kids": {"Uuid": "uuid:ABC", "PreferredSubtitleLanguages": ["deu"]},
 		"Kids again": {"Ip": "10.0.0.5", "MaxTracks": 7},
 		"Kids twice": {"Uuid": "abc"},
 		"My TVs": {"UserAgent": "z"},
 		"Models": {"ModelName": "^UE", "PlainSubtitles": false},
-		"Mine too": {"TranscodeSeek": "time"},
+		"Mine too": {"Transcode": {"SeekByBytes": false}},
+		"Old": {"Ip": "10.0.0.6", "TranscodeSeek": "bytes"},
+		"Star": {"Ip": "10.0.0.7", "Supported": [{"Containers": ["*"]}]},
 		"Both": {"Uuid": "y", "Ip": "1.2.3.4"},
 		"Bad IP": {"Ip": "tv.local"}
 	}`))
@@ -68,13 +70,15 @@ func TestLoadProfiles(t *testing.T) {
 		`config Profiles: profile "Kids twice": "Kids" is for the same device`,
 		`both Uuid and Ip`,
 		`Ip "tv.local": not an IP address`,
+		`config Profiles: profile "Old": json: unknown field "TranscodeSeek"`,
+		`Supported[0]: Containers "*": leave Containers out for any`,
 	} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("error %v, want %s", err, want)
 		}
 	}
 	// without selectors: the folder's, the config's over it
-	if d := ps.Default; d.Name != "generic + All" || d.PreferredSubtitleLanguages[0] != "cze" || d.MaxTracks != 30 || !d.seeksByBytes() {
+	if d := ps.Default; d.Name != "generic + All" || d.PreferredSubtitleLanguages[0] != "cze" || d.MaxTracks != 30 || !d.seeksByBytes() || d.Transcode.MuxRateMbps != 20 || d.Transcode.VideoArgs[0] != "-c:v" {
 		t.Errorf("default %+v", d)
 	}
 	check := func(got *Profile, name string, maxTracks int, plain bool, lang string) {
