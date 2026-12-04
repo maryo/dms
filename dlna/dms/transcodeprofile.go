@@ -128,7 +128,7 @@ func (p transcodePlan) needed() bool { return p.transcodeVideo || p.transcodeAud
 // its (first) video stream and its (default, else first) audio stream. It
 // is transcoded into MPEG-TS, what the renderer plays in MPEG-TS copied.
 func (s *Server) planTranscode(path string, p *Profile) (plan transcodePlan, ok bool) {
-	if p == nil || len(p.Supported) == 0 || !s.Transcode || s.NoProbe || s.NoTranscode {
+	if p == nil || len(p.Supported) == 0 || s.NoProbe || s.NoTranscode {
 		return
 	}
 	info, err := s.ffmpegProbe(path)

@@ -334,7 +334,10 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 	}
 	if mimeType.IsVideo() {
 		item.SecDcmInfo = me.dcmInfo(client.device, cdsObject.Path, obj.Title)
-		if !me.NoTranscode && !transcoded {
+		// the generic transcodes, only for renderers whose profile doesn't
+		// say what they play: one whose profile does is given the file or the
+		// profile's transcode
+		if !me.NoTranscode && !transcoded && len(profile.Supported) == 0 {
 			item.Res = append(item.Res, transcodeResources(host, cdsObject.Path, resolution, resDuration)...)
 		}
 		captions := me.captionsFor(cdsObject.Path, transcoded, profile)

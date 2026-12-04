@@ -266,7 +266,10 @@ type Server struct {
 	// The service SOAP handler keyed by service URN.
 	services   map[string]UPnPService
 	LogHeaders bool
-	// Disable transcoding, and the resource elements implied in the CDS.
+	// Disable transcoding, and the resource elements implied in the CDS:
+	// the generic transcodes (see transcodes) offered to renderers whose
+	// profile doesn't say what they play, and those for a profile that does
+	// (see Profile.Supported), of videos it says the renderer doesn't play.
 	NoTranscode bool
 	// Force transcoding to certain format of the 'transcodes' map
 	ForceTranscodeTo string
@@ -299,9 +302,6 @@ type Server struct {
 	Logger              *slog.Logger
 	eventingLogger      *slog.Logger
 	FS                  fs.FS
-	// Whether to transcode, for renderers whose profile says they don't
-	// play a video, what they don't play (see Profile.Supported).
-	Transcode bool
 	// Renderer profiles (see LoadProfiles); nil: the default settings for
 	// all.
 	Profiles  *Profiles

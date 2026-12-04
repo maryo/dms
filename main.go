@@ -56,9 +56,6 @@ type dmsConfig struct {
 	AllowedIpNets       []*net.IPNet `json:"-"` // Parsed IP networks, not directly from JSON
 	AllowDynamicStreams bool
 	TranscodeLogPattern string
-	// Whether to transcode, for renderers whose profile says they don't
-	// play a video, what they don't play. Off by default.
-	Transcode bool
 	// The user's own renderer profiles (see dms.Profile) by name, besides
 	// those in ProfilesPath.
 	Profiles json.RawMessage
@@ -386,7 +383,6 @@ func mainErr() error {
 		IgnorePaths:             config.IgnorePaths,
 		AllowedIpNets:           config.AllowedIpNets,
 		Profiles:                profiles,
-		Transcode:               config.Transcode,
 		SubtitleFallbackCharset: config.SubtitleFallbackCharset,
 		ThumbnailCachePath:      subfolder(cachePath, "thumbnails"),
 		SubtitleCachePath:       subfolder(cachePath, "subtitles"),
