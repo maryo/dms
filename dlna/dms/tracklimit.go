@@ -27,12 +27,16 @@ type Profile struct {
 	Transcode *bool `json:",omitempty"`
 	// How its transcodes seek: "time" (the default: DLNA time seeks,
 	// TimeSeekRange) or "bytes", for renderers that seek only by bytes:
-	// MPEG-TS at a constant rate, TranscodeMuxRateMbps, so that its size
-	// and the time at each byte are exact (the padding is sent too).
+	// MPEG-TS at a constant rate, so that its size and the time at each
+	// byte are exact (the padding is sent too).
 	TranscodeSeek string `json:",omitempty"`
-	// The constant rate of byte-seeking transcodes, Mb/s
-	// (DefaultTranscodeMuxRateMbps when 0).
-	TranscodeMuxRateMbps float64 `json:",omitempty"`
+	// The constant rate of byte-seeking transcodes, Mb/s: fixed, or else
+	// the source's bitrate times the factor, within the minimum and the
+	// maximum (DefaultTranscodeMuxRate... when 0).
+	TranscodeMuxRateMbps    float64 `json:",omitempty"`
+	TranscodeMuxRateFactor  float64 `json:",omitempty"`
+	TranscodeMuxRateMinMbps float64 `json:",omitempty"`
+	TranscodeMuxRateMaxMbps float64 `json:",omitempty"`
 	// The video it plays; others are transcoded (TranscodeVideo) when
 	// transcoding. Empty: all.
 	Video []VideoFormat
