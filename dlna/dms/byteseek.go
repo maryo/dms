@@ -126,11 +126,15 @@ func (me *Server) serveByteSeekTranscode(w http.ResponseWriter, r *http.Request,
 	}
 	defer out.Close()
 	w.WriteHeader(status)
+	began := time.Now()
 	n, err := io.Copy(w, io.LimitReader(out, length))
 	if err == nil && n < length {
 		// the output ended short of the size: null packets for the rest
 		padNullPackets(w, length-n)
 	}
+	me.Logger.Info("byte-seeking transcode served", "path", path, "from", at.Round(10*time.Millisecond),
+		"bytes", n, "of", length, "seconds", (time.Duration(float64(n)*8/float64(rate)*float64(time.Second))).Round(10*time.Millisecond),
+		"took", time.Since(began).Round(10*time.Millisecond))
 }
 
 // padNullPackets writes n bytes of MPEG-TS null packets (PID 0x1FFF).
