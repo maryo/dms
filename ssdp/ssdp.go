@@ -128,15 +128,22 @@ func makeConn(ifi net.Interface, netAddr *net.UDPAddr) (ret *net.UDPConn, err er
 		if err := p.SetMulticastTTL(2); err != nil {
 			slog.Info("error setting multicast TTL", "error", err)
 		}
+		// ListenMulticastUDP turns loopback off; on Windows it is the
+		// receiving socket's, so searches and announcements of programs on
+		// the same computer (Windows Explorer, Windows Media Player) went
+		// unseen, and they didn't find the server
+		if err := p.SetMulticastLoopback(true); err != nil {
+			slog.Info("error setting multicast loopback", "error", err)
+		}
 	} else {
 		p := ipv6.NewPacketConn(ret)
 		if err := p.SetMulticastHopLimit(2); err != nil {
 			slog.Info("error setting multicast hop limit", "error", err, "interface", ifi.Name)
 		}
+		if err := p.SetMulticastLoopback(true); err != nil {
+			slog.Info("error setting multicast loopback", "error", err, "interface", ifi.Name)
+		}
 	}
-	// if err := p.SetMulticastLoopback(true); err != nil {
-	// 	log.Println(err)
-	// }
 	return
 }
 
@@ -319,6 +326,9 @@ func (me *Server) handle(buf []byte, sender *net.UDPAddr) {
 		return
 	}
 	if req.Method == "NOTIFY" {
+		if strings.HasPrefix(req.Header.Get("USN"), me.UUID) {
+			return // its own, looped back
+		}
 		if me.OnNotify != nil {
 			me.OnNotify(req, sender)
 		}
