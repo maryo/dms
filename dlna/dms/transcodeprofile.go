@@ -53,8 +53,8 @@ const profileTranscode = "profile"
 
 // profileTranscodeResource is the res of the transcode for the profile,
 // the only one: renderers take what they like of those listed. It seeks by
-// time, or by bytes for profiles with TranscodeSeek "bytes" (then size is
-// its exact size).
+// time, or by bytes for profiles with TranscodeSeek "bytes" (then size and
+// rate are its exact size and constant rate).
 func profileTranscodeResource(host string, query url.Values, p *Profile, dlnaProfileName, resolution, duration string, size, rate int64) upnpav.Resource {
 	q := url.Values{}
 	for k, v := range query {
@@ -67,10 +67,7 @@ func profileTranscodeResource(host string, query url.Values, p *Profile, dlnaPro
 			ProfileName:     dlnaProfileName,
 			SupportTimeSeek: !bytes,
 			SupportRange:    bytes,
-			// seeking by bytes it is offered as the file it is like: an
-			// older Samsung TV seeks in the file right, and wrong in it
-			// as a transcode
-			Transcoded: !bytes,
+			Transcoded:      true,
 		}.String(),
 		URL:        (&url.URL{Scheme: "http", Host: host, Path: resPath, RawQuery: q.Encode()}).String(),
 		Resolution: resolution,
@@ -78,8 +75,7 @@ func profileTranscodeResource(host string, query url.Values, p *Profile, dlnaPro
 	}
 	if bytes && size > 0 {
 		res.Size = uint64(size)
-		// its constant rate, bits per second as dms gives files' (an older
-		// Samsung TV takes the time of a byte from it when stepping)
+		// its constant rate, bits per second as dms gives files'
 		res.Bitrate = uint(rate)
 	}
 	return res
