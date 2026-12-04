@@ -133,7 +133,7 @@ func (me *Server) serveByteSeekTranscode(w http.ResponseWriter, r *http.Request,
 		padNullPackets(w, length-n)
 	}
 	me.Logger.Info("byte-seeking transcode served", "path", path, "from", at.Round(10*time.Millisecond),
-		"bytes", n, "of", length, "seconds", (time.Duration(float64(n)*8/float64(rate)*float64(time.Second))).Round(10*time.Millisecond),
+		"bytes", n, "of", length, "seconds", (time.Duration(float64(n) * 8 / float64(rate) * float64(time.Second))).Round(10*time.Millisecond),
 		"took", time.Since(began).Round(10*time.Millisecond))
 }
 
