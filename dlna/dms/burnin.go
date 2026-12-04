@@ -54,8 +54,8 @@ func (p *Profile) wantsLanguage(c caption) bool {
 // which renderers are given instead. "all": the most wanted of all.
 func (s *Server) subtitlesToBurnIn(videoPath string, streams []map[string]interface{}, p *Profile) (image int, text *caption) {
 	mode := p.burnInMode()
-	if mode != "image" && mode != "all" {
-		return -1, nil
+	if mode != "image" && mode != "all" || mode == "image" && p.transcodeContainer() == "matroska" {
+		return -1, nil // image subtitles go into Matroska as they are
 	}
 	image, imageRank := -1, 0
 	for _, st := range streams {

@@ -314,7 +314,7 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 			size = byteSeekSize(rate, plan.duration)
 		}
 		item.Res = append(item.Res, profileTranscodeResource(host, resQuery, profile,
-			plan.dlnaProfileName(), resolution, resDuration, size, rate))
+			plan, resolution, resDuration, size, rate))
 	} else {
 		item.Res = append(item.Res, upnpav.Resource{
 			URL: (&url.URL{
@@ -346,6 +346,8 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 				me.prefetchEmbeddedCaptions([]caption{*plan.burnText})
 			}
 			captions = nil // subtitles burnt into the video: no others over them
+		} else if transcoded && plan.matroska() {
+			captions = nil // all in the transcode
 		}
 		me.prefetchEmbeddedCaptions(captions)
 		for i, c := range captions {
