@@ -228,8 +228,8 @@ Some TVs show only the first subtitles offered, so they are ordered:
    ones before SDH before forced;
 2. then the others, by language.
 
-Some TVs, when a video has a subtitle file next to it, show only that one,
-not the embedded subtitles.
+Some TVs don't offer a video's embedded subtitles when it has a subtitle
+file next to it.
 
 ### Transcodes
 
@@ -274,13 +274,14 @@ device's.
 `Transcode.Format` says how a device seeks in transcodes:
 
 - `"ts"` (the default): by time, as most TVs and Windows Media Player do.
-- `"ts-bytes"`: for TVs that can't seek by time (older Samsungs, for
-  example). The transcode is made so that they can seek in it.
+- `"ts-bytes"`: for TVs that seek only by bytes, not by time (older
+  Samsungs, for example). The transcode has a constant bitrate, so that
+  they can seek in it by bytes.
 
 ## Bookmarks
 
-Some TVs (Samsungs, for example) resume videos where they stopped. dms keeps
-each TV's positions in `BookmarksPath`:
+TVs that support it resume videos where they stopped. dms keeps each TV's
+positions in `BookmarksPath`:
 
 ```json
 {
