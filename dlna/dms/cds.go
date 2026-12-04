@@ -95,7 +95,7 @@ func (me *contentDirectoryService) cdsObjectDynamicStreamToUpnpavObject(cdsObjec
 	obj.Icon = iconURI
 	// TODO(anacrolix): This might not be necessary due to item res image
 	// element.
-	obj.AlbumArtURI = iconURI
+	obj.AlbumArtURI = &upnpav.AlbumArtURI{URL: iconURI}
 
 	switch dmsMediaItem.Type {
 	case "video":
@@ -225,9 +225,21 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 		}.Encode(),
 	}).String()
 	obj.Icon = iconURI
-	// TODO(anacrolix): This might not be necessary due to item res image
-	// element.
-	obj.AlbumArtURI = iconURI
+	// A bigger picture, JPEG_SM, as Jellyfin gives: an older Samsung TV
+	// stretches the small one (JPEG_TN, in a 160×160 box) to a square.
+	obj.AlbumArtURI = &upnpav.AlbumArtURI{
+		ProfileID: "JPEG_SM",
+		URL: (&url.URL{
+			Scheme: "http",
+			Host:   host,
+			Path:   iconPath,
+			RawQuery: url.Values{
+				"path": {cdsObject.Path},
+				"c":    {"jpeg"},
+				"size": {"sm"},
+			}.Encode(),
+		}).String(),
+	}
 	obj.Class = "object.item." + mimeType.Type() + "Item"
 	var (
 		ffInfo        *ffprobe.Info
