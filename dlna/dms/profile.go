@@ -83,11 +83,7 @@ type TranscodeSettings struct {
 	// (DLNA's TimeSeekRange, as Windows Media Player, LG, Sony, newer
 	// Samsung TVs do); "ts-bytes": MPEG-TS at a constant rate, so that its
 	// size and the time at each byte are exact (the padding is sent too),
-	// for renderers that seek only by bytes; "mkv" (experimental):
-	// Matroska with all the video's subtitles (see matroska.go), seeking
-	// by time, for renderers known to play Matroska made as it is sent
-	// (mpv and Kodi do; VLC and Windows Media Player don't: they look for
-	// the index at the end).
+	// for renderers that seek only by bytes.
 	Format string `json:",omitempty"`
 	// false: nothing transcoded for the renderer, though it doesn't play
 	// it (as NoTranscode for the server). Default true.
@@ -107,10 +103,10 @@ type TranscodeSettings struct {
 	// Subtitles burnt into transcodes, always shown then (only in a language
 	// wanted, or untagged): "image" (the default): image subtitles (Blu-ray's
 	// PGS, DVD's VobSub), which can't be given as subtitle files, in the most
-	// wanted language, when no text subtitles are in a language as wanted
-	// (none into Matroska, which carries them); "all": the most wanted
-	// subtitles, text or image, for renderers that show no subtitle files;
-	// "none". Videos the renderer plays are not transcoded for it.
+	// wanted language, when no text subtitles are in a language as wanted;
+	// "all": the most wanted subtitles, text or image, for renderers that
+	// show no subtitle files; "none". Videos the renderer plays are not
+	// transcoded for it.
 	BurnInSubtitles string `json:",omitempty"`
 	// The height of burnt in text subtitles' letters, in percent of the
 	// picture's height (DefaultBurnInTextSize when 0).
@@ -250,9 +246,9 @@ func (p *Profile) specificity(userAgent string, devices []DeviceDescription) int
 func (p *Profile) validate() error {
 	var errs []error
 	switch p.transcodeFormat() {
-	case "ts", "ts-bytes", "mkv":
+	case "ts", "ts-bytes":
 	default:
-		errs = append(errs, fmt.Errorf("Transcode Format %q: not \"ts\", \"ts-bytes\" or \"mkv\"", p.Transcode.Format))
+		errs = append(errs, fmt.Errorf("Transcode Format %q: not \"ts\" or \"ts-bytes\"", p.Transcode.Format))
 	}
 	switch strings.ToLower(p.Transcode.BurnInSubtitles) {
 	case "", "none", "image", "all":

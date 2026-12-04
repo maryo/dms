@@ -1,7 +1,10 @@
 package dms
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -51,8 +54,8 @@ func (p *Profile) wantsLanguage(c caption) bool {
 // which renderers are given instead. "all": the most wanted of all.
 func (s *Server) subtitlesToBurnIn(videoPath string, streams []map[string]interface{}, p *Profile) (image int, text *caption) {
 	mode := p.burnInMode()
-	if mode != "image" && mode != "all" || mode == "image" && p.transcodeContainer() == "matroska" {
-		return -1, nil // image subtitles go into Matroska as they are
+	if mode != "image" && mode != "all" {
+		return -1, nil
 	}
 	image, imageRank := -1, 0
 	for _, st := range streams {
@@ -137,4 +140,27 @@ func subtitlesFilterOf(file string, textSize float64) (string, error) {
 	// libass's sizes are of a picture 288 high
 	fontSize := strconv.FormatFloat(textSize*288/100, 'f', 1, 64)
 	return "subtitles='filename=" + name + ":force_style=FontSize=" + fontSize + "'", nil
+}
+
+// subtitleFile is a file of the subtitles' text, in SubtitleCachePath (the
+// system's temporary folder without it), named by prefix and its content,
+// made once.
+func (s *Server) subtitleFile(prefix string, text []byte, ext string) (string, error) {
+	dir := s.SubtitleCachePath
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	sum := sha256.Sum256(text)
+	file := filepath.Join(dir, prefix+hex.EncodeToString(sum[:8])+"."+ext)
+	if _, err := os.Stat(file); err == nil {
+		return file, nil
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	tmp := file + ".tmp"
+	if err := os.WriteFile(tmp, text, 0o644); err != nil {
+		return "", err
+	}
+	return file, os.Rename(tmp, file)
 }

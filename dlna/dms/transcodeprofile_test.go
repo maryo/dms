@@ -65,3 +65,14 @@ func TestSetTimeSeekRange(t *testing.T) {
 		t.Errorf("X-AvailableSeekRange %q", got)
 	}
 }
+
+func TestTranscodeFormat(t *testing.T) {
+	for in, bad := range map[string]bool{"": false, "ts": false, "TS-Bytes": false, "mkv": true, "avi": true} {
+		if err := (&Profile{Transcode: TranscodeSettings{Format: in}}).validate(); (err != nil) != bad {
+			t.Errorf("%q: %v", in, err)
+		}
+	}
+	if !(&Profile{Transcode: TranscodeSettings{Format: "ts-bytes"}}).seeksByBytes() || (&Profile{}).seeksByBytes() {
+		t.Error("seeksByBytes")
+	}
+}

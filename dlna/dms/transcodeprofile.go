@@ -55,7 +55,7 @@ const profileTranscode = "profile"
 // the only one: renderers take what they like of those listed. It seeks by
 // time, or by bytes for profiles with Transcode Format "ts-bytes" (then
 // size and rate are its exact size and constant rate).
-func profileTranscodeResource(host string, query url.Values, p *Profile, plan transcodePlan, resolution, duration string, size, rate int64) upnpav.Resource {
+func profileTranscodeResource(host string, query url.Values, p *Profile, dlnaProfileName, resolution, duration string, size, rate int64) upnpav.Resource {
 	q := url.Values{}
 	for k, v := range query {
 		q[k] = v
@@ -63,8 +63,8 @@ func profileTranscodeResource(host string, query url.Values, p *Profile, plan tr
 	q.Set("transcode", profileTranscode)
 	bytes := p.seeksByBytes()
 	res := upnpav.Resource{
-		ProtocolInfo: "http-get:*:" + plan.mimeType() + ":" + dlna.ContentFeatures{
-			ProfileName:     plan.dlnaProfileName(),
+		ProtocolInfo: "http-get:*:video/mpeg:" + dlna.ContentFeatures{
+			ProfileName:     dlnaProfileName,
 			SupportTimeSeek: !bytes,
 			SupportRange:    bytes,
 			Transcoded:      true,
@@ -87,14 +87,9 @@ type transcodePlan struct {
 	audioDefault                   bool
 	audioCodec                     string
 	transcodeVideo, transcodeAudio bool
-	// Into the container, though nothing is transcoded: the renderer
-	// doesn't take the file's.
-	remux bool
-	// ffprobe's name of what it is made into: "mpegts" or "matroska".
-	container string
-	// The profile it is planned for, and the video's path in Server.FS.
-	profile              *Profile
-	path                 string
+	// Into MPEG-TS, though nothing is transcoded: the renderer doesn't
+	// take the container.
+	remux                bool
 	videoArgs, audioArgs []string // ffmpeg's, for what is transcoded
 	duration             time.Duration
 	bitrate              int64 // the file's, bits per second; 0 if unknown
@@ -106,17 +101,6 @@ type transcodePlan struct {
 	burnTextSize float64
 }
 
-// matroska says whether it is made into Matroska.
-func (plan transcodePlan) matroska() bool { return plan.container == "matroska" }
-
-// mimeType is the MIME type of what is made.
-func (plan transcodePlan) mimeType() string {
-	if plan.matroska() {
-		return "video/x-matroska"
-	}
-	return "video/mpeg"
-}
-
 // burnsIn says whether subtitles are burnt into the video.
 func (plan transcodePlan) burnsIn() bool {
 	return plan.burnIn >= 0 || plan.burnText != nil
@@ -126,9 +110,6 @@ func (plan transcodePlan) burnsIn() bool {
 // renderers (older Samsung TVs) skip a transcode without one. The names
 // are Jellyfin's for H.264 in MPEG-TS.
 func (p transcodePlan) dlnaProfileName() string {
-	if p.matroska() {
-		return "" // DLNA has none for Matroska
-	}
 	audio := p.audioCodec
 	if p.transcodeAudio {
 		audio = ""
@@ -156,8 +137,8 @@ func (t TranscodeSettings) enabled() bool {
 	return t.Enabled == nil || *t.Enabled
 }
 
-// transcodeFormat is the profile's Transcode Format: "ts" (the default),
-// "ts-bytes" or "mkv" (others are wrong).
+// transcodeFormat is the profile's Transcode Format: "ts" (the default) or
+// "ts-bytes" (others are wrong).
 func (p *Profile) transcodeFormat() string {
 	if p.Transcode.Format == "" {
 		return "ts"
@@ -165,20 +146,10 @@ func (p *Profile) transcodeFormat() string {
 	return strings.ToLower(p.Transcode.Format)
 }
 
-// transcodeContainer is ffprobe's name of what the profile's transcodes are
-// made into: "matroska" or "mpegts".
-func (p *Profile) transcodeContainer() string {
-	if p.transcodeFormat() == "mkv" {
-		return "matroska"
-	}
-	return "mpegts"
-}
-
 // planTranscode says whether the video at path needs transcoding for the
 // profile: when its renderer doesn't play it (see Profile.Supported), with
 // its (first) video stream and its (default, else first) audio stream. It
-// is transcoded into MPEG-TS (or Matroska), what the renderer plays in it
-// copied.
+// is transcoded into MPEG-TS, what the renderer plays in MPEG-TS copied.
 func (s *Server) planTranscode(path string, p *Profile) (plan transcodePlan, ok bool) {
 	if p == nil || len(p.Supported) == 0 || !p.Transcode.enabled() || s.NoProbe || s.NoTranscode {
 		return
@@ -226,9 +197,8 @@ func (s *Server) planTranscode(path string, p *Profile) (plan transcodePlan, ok 
 	if p.supports(container, videoCodec, videoProfile, videoLevel, plan.audioCodec) {
 		return plan, false
 	}
-	plan.container, plan.profile, plan.path = p.transcodeContainer(), p, path
-	plan.transcodeVideo = !p.supports(plan.container, videoCodec, videoProfile, videoLevel, "")
-	plan.transcodeAudio = plan.audioCodec != "" && !p.supports(plan.container, "", "", 0, plan.audioCodec)
+	plan.transcodeVideo = !p.supports("mpegts", videoCodec, videoProfile, videoLevel, "")
+	plan.transcodeAudio = plan.audioCodec != "" && !p.supports("mpegts", "", "", 0, plan.audioCodec)
 	plan.remux = !plan.transcodeVideo && !plan.transcodeAudio
 	plan.burnTextSize = p.burnInTextSize()
 	if plan.burnIn, plan.burnText = s.subtitlesToBurnIn(path, info.Streams, p); plan.burnsIn() {
@@ -273,20 +243,6 @@ func (s *Server) profileTranscodeArgs(path string, plan transcodePlan, start, le
 		args = append(args, "-ss", misc.FormatDurationSexagesimal(start))
 	}
 	args = append(args, "-i", path)
-	// Matroska: the subtitle files next to the video too (as UTF-8 files
-	// made once), and all embedded ones
-	var subs []matroskaSubtitle
-	if plan.matroska() && !burnIn {
-		subs = s.matroskaSubtitles(plan)
-		for _, sub := range subs {
-			if sub.file != "" {
-				if start > 0 {
-					args = append(args, "-ss", misc.FormatDurationSexagesimal(start))
-				}
-				args = append(args, "-i", sub.file)
-			}
-		}
-	}
 	if plan.burnIn >= 0 {
 		// the subtitles from a while before: one shown at the start began
 		// before it, and a seek skips it
@@ -314,7 +270,6 @@ func (s *Server) profileTranscodeArgs(path string, plan transcodePlan, start, le
 	if plan.audio >= 0 {
 		args = append(args, "-map", fmt.Sprintf("0:%d", plan.audio))
 	}
-	args = append(args, matroskaSubtitleArgs(subs)...)
 	if plan.transcodeVideo {
 		args = append(args, plan.videoArgs...)
 		if muxRate > 0 {
@@ -335,9 +290,6 @@ func (s *Server) profileTranscodeArgs(path string, plan transcodePlan, start, le
 		// the times of the file, not from 0 at each seek
 		args = append(args, "-output_ts_offset", strconv.FormatFloat(start.Seconds(), 'f', 3, 64))
 	}
-	if plan.matroska() {
-		return append(args, "-f", "matroska", "pipe:")
-	}
 	args = append(args, "-f", "mpegts")
 	if muxRate > 0 {
 		// no mux delay: the time at byte b is exactly b / rate, which
@@ -351,7 +303,7 @@ func (s *Server) profileTranscodeArgs(path string, plan transcodePlan, start, le
 func (s *Server) profileTranscodeSpec(plan transcodePlan) transcodeSpec {
 	return transcodeSpec{
 		exactTimeSeekRange: true,
-		mimeType:           plan.mimeType(),
+		mimeType:           "video/mpeg",
 		DLNAProfileName:    plan.dlnaProfileName(),
 		Transcode: func(path string, start, length time.Duration, stderr io.Writer) (io.ReadCloser, error) {
 			return transcode.Pipe(s.profileTranscodeArgs(path, plan, start, length, 0), stderr)

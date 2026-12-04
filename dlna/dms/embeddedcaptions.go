@@ -70,11 +70,10 @@ func (s *Server) wantsEmbeddedCaptions(videoPath string, p *Profile) bool {
 }
 
 // offersCaptions says whether the renderer is given subtitle files for the
-// video: not when subtitles are burnt into its transcode, or are in it
-// (Matroska).
+// video: not when subtitles are burnt into its transcode.
 func (s *Server) offersCaptions(videoPath string, p *Profile) bool {
 	plan, transcoded := s.planTranscode(videoPath, p)
-	return !transcoded || !plan.burnsIn() && !plan.matroska()
+	return !transcoded || !plan.burnsIn()
 }
 
 // embeddedCaptionText is the embedded subtitle as srt: from the cache, else
