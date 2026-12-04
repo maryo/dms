@@ -63,8 +63,8 @@ type transcodeSpec struct {
 	mimeType        string
 	DLNAProfileName string
 	DLNAFlags       string
-	// Answer time seeks with the duration, as Jellyfin and UMS do (an
-	// older Samsung TV seeks only then), not with "/*".
+	// Answer time seeks with the duration, as Jellyfin and UMS do, not
+	// with "/*".
 	exactTimeSeekRange bool
 	Transcode          func(path string, start, length time.Duration, stderr io.Writer) (r io.ReadCloser, err error)
 }
@@ -247,16 +247,16 @@ type Icon struct {
 }
 
 type Server struct {
-	HTTPConn       net.Listener
-	FriendlyName   string
-	Interfaces     []net.Interface
-	httpServeMux   *http.ServeMux
-	RootObjectPath string
+	HTTPConn               net.Listener
+	FriendlyName           string
+	Interfaces             []net.Interface
+	httpServeMux           *http.ServeMux
+	RootObjectPath         string
 	// Real filesystem root, captured from RootObjectPath during Init before it
 	// is reset to "./". Used to resolve absolute paths for external tools
 	// (ffmpeg), which run with dms's working directory rather than the media
 	// root.
-	rootPath               string
+	rootPath string
 	OnBrowseDirectChildren func(path string, rootObjectPath string, host, userAgent string) (ret []interface{}, err error)
 	OnBrowseMetadata       func(path string, rootObjectPath string, host, userAgent string) (ret interface{}, err error)
 	rootDescXML            []byte
@@ -990,11 +990,11 @@ func (server *Server) initMux(mux *http.ServeMux) {
 			http.Error(w, fmt.Sprintf("bad transcode spec key: %s", k), http.StatusBadRequest)
 			return
 		}
-		// Samsung renderers take the duration for the seek bar from here,
-		// for transcodes too
+		// the duration for Samsung renderers, for transcodes too, as UMS
+		// gives it
 		server.setMediaInfoHeader(w, r, filePath)
 		if k == profileTranscode && r.Header.Get("Range") != "" {
-			server.Logger.Info("transcode seeking by time: byte range asked, served from the start", "range", r.Header.Get("Range"))
+			server.Logger.Debug("transcode seeking by time: byte range asked, served from the start", "range", r.Header.Get("Range"))
 		}
 		server.serveDLNATranscode(w, r, filePath, spec, k, false)
 	})
