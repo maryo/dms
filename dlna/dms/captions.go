@@ -22,11 +22,15 @@ import (
 // optional tags, then its extension, as Jellyfin and Kodi take them:
 // "Film.srt", "Film.cs.srt", "Film.eng.forced.srt".
 type caption struct {
-	Path     string // in Server.FS
+	Path     string // in Server.FS; the video's for an embedded one
 	Format   string // srt, smi, ass, ssa, vtt
 	Language string // canonical ISO 639-2/T, "" when not tagged
 	Forced   bool
 	SDH      bool
+	// An embedded subtitle stream of the video, served as srt (see
+	// embeddedcaptions.go), and its index.
+	Embedded bool
+	Stream   int
 }
 
 // captionFormats are the text formats taken; srt and smi go to renderers
@@ -37,7 +41,7 @@ var captionFormats = map[string]bool{"srt": true, "smi": true, "ass": true, "ssa
 // wanted first: the preferred languages in their order, then untagged
 // ones, then the others; within a language full ones before SDH before
 // forced (renderers that take one show only the first).
-func (s *Server) captionsFor(videoPath string) []caption {
+func (s *Server) captionsFor(videoPath string, embedded bool) []caption {
 	dir, file := path.Split(videoPath)
 	dir = path.Clean(dir)
 	base := strings.TrimSuffix(file, path.Ext(file))
@@ -71,6 +75,9 @@ func (s *Server) captionsFor(videoPath string) []caption {
 			}
 		}
 		ret = append(ret, c)
+	}
+	if embedded {
+		ret = append(ret, s.embeddedCaptions(videoPath)...)
 	}
 	langRank := func(c caption) int {
 		if c.Language == "" {
@@ -137,7 +144,7 @@ func (me *Server) serveSubtitle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n, _ := strconv.Atoi(r.URL.Query().Get("n"))
-	captions := me.captionsFor(videoPath)
+	captions := me.captionsFor(videoPath, me.wantsEmbeddedCaptions(videoPath, me.profileByName(r.URL.Query().Get("profile"))))
 	if n < 0 || n >= len(captions) {
 		http.Error(w, "no such subtitles", http.StatusNotFound)
 		return
@@ -175,6 +182,9 @@ func (me *Server) serveSubtitle(w http.ResponseWriter, r *http.Request) {
 
 // captionText is the caption as UTF-8, in the format it is sent in.
 func (me *Server) captionText(c caption) ([]byte, error) {
+	if c.Embedded {
+		return me.embeddedCaptionText(c)
+	}
 	if c.Format == "srt" || c.Format == "smi" {
 		data, err := fs.ReadFile(me.FS, c.Path)
 		if err != nil {
@@ -261,7 +271,8 @@ func (me *Server) setCaptionInfoHeader(w http.ResponseWriter, r *http.Request, v
 	if r.Header.Get("getCaptionInfo.sec") == "" {
 		return
 	}
-	if len(me.captionsFor(videoPath)) > 0 {
+	embedded := me.wantsEmbeddedCaptions(videoPath, me.profileByName(r.URL.Query().Get("profile")))
+	if len(me.captionsFor(videoPath, embedded)) > 0 {
 		// as MiniDLNA writes it, not canonicalized ("Captioninfo.sec"):
 		// renderers may match it case-sensitively
 		w.Header()["CaptionInfo.sec"] = []string{captionURL(r.Host, videoPath, 0, r.URL.Query().Get("profile"))}

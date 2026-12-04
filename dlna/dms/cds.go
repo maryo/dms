@@ -325,7 +325,9 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 		if !me.NoTranscode && !transcoded {
 			item.Res = append(item.Res, transcodeResources(host, cdsObject.Path, resolution, resDuration)...)
 		}
-		for i, c := range me.captionsFor(cdsObject.Path) {
+		captions := me.captionsFor(cdsObject.Path, transcoded)
+		me.prefetchEmbeddedCaptions(captions)
+		for i, c := range captions {
 			u := captionURL(host, cdsObject.Path, i, resQuery.Get("profile"))
 			item.Res = append(item.Res, upnpav.Resource{
 				URL:          u,

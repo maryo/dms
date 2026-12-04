@@ -16,7 +16,7 @@ func TestCaptionsFor(t *testing.T) {
 	}
 	s := &Server{FS: files, PreferredSubtitleLanguages: []string{"cze", "eng"}}
 	var got []string
-	for _, c := range s.captionsFor("show/e1.mkv") {
+	for _, c := range s.captionsFor("show/e1.mkv", false) {
 		got = append(got, c.Path+" "+c.Language)
 	}
 	want := []string{
@@ -30,7 +30,7 @@ func TestCaptionsFor(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got\n%q\nwant\n%q", got, want)
 	}
-	if c := s.captionsFor("show/e10.mkv"); len(c) != 1 || c[0].Path != "show/e10.srt" {
+	if c := s.captionsFor("show/e10.mkv", false); len(c) != 1 || c[0].Path != "show/e10.srt" {
 		t.Errorf("e10: %+v", c)
 	}
 }

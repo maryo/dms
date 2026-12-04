@@ -77,6 +77,9 @@ type dmsConfig struct {
 	BookmarkMinSeconds int
 	// Where thumbnails, once made, are kept; empty: made each time.
 	ThumbnailCachePath string
+	// Where embedded subtitles of transcoded videos, once extracted, are
+	// kept; empty: extracted each time.
+	SubtitleCachePath string
 }
 
 // load reads the JSON config file: JSON with comments (// and /* */) and
@@ -357,6 +360,7 @@ func mainErr() error {
 		TranscodeVideo:             config.TranscodeVideo,
 		TranscodeAudio:             config.TranscodeAudio,
 		ThumbnailCachePath:         config.ThumbnailCachePath,
+		SubtitleCachePath:          config.SubtitleCachePath,
 	}
 	if err := dmsServer.Init(); err != nil {
 		slog.Error("error initing dms server", "error", err)

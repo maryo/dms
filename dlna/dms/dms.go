@@ -322,6 +322,9 @@ type Server struct {
 	Bookmarks *Bookmarks
 	// Where thumbnails, once made, are kept; empty: made each time.
 	ThumbnailCachePath string
+	// Where embedded subtitles, once extracted, are kept; empty: extracted
+	// each time.
+	SubtitleCachePath string
 }
 
 // UPnP SOAP service.
@@ -951,6 +954,7 @@ func (server *Server) initMux(mux *http.ServeMux) {
 			plan, needed := server.planTranscode(filePath, p)
 			if needed && p.seeksByBytes() {
 				server.setMediaInfoHeader(w, r, filePath)
+				server.setCaptionInfoHeader(w, r, filePath)
 				server.serveByteSeekTranscode(w, r, filePath, p, plan)
 				return
 			}
@@ -961,8 +965,9 @@ func (server *Server) initMux(mux *http.ServeMux) {
 			return
 		}
 		// the duration for Samsung renderers, for transcodes too, as UMS
-		// gives it
+		// gives it; and their subtitles
 		server.setMediaInfoHeader(w, r, filePath)
+		server.setCaptionInfoHeader(w, r, filePath)
 		if k == profileTranscode && r.Header.Get("Range") != "" {
 			server.Logger.Debug("transcode seeking by time: byte range asked, served from the start", "range", r.Header.Get("Range"))
 		}
