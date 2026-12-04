@@ -31,13 +31,13 @@ func TestLoadProfiles(t *testing.T) {
 	dir := writeProfiles(t, map[string]string{
 		"samsung.json": `{
 			// comments allowed
-			"Match": {"UserAgent": "SEC_HHP_"},
+			"UserAgent": "SEC_HHP_",
 			"MaxTracks": 32,
 			"Supported": [{"Containers": ["*"], "Video": [{"Codec": "h264"}], "Audio": ["ac3"]}],
 		}`,
 		"everyone.json": `{"PreferredSubtitleLanguages": ["eng"], "MaxTracks": 99}`,
-		"broken.json":   `{"Match": {"UserAgent": "x"}, "Video": []}`,
-		"both.json":     `{"Match": {"UserAgent": "x"}, "Device": "1.2.3.4"}`,
+		"broken.json":   `{"UserAgent": "x", "Video": []}`,
+		"both.json":     `{"UserAgent": "x", "IP": "1.2.3.4"}`,
 		"priority.json": `{"Priority": 3}`,
 		"array.json":    `[{"MaxTracks": 1}]`,
 		"named.json":    `{"Name": "x"}`,
@@ -45,13 +45,13 @@ func TestLoadProfiles(t *testing.T) {
 	})
 	ps, err := LoadProfiles(dir, json.RawMessage(`{
 		"All": {"PreferredSubtitleLanguages": ["cze"]},
-		"Kids": {"Device": "uuid:ABC", "PreferredSubtitleLanguages": ["deu"]},
-		"My TVs": {"Match": {"ModelName": "^UE"}, "Priority": 5, "PlainSubtitles": true}
+		"Kids": {"UUID": "uuid:ABC", "PreferredSubtitleLanguages": ["deu"]},
+		"My TVs": {"ModelName": "^UE", "Priority": 5, "PlainSubtitles": true}
 	}`))
 	for _, want := range []string{
 		`broken.json: json: unknown field "Video"`,
-		`both.json: both Match and Device`,
-		`priority.json: Priority without Match`,
+		`both.json: UUID or IP with selectors of a kind`,
+		`priority.json: Priority without UserAgent`,
 		`array.json: an array`,
 		`named.json: json: unknown field "Name"`,
 		`My TVs.json: profile "My TVs": one of the same name in config Profiles`,
@@ -94,13 +94,13 @@ func TestLoadProfiles(t *testing.T) {
 
 func TestProfileFor(t *testing.T) {
 	dir := writeProfiles(t, map[string]string{
-		"samsung.json":   `{"Match": {"UserAgent": "SEC_HHP_", "Manufacturer": "(?i)^samsung"}}`,
-		"samsung-h.json": `{"Priority": 10, "Match": {"ModelName": "^UE\\d\\dH\\d{4}$"}}`,
-		"ue55h.json":     `{"Priority": 10, "Match": {"ModelName": "^UE55H"}}`,
+		"samsung.json":   `{"UserAgent": "SEC_HHP_", "Manufacturer": "(?i)^samsung"}`,
+		"samsung-h.json": `{"Priority": 10, "ModelName": "^UE\\d\\dH\\d{4}$"}`,
+		"ue55h.json":     `{"Priority": 10, "ModelName": "^UE55H"}`,
 	})
 	ps, err := LoadProfiles(dir, json.RawMessage(`{
-		"Bedroom": {"Device": "uuid:0AF0", "PreferredSubtitleLanguages": ["a"]},
-		"Kids": {"Device": "10.0.0.9", "PreferredSubtitleLanguages": ["b"]}
+		"Bedroom": {"UUID": "uuid:0AF0", "PreferredSubtitleLanguages": ["a"]},
+		"Kids": {"IP": "10.0.0.9", "PreferredSubtitleLanguages": ["b"]}
 	}`))
 	if err != nil {
 		t.Fatal(err)
@@ -174,12 +174,16 @@ func TestProfilesConflicts(t *testing.T) {
 	})
 	ps, err := LoadProfiles(dir, json.RawMessage(`{
 		"Mine": {"MaxTracks": 3},
-		"TV": {"Device": "uuid:X", "MaxTracks": 4},
-		"TV again": {"Device": "x", "MaxTracks": 5}
+		"TV": {"UUID": "uuid:X", "MaxTracks": 4},
+		"TV again": {"UUID": "x", "MaxTracks": 5},
+		"Both": {"UUID": "y", "IP": "1.2.3.4"},
+		"Bad IP": {"IP": "tv.local"}
 	}`))
 	for _, want := range []string{
-		`profiles "a" and "b", both without Match or Device, both set MaxTracks`,
-		`profiles "TV" and "TV again" both for Device "x"`,
+		`profiles "a" and "b", both without selectors, both set MaxTracks`,
+		`profiles "TV" and "TV again" both for UUID x`,
+		`both UUID and IP`,
+		`IP "tv.local": not an IP address`,
 	} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("error %v, want %s", err, want)

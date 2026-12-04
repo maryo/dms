@@ -19,27 +19,37 @@ import (
 	"golang.org/x/text/encoding/htmlindex"
 )
 
-// Profile is how a renderer is served: what it plays, how it seeks, how
-// it takes subtitles, which are wanted. Profiles are in the files of a
-// folder (supplied, or imported) and in the config (the user's own), all
-// alike: settings, and which renderers they are for: all (no Match, no
-// Device), a kind of renderer (a brand, a series, a model: Match), or one
-// renderer (Device). A renderer is served with the settings of those for
-// all, over them those of the kind it is (one profile: see Priority), over
-// them those of the renderer (see LoadProfiles).
+// Profile is how a device is served: what it plays, how it seeks, how it
+// takes subtitles, which are wanted. Profiles are in the files of a folder
+// (supplied, or imported) and in the config (the user's own), all alike:
+// settings, and selectors saying which devices they are for: all (none), a
+// kind of device (a brand, a series, a model: UserAgent, Manufacturer,
+// ModelName, FriendlyName), or one device (UUID or IP). A device is served
+// with the settings of those for all, over them those of the kind it is
+// (one profile: see Priority), over them its own (see LoadProfiles).
 type Profile struct {
 	// The names of the profiles it is of (see LoadProfiles), for logs and
-	// the URLs of what its renderer is offered (see Profiles.build).
+	// the URLs of what its device is offered (see Profiles.build).
 	Name string `json:"-"`
-	// The kind of renderers it is for.
-	Match ProfileMatch `json:",omitzero"`
-	// Of the profiles of a kind matching a renderer, the one of the highest
-	// priority applies (of those, the config's first, then by file order):
+
+	// For a kind of device, regular expressions (Go's syntax; "(?i)" for
+	// any case): devices whose User-Agent matches UserAgent, or whose UPnP
+	// device description matches all of Manufacturer, ModelName and
+	// FriendlyName given. dms reads a device's description when the device
+	// announces itself on the network (or answers dms's search), so a
+	// device may be known by its User-Agent first, then by its description.
+	UserAgent    string `json:",omitempty"`
+	Manufacturer string `json:",omitempty"`
+	ModelName    string `json:",omitempty"`
+	FriendlyName string `json:",omitempty"`
+	// Of the profiles of a kind matching a device, the one of the highest
+	// priority applies (of those, the config's first, then by file name):
 	// a model's profile over its brand's, say.
 	Priority int `json:",omitempty"`
-	// The renderer it is for: its UUID (the UDN of its device description,
-	// "uuid:...") or IP address.
-	Device string `json:",omitempty"`
+	// For one device: its UUID (the UDN of its device description,
+	// "uuid:..."), or its IP address; one of them, and no other selector.
+	UUID string `json:",omitempty"`
+	IP   string `json:",omitempty"`
 
 	// The most tracks in one Matroska file; files with more are served with
 	// fewer subtitle tracks (see package tracklimit). 0 for no limit.
@@ -82,21 +92,7 @@ type Profile struct {
 	// when no text subtitles are in a language as wanted.
 	TranscodeBurnInSubtitles string `json:",omitempty"`
 
-	match []matcher // Match, compiled
-}
-
-// ProfileMatch says which renderers a profile is for, by regular
-// expressions (Go's syntax; "(?i)" for any case): those whose User-Agent
-// matches UserAgent, or whose UPnP device description matches all of
-// Manufacturer, ModelName and FriendlyName given. dms reads a renderer's
-// description when the renderer announces itself on the network (or
-// answers dms's search), so a renderer may be known by its User-Agent
-// first, then by its description too.
-type ProfileMatch struct {
-	UserAgent    string `json:",omitempty"`
-	Manufacturer string `json:",omitempty"`
-	ModelName    string `json:",omitempty"`
-	FriendlyName string `json:",omitempty"`
+	match []matcher // the selectors of a kind, compiled
 }
 
 // SupportedFormat is files a renderer plays: in one of the containers,
@@ -170,7 +166,7 @@ func (p *Profile) supports(container, videoCodec, videoProfile string, videoLeve
 	return false
 }
 
-// matcher is a ProfileMatch criterion, compiled.
+// matcher is a selector of a kind, compiled.
 type matcher struct {
 	field string // UserAgent, Manufacturer, ModelName, FriendlyName
 	re    *regexp.Regexp
@@ -179,17 +175,17 @@ type matcher struct {
 func (p *Profile) compileMatch() error {
 	p.match = nil
 	for _, c := range []struct{ field, expr string }{
-		{"UserAgent", p.Match.UserAgent},
-		{"Manufacturer", p.Match.Manufacturer},
-		{"ModelName", p.Match.ModelName},
-		{"FriendlyName", p.Match.FriendlyName},
+		{"UserAgent", p.UserAgent},
+		{"Manufacturer", p.Manufacturer},
+		{"ModelName", p.ModelName},
+		{"FriendlyName", p.FriendlyName},
 	} {
 		if c.expr == "" {
 			continue
 		}
 		re, err := regexp.Compile(c.expr)
 		if err != nil {
-			return fmt.Errorf("Match.%s: %w", c.field, err)
+			return fmt.Errorf("%s: %w", c.field, err)
 		}
 		p.match = append(p.match, matcher{c.field, re})
 	}
@@ -258,12 +254,12 @@ type Profiles struct {
 // profileEntry is a profile as read.
 type profileEntry struct {
 	name     string
-	settings map[string]any // without Match, Priority, Device
+	settings map[string]any // without the selectors
 	p        Profile
 }
 
 // selectors are the settings saying which renderers a profile is for.
-var selectors = []string{"Match", "Priority", "Device"}
+var selectors = []string{"UserAgent", "Manufacturer", "ModelName", "FriendlyName", "Priority", "UUID", "IP"}
 
 // profileNameSeparator separates the names of the profiles of a Profile in
 // its Name.
@@ -300,7 +296,7 @@ func LoadProfiles(dir string, config json.RawMessage) (*Profiles, error) {
 			return
 		}
 		switch {
-		case e.p.Device != "":
+		case e.p.UUID != "" || e.p.IP != "":
 			ps.devices = append(ps.devices, e)
 		case len(e.p.match) > 0:
 			if fromConfig {
@@ -358,7 +354,7 @@ func LoadProfiles(dir string, config json.RawMessage) (*Profiles, error) {
 		for _, e := range place {
 			for k := range e.settings {
 				if prev, ok := set[strings.ToLower(k)]; ok {
-					errs = append(errs, fmt.Errorf("profiles %q and %q, both without Match or Device, both set %s", prev, e.name, k))
+					errs = append(errs, fmt.Errorf("profiles %q and %q, both without selectors, both set %s", prev, e.name, k))
 				}
 				set[strings.ToLower(k)] = e.name
 			}
@@ -368,15 +364,19 @@ func LoadProfiles(dir string, config json.RawMessage) (*Profiles, error) {
 	// of one device, one profile
 	devices := map[string]string{}
 	for _, e := range ps.devices {
-		if prev, ok := devices[e.p.Device]; ok {
-			errs = append(errs, fmt.Errorf("profiles %q and %q both for Device %q", prev, e.name, e.p.Device))
+		key := "UUID " + e.p.UUID
+		if e.p.IP != "" {
+			key = "IP " + e.p.IP
 		}
-		devices[e.p.Device] = e.name
+		if prev, ok := devices[key]; ok {
+			errs = append(errs, fmt.Errorf("profiles %q and %q both for %s", prev, e.name, key))
+		}
+		devices[key] = e.name
 	}
 	ps.kinds = append(ps.kinds, kinds...)
 	ps.Default = ps.build(nil, nil)
 	if err := ps.Default.validate(); err != nil {
-		errs = append(errs, fmt.Errorf("profiles without Match or Device: %w", err))
+		errs = append(errs, fmt.Errorf("profiles without selectors: %w", err))
 	}
 	return ps, errors.Join(errs...)
 }
@@ -423,15 +423,21 @@ func newProfileEntry(name string, o map[string]any) (*profileEntry, error) {
 	if err := e.p.validate(); err != nil {
 		return nil, err
 	}
+	one := e.p.UUID != "" || e.p.IP != ""
 	switch {
-	case e.p.Device != "" && len(e.p.match) > 0:
-		return nil, errors.New("both Match and Device: a profile is for a kind of renderer or for one")
+	case e.p.UUID != "" && e.p.IP != "":
+		return nil, errors.New("both UUID and IP: one device by one of them")
+	case one && (len(e.p.match) > 0 || e.p.Priority != 0):
+		return nil, errors.New("UUID or IP with selectors of a kind: a profile is for one device or for a kind")
 	case e.p.Priority != 0 && len(e.p.match) == 0:
-		return nil, errors.New("Priority without Match: it orders profiles of a kind")
-	case lookupFold(o, "Match") != nil && len(e.p.match) == 0:
-		return nil, errors.New("Match matching nothing")
+		return nil, errors.New("Priority without UserAgent, Manufacturer, ModelName or FriendlyName: it orders profiles of a kind")
+	case e.p.IP != "" && net.ParseIP(e.p.IP) == nil:
+		return nil, fmt.Errorf("IP %q: not an IP address", e.p.IP)
 	}
-	e.p.Device = normalizeDeviceKey(e.p.Device)
+	e.p.UUID = normalizeUUID(e.p.UUID)
+	if ip := net.ParseIP(e.p.IP); ip != nil {
+		e.p.IP = ip.String()
+	}
 	for k, v := range o {
 		if !slices.ContainsFunc(selectors, func(s string) bool { return strings.EqualFold(s, k) }) {
 			e.settings[k] = v
@@ -507,14 +513,16 @@ func (ps *Profiles) forRenderer(userAgent, ip string, devices []DeviceDescriptio
 	}
 	// by its address, then by its UUID over that
 	var own []*profileEntry
-	for _, e := range ps.devices {
-		if e.p.Device == normalizeDeviceKey(ip) {
-			own = append(own, e)
+	if a := net.ParseIP(ip); a != nil {
+		for _, e := range ps.devices {
+			if e.p.IP == a.String() {
+				own = append(own, e)
+			}
 		}
 	}
 	for _, e := range ps.devices {
-		if slices.ContainsFunc(devices, func(d DeviceDescription) bool {
-			return d.UDN != "" && normalizeDeviceKey(d.UDN) == e.p.Device
+		if e.p.UUID != "" && slices.ContainsFunc(devices, func(d DeviceDescription) bool {
+			return normalizeUUID(d.UDN) == e.p.UUID
 		}) {
 			own = append(own, e)
 		}
@@ -522,11 +530,9 @@ func (ps *Profiles) forRenderer(userAgent, ip string, devices []DeviceDescriptio
 	return ps.build(kind, own)
 }
 
-// normalizeDeviceKey is a UUID or an IP address as compared: a UUID in
-// lower case without "uuid:".
-func normalizeDeviceKey(key string) string {
-	key = strings.ToLower(strings.TrimSpace(key))
-	return strings.TrimPrefix(key, "uuid:")
+// normalizeUUID is a UUID as compared: in lower case without "uuid:".
+func normalizeUUID(uuid string) string {
+	return strings.TrimPrefix(strings.ToLower(strings.TrimSpace(uuid)), "uuid:")
 }
 
 // decodeProfile decodes the settings, none unknown.
@@ -643,7 +649,7 @@ func (s *Server) mimeTypeFor(p *Profile, path string, t mimeType) string {
 }
 
 // profileByName is the Profile named in a URL (see profileFor), the one
-// for all (without Match or Device) for none or one unknown.
+// for all (without selectors) for none or one unknown.
 func (s *Server) profileByName(name string) *Profile {
 	ps := s.profiles()
 	if p := ps.byName(name); p != nil {
