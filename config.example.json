@@ -23,7 +23,7 @@
   // "AllowedIps": "",
 
   // The character set of subtitle files neither UTF-8 nor UTF-16, such as
-  // "windows-1250" (default: none, read as they are).
+  // windows-1250 (default: none, read as they are).
   // "SubtitleFallbackCharset": "",
 
   // Transcode nothing.
