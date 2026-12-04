@@ -1,6 +1,7 @@
 package dms
 
 import (
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http/httptest"
@@ -15,85 +16,109 @@ func testLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard,
 
 var now = time.Now
 
-func TestLoadProfiles(t *testing.T) {
+func writeProfiles(t *testing.T, files map[string]string) string {
 	dir := t.TempDir()
-	write := func(name, content string) {
+	for name, content := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	write("samsung.json", `{
-		// comments allowed
-		"Name": "Samsung",
-		"Match": {"UserAgent": "SEC_HHP_"},
-		"MaxTracks": 32,
-		"Supported": [{"Containers": ["*"], "Video": [{"Codec": "h264"}], "Audio": ["ac3"]}],
-	}`)
-	write("samsung.local.json", `{"Name": "Samsung", "MaxTracks": 30, "Match": {"ModelName": "^UE55"}}`)
-	write("more.json", `[{"Name": "Other", "Match": {"UserAgent": "Other"}, "PlainSubtitles": true},
-		{"Name": "Broken", "Match": {"UserAgent": "x"}, "Video": []}]`)
-	defaults := []byte(`{"PreferredSubtitleLanguages": ["cze"], "Transcode": true, "MaxTracks": 99}`)
+	return dir
+}
 
-	def, profiles, err := LoadProfiles(dir, defaults)
-	if err == nil || !strings.Contains(err.Error(), `"Broken"`) || !strings.Contains(err.Error(), `unknown field "Video"`) {
-		t.Errorf("error %v, want the broken profile's unknown field", err)
+func TestLoadProfiles(t *testing.T) {
+	dir := writeProfiles(t, map[string]string{
+		"samsung.json": `{
+			// comments allowed
+			"Name": "Samsung",
+			"Match": {"UserAgent": "SEC_HHP_"},
+			"MaxTracks": 32,
+			"Supported": [{"Containers": ["*"], "Video": [{"Codec": "h264"}], "Audio": ["ac3"]}],
+		}`,
+		"samsung2.json": `{"Name": "Samsung", "Match": {"UserAgent": "x"}}`,
+		"more.json": `[{"Name": "Other", "Match": {"UserAgent": "Other"}, "PlainSubtitles": true},
+			{"Name": "Broken", "Match": {"UserAgent": "x"}, "Video": []}]`,
+	})
+	defaults := []byte(`{"PreferredSubtitleLanguages": ["cze"], "Transcode": true, "MaxTracks": 99}`)
+	devices := map[string]json.RawMessage{
+		"uuid:ABC": json.RawMessage(`{"PreferredSubtitleLanguages": ["eng"]}`),
+		"10.0.0.1": json.RawMessage(`{"Match": {"UserAgent": "x"}}`),
+		"10.0.0.2": json.RawMessage(`{"Bogus": 1}`),
 	}
-	if def.MaxTracks != 99 || !def.Transcode || len(def.PreferredSubtitleLanguages) != 1 {
+
+	ps, err := LoadProfiles(dir, defaults, devices)
+	for _, want := range []string{`"Broken": json: unknown field "Video"`, `another in`, `"10.0.0.1": Match belongs in profiles`, `"10.0.0.2": json: unknown field "Bogus"`} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("error %v, want %s", err, want)
+		}
+	}
+	if def := ps.Default; def.MaxTracks != 99 || !def.Transcode || len(def.PreferredSubtitleLanguages) != 1 {
 		t.Errorf("default %+v", def)
 	}
-	if len(profiles) != 2 || profiles[0].Name != "Other" || profiles[1].Name != "Samsung" {
-		t.Fatalf("profiles %+v", profiles)
+	// more.json, samsung.json, samsung2.json (the second Samsung: left out)
+	if len(ps.List) != 2 || ps.List[0].Name != "Other" || ps.List[1].Name != "Samsung" {
+		t.Fatalf("profiles %+v", ps.List)
 	}
-	s := profiles[1]
-	if s.MaxTracks != 30 || !s.Transcode || s.PreferredSubtitleLanguages[0] != "cze" ||
-		s.Match.UserAgent != "SEC_HHP_" || s.Match.ModelName != "^UE55" || len(s.Supported) != 1 {
-		t.Errorf("merged %+v", s)
+	if s := ps.List[1]; s.MaxTracks != 32 || !s.Transcode || s.PreferredSubtitleLanguages[0] != "cze" || len(s.Supported) != 1 {
+		t.Errorf("Samsung %+v", s)
 	}
-	if o := profiles[0]; !o.PlainSubtitles || o.MaxTracks != 99 {
-		t.Errorf("other %+v", o)
+	if o := ps.List[0]; !o.PlainSubtitles || o.MaxTracks != 99 {
+		t.Errorf("Other %+v", o)
 	}
-
-	if _, _, err := LoadProfiles(filepath.Join(dir, "none"), []byte(`{"Match": {}}`)); err == nil {
-		t.Error("Match in defaults taken")
+	d := ps.byName("Samsung|abc")
+	if d == nil || d.PreferredSubtitleLanguages[0] != "eng" || d.MaxTracks != 32 {
+		t.Errorf("Samsung for device abc: %+v", d)
+	}
+	if ps.byName("Samsung|10.0.0.2") != nil {
+		t.Error("broken device settings taken")
 	}
 }
 
 func TestProfileFor(t *testing.T) {
-	s := &Server{
-		DefaultProfile: Profile{MaxTracks: 1},
-		Profiles: []Profile{
-			{Name: "UA", Match: ProfileMatch{UserAgent: "SEC_HHP_"}},
-			{Name: "UA and model", Match: ProfileMatch{UserAgent: "SEC_HHP_", ModelName: "^UE55H"}},
-			{Name: "manufacturer", Match: ProfileMatch{Manufacturer: "(?i)^samsung"}},
-		},
-		renderers: newRenderers(testLogger()),
+	dir := writeProfiles(t, map[string]string{
+		"a.json": `[
+			{"Name": "Samsung", "Match": {"UserAgent": "SEC_HHP_", "Manufacturer": "(?i)^samsung"}},
+			{"Name": "Samsung H", "Priority": 10, "Match": {"ModelName": "^UE\\d\\dH\\d{4}$"}},
+			{"Name": "Samsung H too", "Priority": 10, "Match": {"ModelName": "^UE55H"}}
+		]`,
+	})
+	ps, err := LoadProfiles(dir, nil, map[string]json.RawMessage{
+		"uuid:0AF0": json.RawMessage(`{"MaxTracks": 5}`),
+		"10.0.0.9":  json.RawMessage(`{"MaxTracks": 6}`),
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	s.Logger = testLogger()
-	for i := range s.Profiles {
-		if err := s.Profiles[i].compileMatch(); err != nil {
-			t.Fatal(err)
-		}
-	}
+	s := &Server{Profiles: ps, renderers: newRenderers(testLogger()), Logger: testLogger()}
 	s.renderers.byIP["192.168.1.13"] = map[string]*deviceEntry{
 		"http://192.168.1.13:7676/smp_15_": {desc: DeviceDescription{Manufacturer: "Samsung Electronics", ModelName: "UE55H6200"}, fetched: now(), seen: now()},
 	}
-	req := func(ip, ua string) string {
+	s.renderers.byIP["192.168.1.15"] = map[string]*deviceEntry{
+		"http://192.168.1.15:7676/smp_15_": {desc: DeviceDescription{Manufacturer: "Samsung Electronics", ModelName: "UE40F6400", UDN: "uuid:0af0"}, fetched: now(), seen: now()},
+	}
+	req := func(ip, ua string) *Profile {
 		r := httptest.NewRequest("POST", "/ctl", nil)
 		r.RemoteAddr = ip + ":40000"
 		r.Header.Set("User-Agent", ua)
-		return s.profileFor(r).Name
+		return s.profileFor(r)
 	}
-	if got := req("192.168.1.13", "SEC_HHP_[TV]Samsung/1.0"); got != "UA and model" {
-		t.Errorf("TV: %q", got)
+	for _, c := range []struct{ ip, ua, want string }{
+		{"192.168.1.13", "SEC_HHP_[TV]Samsung LED55/1.0", "Samsung H"}, // the model's, first of the highest priority
+		{"192.168.1.13", "VLC", "Samsung H"},                           // by the description alone
+		{"192.168.1.14", "SEC_HHP_[TV]Samsung LED55/1.0", "Samsung"},   // description unknown: by the User-Agent
+		{"192.168.1.14", "VLC", ""},
+		{"192.168.1.15", "VLC", "Samsung|0af0"}, // a device's settings, by its UUID
+		{"10.0.0.9", "VLC", "|10.0.0.9"},        // by its address, over the default
+	} {
+		if got := req(c.ip, c.ua).Name; got != c.want {
+			t.Errorf("%s %s: %q, want %q", c.ip, c.ua, got, c.want)
+		}
 	}
-	if got := req("192.168.1.13", "VLC"); got != "manufacturer" {
-		t.Errorf("TV, another User-Agent: %q", got)
+	if p := s.profileByName("Samsung|0af0"); p.MaxTracks != 5 {
+		t.Errorf("by name: %+v", p)
 	}
-	if got := req("192.168.1.14", "SEC_HHP_[TV]Samsung/1.0"); got != "UA" {
-		t.Errorf("unknown device: %q", got)
-	}
-	if got := req("192.168.1.14", "VLC"); got != "" {
-		t.Errorf("nothing matching: %q", got)
+	if p := s.profileByName("|10.0.0.9"); p.MaxTracks != 6 {
+		t.Errorf("default for 10.0.0.9: %+v", p)
 	}
 }
 

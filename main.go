@@ -56,6 +56,9 @@ type dmsConfig struct {
 	// Renderer settings (see dms.Profile), for all renderers; profiles
 	// override them for some.
 	ProfileDefaults json.RawMessage
+	// Settings of single renderers over their profile's, by UUID (as in
+	// their device description, "uuid:...") or IP address.
+	Devices map[string]json.RawMessage
 	// The folder of the profiles' files (see dms.LoadProfiles), relative to
 	// the config file's; default "profiles".
 	ProfilesPath string
@@ -238,12 +241,12 @@ func mainErr() error {
 	if !filepath.IsAbs(profilesPath) && *configFilePath != "" {
 		profilesPath = filepath.Join(filepath.Dir(*configFilePath), profilesPath)
 	}
-	defaultProfile, profiles, err := dms.LoadProfiles(profilesPath, config.ProfileDefaults)
+	profiles, err := dms.LoadProfiles(profilesPath, config.ProfileDefaults, config.Devices)
 	if err != nil {
 		logger.Error("profiles", "path", profilesPath, "error", err)
 	}
-	for _, p := range profiles {
-		logger.Info("profile", "name", p.Name, "match", p.Match)
+	for _, p := range profiles.List {
+		logger.Info("profile", "name", p.Name, "match", p.Match, "priority", p.Priority)
 	}
 
 	cache := &fFprobeCache{
@@ -360,7 +363,6 @@ func mainErr() error {
 		IgnorePaths:         config.IgnorePaths,
 		AllowedIpNets:       config.AllowedIpNets,
 		Profiles:            profiles,
-		DefaultProfile:      defaultProfile,
 		SubtitleFileCharset: config.SubtitleFileCharset,
 		ThumbnailCachePath:  config.ThumbnailCachePath,
 		SubtitleCachePath:   config.SubtitleCachePath,

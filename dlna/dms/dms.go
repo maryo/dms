@@ -299,11 +299,10 @@ type Server struct {
 	Logger              *slog.Logger
 	eventingLogger      *slog.Logger
 	FS                  fs.FS
-	// Renderer profiles (see LoadProfiles); the one matching a renderer
-	// best applies, else DefaultProfile.
-	Profiles       []Profile
-	DefaultProfile Profile
-	renderers      *renderers
+	// Renderer profiles (see LoadProfiles); nil: the default settings for
+	// all.
+	Profiles  *Profiles
+	renderers *renderers
 	// Which profile was last chosen for each client address, to log a
 	// change.
 	clientProfiles sync.Map
