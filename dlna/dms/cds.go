@@ -283,8 +283,12 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 	plan, transcoded := me.planTranscode(entryFilePath, profile)
 	transcoded = transcoded && mimeType.IsVideo()
 	if transcoded {
+		var size int64
+		if profile.seeksByBytes() {
+			size = byteSeekSize(profile.muxRate(plan), plan.duration)
+		}
 		item.Res = append(item.Res, profileTranscodeResource(host, resQuery, profile,
-			plan.dlnaProfileName(me.transcodeAudioArgs()), resolution, resDuration))
+			plan.dlnaProfileName(me.transcodeAudioArgs()), resolution, resDuration, size))
 	} else {
 		item.Res = append(item.Res, upnpav.Resource{
 			URL: (&url.URL{
