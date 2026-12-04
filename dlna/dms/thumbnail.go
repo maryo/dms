@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io/fs"
+	"math"
 	"math/rand"
 	"net/http"
 	"os"
@@ -14,6 +15,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/anacrolix/ffprobe"
 )
 
 // Thumbnails are made by ffmpeg (ffmpegthumbnailer, used before, isn't
@@ -138,4 +141,40 @@ func (me *Server) makeThumbnail(path, format string, box int, fullQuality, rando
 		return nil, fmt.Errorf("ffmpeg: no image")
 	}
 	return out.Bytes(), nil
+}
+
+// thumbnailResolution is the size ("160x68") of the thumbnail of a video or
+// image ffprobe saw, fitting the box as makeThumbnail scales it: its
+// display aspect ratio (square pixels), scaled down to fit. Empty when
+// unknown.
+func thumbnailResolution(info *ffprobe.Info, box int) string {
+	if info == nil {
+		return ""
+	}
+	for _, st := range info.Streams {
+		if st["codec_type"] != "video" {
+			continue
+		}
+		w, err1 := ffprobe.AnyAsFloat64(st["width"])
+		h, err2 := ffprobe.AnyAsFloat64(st["height"])
+		if err1 != nil || err2 != nil || w <= 0 || h <= 0 {
+			continue
+		}
+		if sar, ok := st["sample_aspect_ratio"].(string); ok {
+			var num, den float64
+			if _, err := fmt.Sscanf(sar, "%g:%g", &num, &den); err == nil && num > 0 && den > 0 {
+				w = math.Trunc(w*num/den/2) * 2
+			}
+		}
+		b := float64(box)
+		if w > b || h > b {
+			if w/h >= 1 {
+				w, h = b, math.Round(b*h/w)
+			} else {
+				w, h = math.Round(b*w/h), b
+			}
+		}
+		return fmt.Sprintf("%dx%d", int(w), int(h))
+	}
+	return ""
 }
