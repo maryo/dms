@@ -89,13 +89,12 @@ func (me *Server) serveByteSeekTranscode(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	h := w.Header()
+	// as the file it is like (see profileTranscodeResource)
 	h.Set("Content-Type", "video/mpeg")
 	h.Set("Accept-Ranges", "bytes")
-	h.Set(dlna.TransferModeDomain, "Streaming")
 	h.Set(dlna.ContentFeaturesDomain, dlna.ContentFeatures{
 		ProfileName:  plan.dlnaProfileName(me.transcodeAudioArgs()),
 		SupportRange: true,
-		Transcoded:   true,
 	}.String())
 	start, end, status := int64(0), size-1, http.StatusOK
 	if rh := r.Header.Get("Range"); rh != "" {
