@@ -14,10 +14,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	stdunicode "unicode"
 	"unicode/utf8"
 
 	"golang.org/x/text/encoding/htmlindex"
 	"golang.org/x/text/encoding/unicode"
+	"golang.org/x/text/unicode/norm"
 )
 
 // A caption is a subtitle file next to a video: named as the video, then
@@ -133,16 +135,41 @@ type subtitleLink struct {
 }
 
 // captionURL is where the video's n-th caption is served: a short URL,
-// /subtitle/<token>.<type>. An older Samsung TV ignores subtitles at
+// /subtitle/<token>/<name>.<type>, the name the video's file name cut
+// short, for people reading logs. An older Samsung TV ignores subtitles at
 // longer URLs (about 140 characters and over, path and profile in the
 // query, it took no subtitles at all, though it played the videos at
 // longer ones). The token stands for the link until dms is restarted;
 // renderers browse again after that.
 func (s *Server) captionURL(host, videoPath string, n int, profile, captionType string) string {
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d\x00%s", videoPath, n, profile)))
-	token := hex.EncodeToString(sum[:8])
+	token := hex.EncodeToString(sum[:6])
 	s.subtitleLinks.Store(token, subtitleLink{videoPath: videoPath, n: n, profile: profile})
-	return (&url.URL{Scheme: "http", Host: host, Path: subtitlePath + "/" + token + "." + captionType}).String()
+	name := urlName(strings.TrimSuffix(path.Base(videoPath), path.Ext(videoPath)), 40)
+	return (&url.URL{Scheme: "http", Host: host, Path: subtitlePath + "/" + token + "/" + name + "." + captionType}).String()
+}
+
+// urlName is name as it may be in a URL as it is, at most max characters:
+// letters without diacritics, digits, "-", "_" and "."; others become "-".
+func urlName(name string, max int) string {
+	var b strings.Builder
+	for _, r := range norm.NFD.String(name) {
+		switch {
+		case stdunicode.Is(stdunicode.Mn, r): // diacritics
+		case r < 0x80 && (stdunicode.IsLetter(r) || stdunicode.IsDigit(r) || r == '_' || r == '.'):
+			b.WriteRune(r)
+		case !strings.HasSuffix(b.String(), "-"):
+			b.WriteByte('-')
+		}
+	}
+	s := strings.Trim(b.String(), "-.")
+	if len(s) > max {
+		s = strings.TrimRight(s[:max], "-.")
+	}
+	if s == "" {
+		s = "subtitles"
+	}
+	return s
 }
 
 // subtitleRequest is the video, caption and profile a subtitle request is
@@ -150,7 +177,7 @@ func (s *Server) captionURL(host, videoPath string, n int, profile, captionType 
 // query, as URLs were before.
 func (s *Server) subtitleRequest(r *http.Request) (videoPath string, n int, profile string, ok bool) {
 	if name, found := strings.CutPrefix(r.URL.Path, subtitlePath+"/"); found {
-		token, _, _ := strings.Cut(name, ".")
+		token, _, _ := strings.Cut(name, "/")
 		v, ok := s.subtitleLinks.Load(token)
 		if !ok {
 			return "", 0, "", false

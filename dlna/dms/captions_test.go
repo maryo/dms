@@ -121,7 +121,7 @@ func TestCaptionURL(t *testing.T) {
 	s := &Server{}
 	video := "TV Shows/Yellowstone/Yellowstone - Season 01 [2018] 1080p BDRip x265 TrueHD 5.1 Kira [SEV]/Yellowstone - S01.E01 - Daybreak.mkv"
 	u := s.captionURL("192.168.1.10:1338", video, 1, "samsung-ue55h6200 + All TVs", "srt")
-	if len(u) > 60 || !strings.HasSuffix(u, ".srt") {
+	if len(u) > 100 || !strings.HasSuffix(u, "/Yellowstone-S01.E01-Daybreak.srt") {
 		t.Errorf("not short: %s", u)
 	}
 	if again := s.captionURL("192.168.1.10:1338", video, 1, "samsung-ue55h6200 + All TVs", "srt"); again != u {
@@ -132,6 +132,14 @@ func TestCaptionURL(t *testing.T) {
 	}
 	if _, _, _, ok := (&Server{}).subtitleRequest(httptest.NewRequest("GET", u, nil)); ok {
 		t.Error("a token of before a restart found")
+	}
+	for in, want := range map[string]string{"Čeština, ať žije!": "Cestina-at-zije", "1923": "1923", "中文": "subtitles", "a  -  b": "a-b"} {
+		if got := urlName(in, 40); got != want {
+			t.Errorf("urlName(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if got := urlName(strings.Repeat("ab ", 30), 10); got != "ab-ab-ab-a" {
+		t.Errorf("cut: %q", got)
 	}
 	// as URLs were before
 	if v, n, p, ok := s.subtitleRequest(httptest.NewRequest("GET", "/subtitle?n=2&path=a%2Fb.mkv&profile=x", nil)); !ok || v != "a/b.mkv" || n != 2 || p != "x" {
