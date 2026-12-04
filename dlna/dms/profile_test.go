@@ -165,3 +165,30 @@ func TestSupported(t *testing.T) {
 		t.Error("no Supported: all")
 	}
 }
+
+func TestProfilesConflicts(t *testing.T) {
+	dir := writeProfiles(t, map[string]string{
+		"a.json": `{"MaxTracks": 1}`,
+		"b.json": `{"MaxTracks": 2}`,
+		"c.json": `{"PlainSubtitles": true}`,
+	})
+	ps, err := LoadProfiles(dir, json.RawMessage(`{
+		"Mine": {"MaxTracks": 3},
+		"TV": {"Device": "uuid:X", "MaxTracks": 4},
+		"TV again": {"Device": "x", "MaxTracks": 5}
+	}`))
+	for _, want := range []string{
+		`profiles "a" and "b", both without Match or Device, both set MaxTracks`,
+		`profiles "TV" and "TV again" both for Device "x"`,
+	} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("error %v, want %s", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), `"Mine"`) {
+		t.Errorf("the config's over the folder's taken for a conflict: %v", err)
+	}
+	if d := ps.Default; d.MaxTracks != 3 || !d.PlainSubtitles {
+		t.Errorf("for all: %+v", d)
+	}
+}

@@ -75,7 +75,7 @@ type renderers struct {
 
 func newRenderers(logger *slog.Logger) *renderers {
 	return &renderers{
-		logger:   logger.With(slog.String("subsystem", "renderers")),
+		logger:   logger.With(slog.String("subsystem", "devices")),
 		byIP:     map[string]map[string]*deviceEntry{},
 		searched: map[string]time.Time{},
 		client:   http.Client{Timeout: 5 * time.Second},

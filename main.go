@@ -245,7 +245,6 @@ func mainErr() error {
 	if err != nil {
 		logger.Error("profiles", "path", profilesPath, "error", err)
 	}
-	profiles.Log(logger)
 
 	cache := &fFprobeCache{
 		c: rrcache.New(64 << 20),

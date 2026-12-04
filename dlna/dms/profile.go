@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -352,12 +351,32 @@ func LoadProfiles(dir string, config json.RawMessage) (*Profiles, error) {
 		}
 		add(strings.TrimSuffix(filepath.Base(file), filepath.Ext(file)), file, o, false)
 	}
-	// for all renderers, the config's over the folder's
+	// without a selector: the config's over the folder's; in one place,
+	// none setting what another does
+	for _, place := range [][]*profileEntry{ps.all, configAll} {
+		set := map[string]string{} // profile by setting
+		for _, e := range place {
+			for k := range e.settings {
+				if prev, ok := set[strings.ToLower(k)]; ok {
+					errs = append(errs, fmt.Errorf("profiles %q and %q, both without Match or Device, both set %s", prev, e.name, k))
+				}
+				set[strings.ToLower(k)] = e.name
+			}
+		}
+	}
 	ps.all = append(ps.all, configAll...)
+	// of one device, one profile
+	devices := map[string]string{}
+	for _, e := range ps.devices {
+		if prev, ok := devices[e.p.Device]; ok {
+			errs = append(errs, fmt.Errorf("profiles %q and %q both for Device %q", prev, e.name, e.p.Device))
+		}
+		devices[e.p.Device] = e.name
+	}
 	ps.kinds = append(ps.kinds, kinds...)
 	ps.Default = ps.build(nil, nil)
 	if err := ps.Default.validate(); err != nil {
-		errs = append(errs, fmt.Errorf("profiles for all renderers: %w", err))
+		errs = append(errs, fmt.Errorf("profiles without Match or Device: %w", err))
 	}
 	return ps, errors.Join(errs...)
 }
@@ -391,19 +410,6 @@ func orderedObject(data json.RawMessage) ([]keyValue, error) {
 		ret = append(ret, kv)
 	}
 	return ret, nil
-}
-
-// Log logs the profiles loaded.
-func (ps *Profiles) Log(logger *slog.Logger) {
-	for _, e := range ps.all {
-		logger.Info("profile", "name", e.name, "for", "all renderers")
-	}
-	for _, e := range ps.kinds {
-		logger.Info("profile", "name", e.name, "match", e.p.Match, "priority", e.p.Priority)
-	}
-	for _, e := range ps.devices {
-		logger.Info("profile", "name", e.name, "device", e.p.Device)
-	}
 }
 
 func newProfileEntry(name string, o map[string]any) (*profileEntry, error) {
@@ -597,7 +603,7 @@ func (s *Server) profileFor(r *http.Request) *Profile {
 		if len(models) > 0 {
 			attrs = append(attrs, "model_name", strings.Join(models, ", "))
 		}
-		s.Logger.Info("renderer profile", attrs...)
+		s.Logger.Info("profiles", attrs...)
 	}
 	return p
 }
@@ -637,7 +643,7 @@ func (s *Server) mimeTypeFor(p *Profile, path string, t mimeType) string {
 }
 
 // profileByName is the Profile named in a URL (see profileFor), the one
-// for all renderers for none or one unknown.
+// for all (without Match or Device) for none or one unknown.
 func (s *Server) profileByName(name string) *Profile {
 	ps := s.profiles()
 	if p := ps.byName(name); p != nil {
