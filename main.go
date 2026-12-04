@@ -4,11 +4,13 @@ import (
 	"bytes"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"image"
 	"image/png"
 	"io"
+	"io/fs"
 	"io/ioutil"
 	"log/slog"
 	"net"
@@ -33,13 +35,14 @@ import (
 var defaultIcon []byte
 
 type dmsConfig struct {
-	Path                mediaPaths
-	IfName              string
-	Http                string
-	FriendlyName        string
-	DeviceIcon          string
-	DeviceIconSizes     []string
-	LogHeaders          bool
+	Path            mediaPaths
+	IfName          string
+	Http            string
+	FriendlyName    string
+	DeviceIcon      string
+	DeviceIconSizes []string
+	LogHeaders      bool
+	// The ffprobe cache file; default ffprobe.json in CachePath.
 	FFprobeCachePath    string
 	NoTranscode         bool
 	ForceTranscodeTo    string
@@ -72,11 +75,11 @@ type dmsConfig struct {
 	// Positions under this many seconds remove a bookmark (stopped right at
 	// the start, or played to the end).
 	BookmarkMinSeconds int
-	// Where thumbnails, once made, are kept; empty: made each time.
-	ThumbnailCachePath string
-	// Where embedded subtitles of transcoded videos, once extracted, are
-	// kept; empty: extracted each time.
-	SubtitleCachePath string
+	// The folder of what is kept once made: ffprobe's results (ffprobe.json,
+	// unless FFprobeCachePath is given), thumbnails, embedded subtitles of
+	// transcoded videos; relative to the config file's. Default: dms in the
+	// user's cache folder (os.UserCacheDir).
+	CachePath string
 }
 
 // load reads the JSON config file: JSON with comments (// and /* */) and
@@ -111,11 +114,12 @@ var config = &dmsConfig{
 	DeviceIcon:       "",
 	DeviceIconSizes:  []string{"48,128"},
 	LogHeaders:       false,
-	FFprobeCachePath: getDefaultFFprobeCachePath(),
 	ForceTranscodeTo: "",
 }
 
-func getDefaultFFprobeCachePath() (path string) {
+// oldFFprobeCachePath is where the ffprobe cache was by default before
+// CachePath.
+func oldFFprobeCachePath() (path string) {
 	_user, err := user.Current()
 	if err != nil {
 		slog.Info("error getting current user", "error", err)
@@ -167,11 +171,11 @@ func mainErr() error {
 	deviceIcon := flag.String("deviceIcon", config.DeviceIcon, "device defaultIcon")
 	deviceIconSizes := flag.String("deviceIconSizes", strings.Join(config.DeviceIconSizes, ","), "comma separated list of icon sizes to advertise, eg 48,128,256. Use 48:512,128:512 format to force actual size.")
 	logHeaders := flag.Bool("logHeaders", config.LogHeaders, "log HTTP headers")
-	fFprobeCachePath := flag.String("fFprobeCachePath", config.FFprobeCachePath, "path to FFprobe cache file")
+	fFprobeCachePath := flag.String("fFprobeCachePath", "", "path to FFprobe cache file (default ffprobe.json in the cache folder)")
+	flag.StringVar(&config.CachePath, "cachePath", "", "folder to keep ffprobe's results, thumbnails and subtitles in once made (default dms in the user's cache folder)")
 	configFilePath := flag.String("config", "", "json configuration file")
 	bookmarksPath := flag.String("bookmarks", "", "file to keep where renderers stopped playing videos (Samsung TVs resume from there)")
 	flag.IntVar(&config.BookmarkMinSeconds, "bookmarkMinSeconds", dms.DefaultBookmarkMinSeconds, "positions under this many seconds remove a bookmark")
-	flag.StringVar(&config.ThumbnailCachePath, "thumbnailCachePath", "", "folder to keep thumbnails in once made")
 	allowedIps := flag.String("allowedIps", "", "allowed ip of clients, separated by comma")
 	forceTranscodeTo := flag.String("forceTranscodeTo", config.ForceTranscodeTo, "force transcoding to certain format, supported: 'chromecast', 'vp8', 'web'")
 	transcodeLogPattern := flag.String("transcodeLogPattern", "", "pattern where to write transcode logs to. The [tsname] placeholder is replaced with the name of the item currently being played. The default is $HOME/.dms/log/[tsname]")
@@ -247,10 +251,31 @@ func mainErr() error {
 		logger.Error("profiles", "path", profilesPath, "error", err)
 	}
 
+	cachePath := config.CachePath
+	if cachePath == "" {
+		if dir, err := os.UserCacheDir(); err == nil {
+			cachePath = filepath.Join(dir, "dms")
+		} else {
+			logger.Error("cache folder", "error", err)
+		}
+	} else if !filepath.IsAbs(cachePath) && *configFilePath != "" {
+		cachePath = filepath.Join(filepath.Dir(*configFilePath), cachePath)
+	}
+	ffprobeCachePath := config.FFprobeCachePath
+	if ffprobeCachePath == "" && cachePath != "" {
+		ffprobeCachePath = filepath.Join(cachePath, "ffprobe.json")
+	}
+	logger.Info("cache", "path", cachePath, "ffprobe", ffprobeCachePath)
 	cache := &fFprobeCache{
 		c: rrcache.New(64 << 20),
 	}
-	if err := cache.load(config.FFprobeCachePath); err != nil {
+	if err := cache.load(ffprobeCachePath); errors.Is(err, fs.ErrNotExist) && config.FFprobeCachePath == "" {
+		// where it was by default before CachePath: read once, saved anew
+		err = cache.load(oldFFprobeCachePath())
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			slog.Info("error loading cache", "error", err)
+		}
+	} else if err != nil {
 		slog.Info("error loading cache", "error", err)
 	}
 
@@ -363,8 +388,8 @@ func mainErr() error {
 		Profiles:                profiles,
 		Transcode:               config.Transcode,
 		SubtitleFallbackCharset: config.SubtitleFallbackCharset,
-		ThumbnailCachePath:      config.ThumbnailCachePath,
-		SubtitleCachePath:       config.SubtitleCachePath,
+		ThumbnailCachePath:      subfolder(cachePath, "thumbnails"),
+		SubtitleCachePath:       subfolder(cachePath, "subtitles"),
 	}
 	if err := dmsServer.Init(); err != nil {
 		slog.Error("error initing dms server", "error", err)
@@ -384,7 +409,7 @@ func mainErr() error {
 		slog.Error("error closing dms server", "error", err)
 		os.Exit(1)
 	}
-	if err := cache.save(config.FFprobeCachePath); err != nil {
+	if err := cache.save(ffprobeCachePath); err != nil {
 		slog.Info("error saving cache", "error", err)
 	}
 	return nil
@@ -420,6 +445,12 @@ func (cache *fFprobeCache) save(path string) error {
 	cache.Lock()
 	items := cache.c.Items()
 	cache.Unlock()
+	if path == "" {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
 	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path))
 	if err != nil {
 		return err
@@ -499,4 +530,12 @@ func makeIpNets(s string) []*net.IPNet {
 		}
 	}
 	return nets
+}
+
+// subfolder is the folder in dir; "" without dir.
+func subfolder(dir, name string) string {
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, name)
 }
