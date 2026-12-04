@@ -27,24 +27,31 @@ const DefaultTranscodeMuxRateMbps = 25
 
 const tsPacket = 188
 
+// byteSeekPlan is the plan for a byte-seeking profile: everything
+// transcoded. A stream copied from a seek starts at the source's keyframe
+// before it (audio up to seconds before the video), which puts the
+// timestamps off the bytes; transcoded, both start at the time asked.
+func (p *Profile) byteSeekPlan(plan transcodePlan) transcodePlan {
+	if p.seeksByBytes() {
+		plan.transcodeVideo = true
+		plan.transcodeAudio = plan.audio >= 0
+	}
+	return plan
+}
+
 // seeksByBytes says whether the profile's transcodes seek by bytes.
 func (p *Profile) seeksByBytes() bool {
 	return p != nil && strings.EqualFold(p.TranscodeSeek, "bytes")
 }
 
 // muxRate is the constant rate (bits per second) of a byte-seeking
-// transcode for the plan: the profile's, or higher for video copied at a
-// higher rate.
-func (p *Profile) muxRate(plan transcodePlan) int64 {
+// transcode.
+func (p *Profile) muxRate(transcodePlan) int64 {
 	mbps := p.TranscodeMuxRateMbps
 	if mbps <= 0 {
 		mbps = DefaultTranscodeMuxRateMbps
 	}
-	rate := int64(mbps * 1e6)
-	if !plan.transcodeVideo && plan.bitrate > 0 {
-		rate = max(rate, plan.bitrate*5/4)
-	}
-	return rate
+	return int64(mbps * 1e6)
 }
 
 // byteSeekSize is the size of a byte-seeking transcode: whole packets of
@@ -82,6 +89,7 @@ func parseByteRange(h string, size int64) (start, end int64, ok bool) {
 
 // serveByteSeekTranscode serves the transcode for a byte-seeking profile.
 func (me *Server) serveByteSeekTranscode(w http.ResponseWriter, r *http.Request, path string, p *Profile, plan transcodePlan) {
+	plan = p.byteSeekPlan(plan)
 	rate := p.muxRate(plan)
 	size := byteSeekSize(rate, plan.duration)
 	if size <= 0 {
