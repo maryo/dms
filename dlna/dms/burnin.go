@@ -1,10 +1,7 @@
 package dms
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -51,8 +48,8 @@ func (p *Profile) wantsLanguage(c caption) bool {
 // which renderers are given instead. "all": the most wanted of all.
 func (s *Server) subtitlesToBurnIn(videoPath string, streams []map[string]interface{}, p *Profile) (image int, text *caption) {
 	mode := p.burnInMode()
-	if mode != "image" && mode != "all" {
-		return -1, nil
+	if mode != "image" && mode != "all" || mode == "image" && p.Transcode.container() == "matroska" {
+		return -1, nil // image subtitles go into Matroska as they are
 	}
 	image, imageRank := -1, 0
 	for _, st := range streams {
@@ -119,23 +116,9 @@ func (s *Server) subtitlesFilter(c caption, textSize float64) (string, error) {
 	// libass draws <i>, <b>, <font color>, {\an8}, and leaves out WebVTT's
 	// <v Name>, but shows its <c.class> as text
 	text = vttClassTags.ReplaceAll(text, nil)
-	dir := s.SubtitleCachePath
-	if dir == "" {
-		dir = os.TempDir()
-	}
-	sum := sha256.Sum256(text)
-	file := filepath.Join(dir, "burn-"+hex.EncodeToString(sum[:8])+"."+c.captionType())
-	if _, err := os.Stat(file); err != nil {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return "", err
-		}
-		tmp := file + ".tmp"
-		if err := os.WriteFile(tmp, text, 0o644); err != nil {
-			return "", err
-		}
-		if err := os.Rename(tmp, file); err != nil {
-			return "", err
-		}
+	file, err := s.subtitleFile("burn-", text, c.captionType())
+	if err != nil {
+		return "", err
 	}
 	return subtitlesFilterOf(file, textSize)
 }
