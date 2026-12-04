@@ -24,7 +24,7 @@ import (
 // (supplied, or imported) and in the config (the user's own), all alike:
 // settings, and selectors saying which devices they are for: all (none), a
 // kind of device (a brand, a series, a model: UserAgent, Manufacturer,
-// ModelName, FriendlyName), or one device (Uuid or Ip). How they make up
+// ModelName, ModelNumber, FriendlyName), or one device (Uuid or Ip). How they make up
 // the Profile of a device: see LoadProfiles.
 type Profile struct {
 	// The names of the profiles it is of (see LoadProfiles), for logs and
@@ -33,13 +33,14 @@ type Profile struct {
 
 	// For a kind of device, regular expressions (Go's syntax; "(?i)" for
 	// any case): devices whose User-Agent matches UserAgent, or whose UPnP
-	// device description matches all of Manufacturer, ModelName and
-	// FriendlyName given. dms reads a device's description when the device
+	// device description matches all of Manufacturer, ModelName,
+	// ModelNumber and FriendlyName given. dms reads a device's description when the device
 	// announces itself on the network (or answers dms's search), so a
 	// device may be known by its User-Agent first, then by its description.
 	UserAgent    string `json:",omitempty"`
 	Manufacturer string `json:",omitempty"`
 	ModelName    string `json:",omitempty"`
+	ModelNumber  string `json:",omitempty"`
 	FriendlyName string `json:",omitempty"`
 	// Of the profiles of a kind matching a device, the one of the highest
 	// priority applies (of those, the config's first, then by file name):
@@ -176,7 +177,7 @@ func (p *Profile) supports(container, videoCodec, videoProfile string, videoLeve
 
 // matcher is a selector of a kind, compiled.
 type matcher struct {
-	field string // UserAgent, Manufacturer, ModelName, FriendlyName
+	field string // UserAgent, Manufacturer, ModelName, ModelNumber, FriendlyName
 	re    *regexp.Regexp
 }
 
@@ -186,6 +187,7 @@ func (p *Profile) compileMatch() error {
 		{"UserAgent", p.UserAgent},
 		{"Manufacturer", p.Manufacturer},
 		{"ModelName", p.ModelName},
+		{"ModelNumber", p.ModelNumber},
 		{"FriendlyName", p.FriendlyName},
 	} {
 		if c.expr == "" {
@@ -203,8 +205,8 @@ func (p *Profile) compileMatch() error {
 // specificity is how specifically the profile of a kind matches the
 // device of the User-Agent and the device descriptions (those at its
 // address; one must match all the profile's selectors about
-// descriptions): 3 by its description with ModelName or FriendlyName (a
-// series, a model), 2 by its description with Manufacturer alone (a
+// descriptions): 3 by its description with ModelName, ModelNumber or
+// FriendlyName (a series, a model), 2 by its description with Manufacturer alone (a
 // brand), 1 by its User-Agent, 0 not at all.
 func (p *Profile) specificity(userAgent string, devices []DeviceDescription) int {
 	byUserAgent, byDescription, byModel := false, false, false
@@ -278,7 +280,7 @@ type profileEntry struct {
 }
 
 // selectors are the settings saying which devices a profile is for.
-var selectors = []string{"UserAgent", "Manufacturer", "ModelName", "FriendlyName", "Priority", "Uuid", "Ip"}
+var selectors = []string{"UserAgent", "Manufacturer", "ModelName", "ModelNumber", "FriendlyName", "Priority", "Uuid", "Ip"}
 
 // profileNameSeparator separates the names of the profiles of a Profile in
 // its Name.
@@ -295,8 +297,8 @@ const profileNameSeparator = " + "
 // profile without selectors, the profile of its kind, its own profile
 // (Uuid or Ip): each over the ones before, setting by setting. Of the
 // profiles of its kind matching it, the most specific applies (matching
-// its device description by ModelName or FriendlyName, over by
-// Manufacturer alone, over matching its User-Agent), of those the one
+// its device description by ModelName, ModelNumber or FriendlyName, over
+// by Manufacturer alone, over matching its User-Agent), of those the one
 // of the highest Priority, of those the first (and that is logged); its
 // own by Uuid over its own by Ip.
 func LoadProfiles(dir string, config json.RawMessage) (*Profiles, error) {
@@ -436,7 +438,7 @@ func newProfileEntry(name string, o map[string]any) (*profileEntry, error) {
 	case one && (len(e.p.match) > 0 || e.p.Priority != 0):
 		return nil, errors.New("Uuid or Ip with other selectors: a profile is for one device or for a kind")
 	case e.p.Priority != 0 && len(e.p.match) == 0:
-		return nil, errors.New("Priority without UserAgent, Manufacturer, ModelName or FriendlyName: it orders profiles of a kind")
+		return nil, errors.New("Priority without UserAgent, Manufacturer, ModelName, ModelNumber or FriendlyName: it orders profiles of a kind")
 	case e.p.IP != "" && net.ParseIP(e.p.IP) == nil:
 		return nil, fmt.Errorf("Ip %q: not an IP address", e.p.IP)
 	}

@@ -202,3 +202,24 @@ func TestSupported(t *testing.T) {
 		t.Error("no Supported: all")
 	}
 }
+
+func TestSpecificity(t *testing.T) {
+	tv := []DeviceDescription{{Manufacturer: "Samsung Electronics", ModelName: "UE55H6200", ModelNumber: "AllShare1.0"}}
+	for _, c := range []struct {
+		p    Profile
+		want int
+	}{
+		{Profile{ModelNumber: "^AllShare"}, 3},
+		{Profile{Manufacturer: "^Samsung", ModelNumber: "^AllShare"}, 3},
+		{Profile{Manufacturer: "^Samsung"}, 2},
+		{Profile{Manufacturer: "^Samsung", ModelNumber: "^X"}, 0},
+		{Profile{UserAgent: "SEC_HHP_"}, 1},
+	} {
+		if err := c.p.compileMatch(); err != nil {
+			t.Fatal(err)
+		}
+		if got := c.p.specificity("SEC_HHP_[TV]", tv); got != c.want {
+			t.Errorf("%+v: %d, want %d", c.p, got, c.want)
+		}
+	}
+}

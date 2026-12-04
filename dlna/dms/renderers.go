@@ -30,6 +30,7 @@ type DeviceDescription struct {
 	DeviceType   string
 	Manufacturer string
 	ModelName    string
+	ModelNumber  string
 	FriendlyName string
 }
 
@@ -39,6 +40,8 @@ func (d DeviceDescription) field(name string) string {
 		return d.Manufacturer
 	case "ModelName":
 		return d.ModelName
+	case "ModelNumber":
+		return d.ModelNumber
 	case "FriendlyName":
 		return d.FriendlyName
 	}
@@ -158,7 +161,7 @@ func (rs *renderers) fetch(ip, location string, e *deviceEntry) {
 			level = slog.LevelInfo
 		}
 		rs.logger.Log(context.Background(), level, "device", "ip", ip, "type", d.DeviceType,
-			"manufacturer", d.Manufacturer, "model_name", d.ModelName, "friendly_name", d.FriendlyName, "udn", d.UDN)
+			"manufacturer", d.Manufacturer, "model_name", d.ModelName, "model_number", d.ModelNumber, "friendly_name", d.FriendlyName, "udn", d.UDN)
 	}
 }
 
@@ -177,6 +180,7 @@ func (rs *renderers) readDescription(location string) (DeviceDescription, error)
 			FriendlyName string `xml:"friendlyName"`
 			Manufacturer string `xml:"manufacturer"`
 			ModelName    string `xml:"modelName"`
+			ModelNumber  string `xml:"modelNumber"`
 			UDN          string `xml:"UDN"`
 		} `xml:"device"`
 	}
@@ -190,6 +194,7 @@ func (rs *renderers) readDescription(location string) (DeviceDescription, error)
 		DeviceType:   t(root.Device.DeviceType),
 		Manufacturer: t(root.Device.Manufacturer),
 		ModelName:    t(root.Device.ModelName),
+		ModelNumber:  t(root.Device.ModelNumber),
 		FriendlyName: t(root.Device.FriendlyName),
 	}, nil
 }
