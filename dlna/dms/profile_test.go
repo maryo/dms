@@ -39,35 +39,35 @@ func TestLoadProfiles(t *testing.T) {
 		"generic.json":  `{"PreferredSubtitleLanguages": ["eng"], "MaxTracks": 99, "TranscodeSeek": "bytes"}`,
 		"generic2.json": `{"MaxTracks": 1}`,
 		"broken.json":   `{"UserAgent": "x", "Video": []}`,
-		"both.json":     `{"UserAgent": "x", "IP": "1.2.3.4"}`,
-		"priority.json": `{"Priority": 3, "UUID": "a"}`,
+		"both.json":     `{"UserAgent": "x", "Ip": "1.2.3.4"}`,
+		"priority.json": `{"Priority": 3, "Uuid": "a"}`,
 		"array.json":    `[{"MaxTracks": 1}]`,
 		"named.json":    `{"Name": "x"}`,
 		"My TVs.json":   `{"MaxTracks": 2, "UserAgent": "y"}`,
 	})
 	ps, err := LoadProfiles(dir, json.RawMessage(`{
 		"All": {"PreferredSubtitleLanguages": ["cze"], "MaxTracks": 30},
-		"Kids": {"UUID": "uuid:ABC", "PreferredSubtitleLanguages": ["deu"]},
-		"Kids again": {"IP": "10.0.0.5", "MaxTracks": 7},
-		"Kids twice": {"UUID": "abc"},
+		"Kids": {"Uuid": "uuid:ABC", "PreferredSubtitleLanguages": ["deu"]},
+		"Kids again": {"Ip": "10.0.0.5", "MaxTracks": 7},
+		"Kids twice": {"Uuid": "abc"},
 		"My TVs": {"UserAgent": "z"},
 		"Models": {"ModelName": "^UE", "PlainSubtitles": false},
 		"Mine too": {"TranscodeSeek": "time"},
-		"Both": {"UUID": "y", "IP": "1.2.3.4"},
-		"Bad IP": {"IP": "tv.local"}
+		"Both": {"Uuid": "y", "Ip": "1.2.3.4"},
+		"Bad IP": {"Ip": "tv.local"}
 	}`))
 	for _, want := range []string{
 		`generic2.json: profile "generic2": "generic" has no selectors either`,
 		`broken.json: json: unknown field "Video"`,
-		`both.json: UUID or IP with other selectors`,
-		`priority.json: UUID or IP with other selectors`,
+		`both.json: Uuid or Ip with other selectors`,
+		`priority.json: Uuid or Ip with other selectors`,
 		`array.json: an array`,
 		`named.json: json: unknown field "Name"`,
 		`config Profiles: profile "My TVs": one of the same name in`,
 		`config Profiles: profile "Mine too": "All" has no selectors either`,
 		`config Profiles: profile "Kids twice": "Kids" is for the same device`,
-		`both UUID and IP`,
-		`IP "tv.local": not an IP address`,
+		`both Uuid and Ip`,
+		`Ip "tv.local": not an IP address`,
 	} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("error %v, want %s", err, want)
@@ -118,8 +118,8 @@ func TestProfileFor(t *testing.T) {
 		"f-series.json":  `{"ModelName": "^UE\\d\\dF", "MaxTracks": 5}`,
 	})
 	ps, err := LoadProfiles(dir, json.RawMessage(`{
-		"Bedroom": {"UUID": "uuid:0AF0", "PreferredSubtitleLanguages": ["a"]},
-		"Kids": {"IP": "10.0.0.9", "PreferredSubtitleLanguages": ["b"]}
+		"Bedroom": {"Uuid": "uuid:0AF0", "PreferredSubtitleLanguages": ["a"]},
+		"Kids": {"Ip": "10.0.0.9", "PreferredSubtitleLanguages": ["b"]}
 	}`))
 	if err != nil {
 		t.Fatal(err)

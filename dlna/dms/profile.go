@@ -24,7 +24,7 @@ import (
 // (supplied, or imported) and in the config (the user's own), all alike:
 // settings, and selectors saying which devices they are for: all (none), a
 // kind of device (a brand, a series, a model: UserAgent, Manufacturer,
-// ModelName, FriendlyName), or one device (UUID or IP). How they make up
+// ModelName, FriendlyName), or one device (Uuid or Ip). How they make up
 // the Profile of a device: see LoadProfiles.
 type Profile struct {
 	// The names of the profiles it is of (see LoadProfiles), for logs and
@@ -47,8 +47,9 @@ type Profile struct {
 	Priority int `json:",omitempty"`
 	// For one device: its UUID (the UDN of its device description,
 	// "uuid:..."), or its IP address; one of them, and no other selector.
-	UUID string `json:",omitempty"`
-	IP   string `json:",omitempty"`
+	// Named as the config's other settings (AllowedIps).
+	UUID string `json:"Uuid,omitempty"`
+	IP   string `json:"Ip,omitempty"`
 
 	// The most tracks in one Matroska file; files with more are served with
 	// fewer subtitle tracks (see package tracklimit). 0 for no limit.
@@ -263,7 +264,7 @@ type Profiles struct {
 type profilePlace struct {
 	all     *profileEntry   // without selectors
 	kinds   []*profileEntry // with selectors of a kind, in order
-	devices []*profileEntry // with UUID or IP
+	devices []*profileEntry // with Uuid or Ip
 }
 
 // profileEntry is a profile as read.
@@ -274,7 +275,7 @@ type profileEntry struct {
 }
 
 // selectors are the settings saying which devices a profile is for.
-var selectors = []string{"UserAgent", "Manufacturer", "ModelName", "FriendlyName", "Priority", "UUID", "IP"}
+var selectors = []string{"UserAgent", "Manufacturer", "ModelName", "FriendlyName", "Priority", "Uuid", "Ip"}
 
 // profileNameSeparator separates the names of the profiles of a Profile in
 // its Name.
@@ -289,12 +290,12 @@ const profileNameSeparator = " + "
 //
 // A device gets, of each place, the folder's then the config's, the
 // profile without selectors, the profile of its kind, its own profile
-// (UUID or IP): each over the ones before, setting by setting. Of the
+// (Uuid or Ip): each over the ones before, setting by setting. Of the
 // profiles of its kind matching it, the most specific applies (matching
 // its device description by ModelName or FriendlyName, over by
 // Manufacturer alone, over matching its User-Agent), of those the one
 // of the highest Priority, of those the first (and that is logged); its
-// own by UUID over its own by IP.
+// own by Uuid over its own by Ip.
 func LoadProfiles(dir string, config json.RawMessage) (*Profiles, error) {
 	var errs []error
 	ps := &Profiles{byName: map[string]*profileEntry{}}
@@ -426,13 +427,13 @@ func newProfileEntry(name string, o map[string]any) (*profileEntry, error) {
 	one := e.p.UUID != "" || e.p.IP != ""
 	switch {
 	case e.p.UUID != "" && e.p.IP != "":
-		return nil, errors.New("both UUID and IP: one device by one of them")
+		return nil, errors.New("both Uuid and Ip: one device by one of them")
 	case one && (len(e.p.match) > 0 || e.p.Priority != 0):
-		return nil, errors.New("UUID or IP with other selectors: a profile is for one device or for a kind")
+		return nil, errors.New("Uuid or Ip with other selectors: a profile is for one device or for a kind")
 	case e.p.Priority != 0 && len(e.p.match) == 0:
 		return nil, errors.New("Priority without UserAgent, Manufacturer, ModelName or FriendlyName: it orders profiles of a kind")
 	case e.p.IP != "" && net.ParseIP(e.p.IP) == nil:
-		return nil, fmt.Errorf("IP %q: not an IP address", e.p.IP)
+		return nil, fmt.Errorf("Ip %q: not an IP address", e.p.IP)
 	}
 	e.p.UUID = normalizeUUID(e.p.UUID)
 	if ip := net.ParseIP(e.p.IP); ip != nil {
