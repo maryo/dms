@@ -157,14 +157,17 @@ func (t TranscodeSettings) enabled() bool {
 }
 
 // transcodeContainer is ffprobe's name of what the profile's transcodes are
-// made into: Matroska, with all the video's subtitles, when the renderer
-// plays it (see Supported) and seeks by time (a Matroska file's size isn't
-// known before it is made); else MPEG-TS, which DLNA renderers play.
+// made into (see TranscodeSettings.Container): "mpegts" or "matroska"
+// (others are wrong).
 func (p *Profile) transcodeContainer() string {
-	if !p.seeksByBytes() && slices.ContainsFunc(p.Supported, func(f SupportedFormat) bool { return f.inContainers("matroska") }) {
-		return "matroska"
+	c := strings.ToLower(p.Transcode.Container)
+	if a, ok := containerAliases[c]; ok {
+		c = a
 	}
-	return "mpegts"
+	if c == "" {
+		c = "mpegts"
+	}
+	return c
 }
 
 // planTranscode says whether the video at path needs transcoding for the

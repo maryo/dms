@@ -78,6 +78,13 @@ type Profile struct {
 
 // TranscodeSettings are how a profile's transcodes are made.
 type TranscodeSettings struct {
+	// What transcodes are made into: "mpegts" (the default; "ts"), which
+	// DLNA renderers play, or "matroska" ("mkv"), with all the video's
+	// subtitles (see matroska.go), for renderers known to play Matroska made
+	// as it is sent (VLC doesn't: it looks for the index at the end) and to
+	// seek by time. Not with SeekByBytes: a Matroska file's size isn't
+	// known before it is made.
+	Container string `json:",omitempty"`
 	// false: nothing transcoded for the renderer, though it doesn't play
 	// it (as NoTranscode for the server). Default true.
 	Enabled *bool `json:",omitempty"`
@@ -242,6 +249,12 @@ func (p *Profile) specificity(userAgent string, devices []DeviceDescription) int
 
 func (p *Profile) validate() error {
 	var errs []error
+	switch c := p.transcodeContainer(); {
+	case c != "mpegts" && c != "matroska":
+		errs = append(errs, fmt.Errorf("Transcode Container %q: not \"mpegts\" or \"matroska\"", p.Transcode.Container))
+	case c == "matroska" && p.Transcode.SeekByBytes:
+		errs = append(errs, errors.New("Transcode Container \"matroska\" with SeekByBytes: Matroska seeks by time"))
+	}
 	switch strings.ToLower(p.Transcode.BurnInSubtitles) {
 	case "", "none", "image", "all":
 	default:
