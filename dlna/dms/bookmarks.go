@@ -6,23 +6,43 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Bookmarks are where renderers stopped playing videos (Samsung TVs send
 // X_SetBookmark and resume from the position given back in sec:dcmInfo),
-// kept in a JSON file: object path → seconds.
+// each renderer's own, by its UUID (the UDN of its UPnP device
+// description), kept in a JSON file. The file also keeps which renderer
+// was last at each IP address: after dms starts, a renderer is known by
+// its address before its description is read again.
 type Bookmarks struct {
 	path string
 	// Positions under this (stopped right at the start, or played to the
 	// end) remove the bookmark.
 	minSeconds int
 	mu         sync.Mutex
-	pos        map[string]int
+	file       bookmarksFile
+}
+
+type bookmarksFile struct {
+	// By UUID.
+	Devices map[string]*deviceBookmarks
+	// UUID by IP address.
+	Addresses map[string]string
+}
+
+type deviceBookmarks struct {
+	Name string `json:",omitempty"` // its friendly name, for reading the file
+	// Seconds by object path.
+	Positions map[string]int
 }
 
 // DefaultBookmarkMinSeconds is MiniDLNA's.
@@ -31,44 +51,102 @@ const DefaultBookmarkMinSeconds = 30
 // LoadBookmarks reads the bookmarks file, if there is one yet; positions
 // under minSeconds remove a bookmark.
 func LoadBookmarks(path string, minSeconds int) (*Bookmarks, error) {
-	b := &Bookmarks{path: path, minSeconds: minSeconds, pos: make(map[string]int)}
+	b := &Bookmarks{path: path, minSeconds: minSeconds}
 	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return b, nil
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	if err := json.Unmarshal(data, &b.pos); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+	if err == nil {
+		d := json.NewDecoder(strings.NewReader(string(data)))
+		d.DisallowUnknownFields()
+		if err := d.Decode(&b.file); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	if b.file.Devices == nil {
+		b.file.Devices = map[string]*deviceBookmarks{}
+	}
+	if b.file.Addresses == nil {
+		b.file.Addresses = map[string]string{}
 	}
 	return b, nil
 }
 
-// Get is the position in seconds; 0 for none.
-func (b *Bookmarks) Get(objectPath string) int {
-	if b == nil {
+// Get is the renderer's position in seconds; 0 for none.
+func (b *Bookmarks) Get(device, objectPath string) int {
+	if b == nil || device == "" {
 		return 0
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.pos[objectPath]
+	if d := b.file.Devices[device]; d != nil {
+		return d.Positions[objectPath]
+	}
+	return 0
 }
 
-// Set keeps the position and saves the file; positions under the minimum
-// remove the bookmark.
-func (b *Bookmarks) Set(objectPath string, seconds int) error {
+// Set keeps the renderer's position and saves the file; positions under
+// the minimum remove the bookmark.
+func (b *Bookmarks) Set(device, objectPath string, seconds int) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	d := b.file.Devices[device]
 	if seconds < b.minSeconds || seconds <= 0 {
-		if _, ok := b.pos[objectPath]; !ok {
+		if d == nil {
 			return nil
 		}
-		delete(b.pos, objectPath)
+		if _, ok := d.Positions[objectPath]; !ok {
+			return nil
+		}
+		delete(d.Positions, objectPath)
 	} else {
-		b.pos[objectPath] = seconds
+		if d == nil {
+			d = &deviceBookmarks{}
+			b.file.Devices[device] = d
+		}
+		if d.Positions == nil {
+			d.Positions = map[string]int{}
+		}
+		d.Positions[objectPath] = seconds
 	}
-	data, err := json.MarshalIndent(b.pos, "", "  ")
+	return b.save()
+}
+
+// device is the UUID of the renderer last at the address, "" if none.
+func (b *Bookmarks) device(ip string) string {
+	if b == nil {
+		return ""
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.file.Addresses[ip]
+}
+
+// remember notes the renderer at the address, and its name; saved when it
+// changes.
+func (b *Bookmarks) remember(ip, device, name string) {
+	if b == nil || device == "" {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	changed := b.file.Addresses[ip] != device
+	b.file.Addresses[ip] = device
+	d := b.file.Devices[device]
+	if d == nil {
+		d = &deviceBookmarks{}
+		b.file.Devices[device] = d
+	}
+	if name != "" && d.Name != name {
+		d.Name, changed = name, true
+	}
+	if changed {
+		b.save()
+	}
+}
+
+func (b *Bookmarks) save() error {
+	data, err := json.MarshalIndent(b.file, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -82,8 +160,46 @@ func (b *Bookmarks) Set(objectPath string, seconds int) error {
 	return os.Rename(tmp, b.path)
 }
 
-// setBookmark handles X_SetBookmark.
-func (me *contentDirectoryService) setBookmark(argsXML []byte) error {
+// deviceID is the UUID of the renderer making the request: of its device
+// description (the MediaRenderer's of those at its address), else of the
+// renderer last at its address; "" if unknown.
+func (s *Server) deviceID(r *http.Request) string {
+	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+	var devices []DeviceDescription
+	if s.renderers != nil {
+		devices = s.renderers.devices(ip)
+	}
+	if d, ok := mainDevice(devices); ok {
+		s.Bookmarks.remember(ip, d.UDN, d.FriendlyName)
+		return d.UDN
+	}
+	return s.Bookmarks.device(ip)
+}
+
+// mainDevice is the description of the renderer of those at an address:
+// the MediaRenderer, else the first by UDN, of those with a UDN.
+func mainDevice(devices []DeviceDescription) (DeviceDescription, bool) {
+	devices = slices.DeleteFunc(slices.Clone(devices), func(d DeviceDescription) bool { return d.UDN == "" })
+	if len(devices) == 0 {
+		return DeviceDescription{}, false
+	}
+	slices.SortFunc(devices, func(a, b DeviceDescription) int {
+		ra, rb := strings.Contains(a.DeviceType, ":MediaRenderer:"), strings.Contains(b.DeviceType, ":MediaRenderer:")
+		if ra != rb {
+			if ra {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.UDN, b.UDN)
+	})
+	return devices[0], true
+}
+
+// setBookmark handles X_SetBookmark: the position of the renderer asking.
+// A renderer not known yet is waited for a while: dms reads its
+// description.
+func (me *contentDirectoryService) setBookmark(argsXML []byte, r *http.Request) error {
 	var args struct {
 		ObjectID  string
 		PosSecond string
@@ -102,14 +218,23 @@ func (me *contentDirectoryService) setBookmark(argsXML []byte) error {
 	if me.Bookmarks == nil {
 		return nil
 	}
-	me.Logger.Info("bookmark", "path", obj.Path, "seconds", sec)
-	return me.Bookmarks.Set(obj.Path, sec)
+	device := me.deviceID(r)
+	for deadline := time.Now().Add(5 * time.Second); device == "" && time.Now().Before(deadline); {
+		time.Sleep(250 * time.Millisecond)
+		device = me.deviceID(r)
+	}
+	if device == "" {
+		me.Logger.Info("bookmark not kept: renderer unknown (no UPnP description)", "client", r.RemoteAddr, "path", obj.Path, "seconds", sec)
+		return nil
+	}
+	me.Logger.Info("bookmark", "device", device, "path", obj.Path, "seconds", sec)
+	return me.Bookmarks.Set(device, obj.Path, sec)
 }
 
-// dcmInfo is a video's sec:dcmInfo with its bookmark, as MiniDLNA gives it;
-// empty without one.
-func (me *contentDirectoryService) dcmInfo(objectPath, title string) string {
-	sec := me.Bookmarks.Get(objectPath)
+// dcmInfo is a video's sec:dcmInfo with the renderer's bookmark, as
+// MiniDLNA gives it; empty without one.
+func (me *contentDirectoryService) dcmInfo(device, objectPath, title string) string {
+	sec := me.Bookmarks.Get(device, objectPath)
 	if sec <= 0 {
 		return ""
 	}

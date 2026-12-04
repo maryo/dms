@@ -164,14 +164,21 @@ func (me *contentDirectoryService) cdsObjectDynamicStreamToUpnpavObject(cdsObjec
 	return
 }
 
+// browseClient is the renderer browsing.
+type browseClient struct {
+	profile *Profile
+	device  string // its UUID (see Server.deviceID), "" if unknown
+}
+
 // Turns the given entry and DMS host into a UPnP object. A nil object is
 // returned if the entry is not of interest.
 func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 	cdsObject object,
 	fileInfo fs.FileInfo,
 	host, userAgent string,
-	profile *Profile,
+	client *browseClient,
 ) (ret interface{}, err error) {
+	profile := client.profile
 	entryFilePath := cdsObject.FilePath()
 	ignored, err := me.IgnorePath(entryFilePath)
 	if err != nil {
@@ -326,7 +333,7 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 		})
 	}
 	if mimeType.IsVideo() {
-		item.SecDcmInfo = me.dcmInfo(cdsObject.Path, obj.Title)
+		item.SecDcmInfo = me.dcmInfo(client.device, cdsObject.Path, obj.Title)
 		if !me.NoTranscode && !transcoded {
 			item.Res = append(item.Res, transcodeResources(host, cdsObject.Path, resolution, resDuration)...)
 		}
@@ -367,7 +374,7 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 func (me *contentDirectoryService) readContainer(
 	o object,
 	host, userAgent string,
-	profile *Profile,
+	client *browseClient,
 ) (ret []interface{}, err error) {
 	sfis := sortableFileInfoSlice{
 		// TODO(anacrolix): Dig up why this special cast was added.
@@ -382,7 +389,7 @@ func (me *contentDirectoryService) readContainer(
 	}
 	for _, fi := range sfis.fileInfoSlice {
 		child := object{path.Join(o.Path, fi.Name()), me.RootObjectPath}
-		obj, err := me.cdsObjectToUpnpavObject(child, fi, host, userAgent, profile)
+		obj, err := me.cdsObjectToUpnpavObject(child, fi, host, userAgent, client)
 		if err != nil {
 			me.Logger.Info("error with object", "path", child.FilePath(), "error", err)
 			continue
@@ -419,9 +426,9 @@ func (me *contentDirectoryService) objectFromID(id string) (o object, err error)
 func (me *contentDirectoryService) Handle(action string, argsXML []byte, r *http.Request) ([][2]string, error) {
 	host := r.Host
 	userAgent := r.UserAgent()
-	var profile *Profile
+	var client *browseClient
 	if action == "Browse" {
-		profile = me.profileFor(r)
+		client = &browseClient{profile: me.profileFor(r), device: me.deviceID(r)}
 	}
 	switch action {
 	case "GetSystemUpdateID":
@@ -445,7 +452,7 @@ func (me *contentDirectoryService) Handle(action string, argsXML []byte, r *http
 		case "BrowseDirectChildren":
 			var objs []interface{}
 			if me.OnBrowseDirectChildren == nil {
-				objs, err = me.readContainer(obj, host, userAgent, profile)
+				objs, err = me.readContainer(obj, host, userAgent, client)
 			} else {
 				objs, err = me.OnBrowseDirectChildren(obj.Path, obj.RootObjectPath, host, userAgent)
 			}
@@ -488,7 +495,7 @@ func (me *contentDirectoryService) Handle(action string, argsXML []byte, r *http
 					}
 					return nil, err
 				}
-				ret, err = me.cdsObjectToUpnpavObject(obj, fileInfo, host, userAgent, profile)
+				ret, err = me.cdsObjectToUpnpavObject(obj, fileInfo, host, userAgent, client)
 			} else {
 				ret, err = me.OnBrowseMetadata(obj.Path, obj.RootObjectPath, host, userAgent)
 			}
@@ -530,7 +537,7 @@ func (me *contentDirectoryService) Handle(action string, argsXML []byte, r *http
 </Features>`},
 		}, nil
 	case "X_SetBookmark":
-		if err := me.setBookmark(argsXML); err != nil {
+		if err := me.setBookmark(argsXML, r); err != nil {
 			me.Logger.Info("X_SetBookmark", "error", err)
 			return nil, upnp.Errorf(upnp.ArgumentValueInvalidErrorCode, "%s", err.Error())
 		}
