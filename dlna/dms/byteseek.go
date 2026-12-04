@@ -14,8 +14,8 @@ import (
 	"github.com/anacrolix/dms/transcode"
 )
 
-// Transcodes seeking by bytes (Transcode SeekByBytes), for renderers that
-// seek only so (an older Samsung TV shows no time and no seek bar on a
+// Transcodes seeking by bytes (Transcode Format "ts-bytes"), for renderers
+// that seek only so (an older Samsung TV shows no time and no seek bar on a
 // transcode seeking by time): MPEG-TS at a constant rate, padded by the
 // muxer, so that its size is the rate times the duration and a byte offset
 // is a time, exactly. A byte range is served as ffmpeg's output from that
@@ -51,7 +51,7 @@ func (p *Profile) byteSeekPlan(plan transcodePlan) transcodePlan {
 
 // seeksByBytes says whether the profile's transcodes seek by bytes.
 func (p *Profile) seeksByBytes() bool {
-	return p.Transcode.SeekByBytes
+	return p.transcodeFormat() == "ts-bytes"
 }
 
 // muxRate is the constant rate (bits per second) of a byte-seeking

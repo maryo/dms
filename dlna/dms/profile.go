@@ -78,20 +78,20 @@ type Profile struct {
 
 // TranscodeSettings are how a profile's transcodes are made.
 type TranscodeSettings struct {
-	// What transcodes are made into: "mpegts" (the default; "ts"), which
-	// DLNA renderers play, or "matroska" ("mkv"), with all the video's
-	// subtitles (see matroska.go), for renderers known to play Matroska made
-	// as it is sent (VLC doesn't: it looks for the index at the end) and to
-	// seek by time. Not with SeekByBytes: a Matroska file's size isn't
-	// known before it is made.
-	Container string `json:",omitempty"`
+	// What transcodes are made as, and how renderers seek in them: "ts"
+	// (the default): MPEG-TS, which DLNA renderers play, seeking by time
+	// (DLNA's TimeSeekRange, as Windows Media Player, LG, Sony, newer
+	// Samsung TVs do); "ts-bytes": MPEG-TS at a constant rate, so that its
+	// size and the time at each byte are exact (the padding is sent too),
+	// for renderers that seek only by bytes; "mkv" (experimental):
+	// Matroska with all the video's subtitles (see matroska.go), seeking
+	// by time, for renderers known to play Matroska made as it is sent
+	// (mpv and Kodi do; VLC and Windows Media Player don't: they look for
+	// the index at the end).
+	Format string `json:",omitempty"`
 	// false: nothing transcoded for the renderer, though it doesn't play
 	// it (as NoTranscode for the server). Default true.
 	Enabled *bool `json:",omitempty"`
-	// For renderers that seek only by bytes: MPEG-TS at a constant rate, so
-	// that its size and the time at each byte are exact (the padding is
-	// sent too). Else DLNA time seeks (TimeSeekRange).
-	SeekByBytes bool `json:",omitempty"`
 	// The constant rate of transcodes seeking by bytes, Mb/s: fixed, or else
 	// so that the video, capped at the source's bitrate times the factor,
 	// gets three quarters of it, within the minimum and the maximum (the
@@ -249,11 +249,10 @@ func (p *Profile) specificity(userAgent string, devices []DeviceDescription) int
 
 func (p *Profile) validate() error {
 	var errs []error
-	switch c := p.transcodeContainer(); {
-	case c != "mpegts" && c != "matroska":
-		errs = append(errs, fmt.Errorf("Transcode Container %q: not \"mpegts\" or \"matroska\"", p.Transcode.Container))
-	case c == "matroska" && p.Transcode.SeekByBytes:
-		errs = append(errs, errors.New("Transcode Container \"matroska\" with SeekByBytes: Matroska seeks by time"))
+	switch p.transcodeFormat() {
+	case "ts", "ts-bytes", "mkv":
+	default:
+		errs = append(errs, fmt.Errorf("Transcode Format %q: not \"ts\", \"ts-bytes\" or \"mkv\"", p.Transcode.Format))
 	}
 	switch strings.ToLower(p.Transcode.BurnInSubtitles) {
 	case "", "none", "image", "all":

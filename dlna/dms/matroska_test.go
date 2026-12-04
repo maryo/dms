@@ -19,22 +19,18 @@ func TestMatroskaSubtitleArgs(t *testing.T) {
 	}
 }
 
-func TestTranscodeContainer(t *testing.T) {
-	for in, want := range map[string]string{"": "mpegts", "ts": "mpegts", "MKV": "matroska", "matroska": "matroska", "avi": "avi"} {
-		if got := (&Profile{Transcode: TranscodeSettings{Container: in}}).transcodeContainer(); got != want {
+func TestTranscodeFormat(t *testing.T) {
+	for in, want := range map[string]string{"": "mpegts", "ts": "mpegts", "ts-bytes": "mpegts", "MKV": "matroska"} {
+		if got := (&Profile{Transcode: TranscodeSettings{Format: in}}).transcodeContainer(); got != want {
 			t.Errorf("%q: %s, want %s", in, got, want)
 		}
 	}
-	for _, c := range []struct {
-		t   TranscodeSettings
-		bad bool
-	}{
-		{TranscodeSettings{Container: "mkv"}, false},
-		{TranscodeSettings{Container: "avi"}, true},
-		{TranscodeSettings{Container: "mkv", SeekByBytes: true}, true},
-	} {
-		if err := (&Profile{Transcode: c.t}).validate(); (err != nil) != c.bad {
-			t.Errorf("%+v: %v", c.t, err)
+	for in, bad := range map[string]bool{"": false, "ts-bytes": false, "mkv": false, "matroska": true, "avi": true} {
+		if err := (&Profile{Transcode: TranscodeSettings{Format: in}}).validate(); (err != nil) != bad {
+			t.Errorf("%q: %v", in, err)
 		}
+	}
+	if !(&Profile{Transcode: TranscodeSettings{Format: "ts-bytes"}}).seeksByBytes() || (&Profile{}).seeksByBytes() {
+		t.Error("seeksByBytes")
 	}
 }

@@ -53,8 +53,8 @@ const profileTranscode = "profile"
 
 // profileTranscodeResource is the res of the transcode for the profile,
 // the only one: renderers take what they like of those listed. It seeks by
-// time, or by bytes for profiles with Transcode SeekByBytes (then size and
-// rate are its exact size and constant rate).
+// time, or by bytes for profiles with Transcode Format "ts-bytes" (then
+// size and rate are its exact size and constant rate).
 func profileTranscodeResource(host string, query url.Values, p *Profile, plan transcodePlan, resolution, duration string, size, rate int64) upnpav.Resource {
 	q := url.Values{}
 	for k, v := range query {
@@ -156,18 +156,22 @@ func (t TranscodeSettings) enabled() bool {
 	return t.Enabled == nil || *t.Enabled
 }
 
+// transcodeFormat is the profile's Transcode Format: "ts" (the default),
+// "ts-bytes" or "mkv" (others are wrong).
+func (p *Profile) transcodeFormat() string {
+	if p.Transcode.Format == "" {
+		return "ts"
+	}
+	return strings.ToLower(p.Transcode.Format)
+}
+
 // transcodeContainer is ffprobe's name of what the profile's transcodes are
-// made into (see TranscodeSettings.Container): "mpegts" or "matroska"
-// (others are wrong).
+// made into: "matroska" or "mpegts".
 func (p *Profile) transcodeContainer() string {
-	c := strings.ToLower(p.Transcode.Container)
-	if a, ok := containerAliases[c]; ok {
-		c = a
+	if p.transcodeFormat() == "mkv" {
+		return "matroska"
 	}
-	if c == "" {
-		c = "mpegts"
-	}
-	return c
+	return "mpegts"
 }
 
 // planTranscode says whether the video at path needs transcoding for the

@@ -64,7 +64,7 @@ func TestProfileMuxRate(t *testing.T) {
 	if got := (&Profile{Transcode: TranscodeSettings{VideoRateFactor: 3, MuxRateMinMbps: 2}}).muxRate(transcodePlan{bitrate: 2e6}); got != 8e6 {
 		t.Errorf("profile's factor and minimum: %d", got)
 	}
-	bytes := &Profile{Transcode: TranscodeSettings{SeekByBytes: true}}
+	bytes := &Profile{Transcode: TranscodeSettings{Format: "ts-bytes"}}
 	if got := bytes.byteSeekPlan(transcodePlan{audio: 1, transcodeAudio: true}); !got.transcodeVideo || !got.transcodeAudio {
 		t.Errorf("seeking by bytes: everything transcoded, %+v", got)
 	}
