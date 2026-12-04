@@ -247,7 +247,8 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 		resDuration   string
 	)
 	if !me.NoProbe {
-		ffInfo, probeErr := me.ffmpegProbe(entryFilePath)
+		var probeErr error
+		ffInfo, probeErr = me.ffmpegProbe(entryFilePath)
 		switch probeErr {
 		case nil:
 			if ffInfo != nil {
@@ -327,6 +328,7 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 				}.Encode(),
 			}).String(),
 			ProtocolInfo: "http-get:*:image/jpeg:" + thumbnailContentFeatures,
+			Resolution:   thumbnailResolution(ffInfo, thumbnailSize),
 		})
 	}
 	ret = item
