@@ -29,9 +29,12 @@ import (
 // all, over them those of the kind it is (one profile: see Priority), over
 // them those of the renderer (see LoadProfiles).
 type Profile struct {
+	// A name for people (logs), optional: profiles are known by where they
+	// are ("samsung.json", "config Profiles[2]").
+	Name string `json:",omitempty"`
 	// Which profiles it is of, for the URLs of what its renderer is
 	// offered (see Profiles.build).
-	Name string `json:"-"`
+	id string
 	// The kind of renderers it is for.
 	Match ProfileMatch `json:",omitzero"`
 	// Of the profiles of a kind matching a renderer, the one of the highest
@@ -258,13 +261,21 @@ type Profiles struct {
 
 // profileEntry is a profile as read.
 type profileEntry struct {
-	id       string         // where it is: "samsung.json", "config.json Profiles[2]"
-	settings map[string]any // without Match, Priority, Device
+	id       string         // where it is: "samsung.json", "config Profiles[2]"
+	settings map[string]any // without Name, Match, Priority, Device
 	p        Profile
 }
 
+// String is the profile for people: its name and where it is.
+func (e *profileEntry) String() string {
+	if e.p.Name != "" {
+		return e.p.Name + " (" + e.id + ")"
+	}
+	return e.id
+}
+
 // selectors are the settings saying which renderers a profile is for.
-var selectors = []string{"Match", "Priority", "Device"}
+var selectors = []string{"Name", "Match", "Priority", "Device"}
 
 // profileIDSeparator separates the ids of the profiles of a Profile in its
 // Name.
@@ -353,13 +364,13 @@ func LoadProfiles(dir string, config []json.RawMessage) (*Profiles, error) {
 // Log logs the profiles loaded.
 func (ps *Profiles) Log(logger *slog.Logger) {
 	for _, e := range ps.all {
-		logger.Info("profile", "id", e.id, "for", "all renderers")
+		logger.Info("profile", "profile", e, "for", "all renderers")
 	}
 	for _, e := range ps.kinds {
-		logger.Info("profile", "id", e.id, "match", e.p.Match, "priority", e.p.Priority)
+		logger.Info("profile", "profile", e, "match", e.p.Match, "priority", e.p.Priority)
 	}
 	for _, e := range ps.devices {
-		logger.Info("profile", "id", e.id, "device", e.p.Device)
+		logger.Info("profile", "profile", e, "device", e.p.Device)
 	}
 }
 
@@ -395,7 +406,7 @@ func newProfileEntry(id string, o map[string]any) (*profileEntry, error) {
 // of its kind's (nil for none), of its own (in order, the latter over the
 // former).
 func (ps *Profiles) build(kind *profileEntry, devices []*profileEntry) *Profile {
-	var ids []string
+	var ids, names []string
 	settings := map[string]any{}
 	for _, e := range ps.all {
 		settings = mergeJSON(settings, e.settings)
@@ -403,22 +414,23 @@ func (ps *Profiles) build(kind *profileEntry, devices []*profileEntry) *Profile 
 	for _, e := range append([]*profileEntry{kind}, devices...) {
 		if e != nil {
 			ids = append(ids, e.id)
+			names = append(names, e.String())
 			settings = mergeJSON(settings, e.settings)
 		}
 	}
-	name := strings.Join(ids, profileIDSeparator)
-	if v, ok := ps.built.Load(name); ok {
+	id := strings.Join(ids, profileIDSeparator)
+	if v, ok := ps.built.Load(id); ok {
 		return v.(*Profile)
 	}
 	p := &Profile{}
 	decodeProfile(settings, p) // each checked when loaded
-	p.Name = name
-	v, _ := ps.built.LoadOrStore(name, p)
+	p.id, p.Name = id, strings.Join(names, profileIDSeparator)
+	v, _ := ps.built.LoadOrStore(id, p)
 	return v.(*Profile)
 }
 
-// byName is the Profile of the Name, nil for none.
-func (ps *Profiles) byName(name string) *Profile {
+// byID is the Profile of the id, nil for none.
+func (ps *Profiles) byID(name string) *Profile {
 	if name == "" {
 		return ps.Default
 	}
@@ -536,7 +548,7 @@ func (s *Server) profileFor(r *http.Request) *Profile {
 		devices = s.renderers.devices(client)
 	}
 	p := ps.forRenderer(r.UserAgent(), client, devices)
-	if prev, ok := s.clientProfiles.Swap(client, p.Name); !ok || prev != p.Name {
+	if prev, ok := s.clientProfiles.Swap(client, p.id); !ok || prev != p.id {
 		name := p.Name
 		if name == "" {
 			name = "(for all)"
@@ -594,7 +606,7 @@ func (s *Server) mimeTypeFor(p *Profile, path string, t mimeType) string {
 // for all renderers for none or one unknown.
 func (s *Server) profileByName(name string) *Profile {
 	ps := s.profiles()
-	if p := ps.byName(name); p != nil {
+	if p := ps.byID(name); p != nil {
 		return p
 	}
 	return ps.Default

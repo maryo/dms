@@ -296,10 +296,10 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 		Res: make([]upnpav.Resource, 0, 2+len(transcodes)),
 	}
 	resQuery := url.Values{"path": {cdsObject.Path}}
-	if profile.Name != "" && (mimeType.IsVideo() || mimeType.IsAudio()) {
+	if profile.id != "" && (mimeType.IsVideo() || mimeType.IsAudio()) {
 		// The renderer may not send its User-Agent when it fetches the
 		// file, so the profile goes in the URL.
-		resQuery.Set("profile", profile.Name)
+		resQuery.Set("profile", profile.id)
 	}
 	// For a renderer whose profile says it doesn't play the file, only the
 	// transcode: offered the file too, an older Samsung TV took the file,
