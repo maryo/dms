@@ -238,5 +238,6 @@ func (me *contentDirectoryService) dcmInfo(device, objectPath, title string) str
 	if sec <= 0 {
 		return ""
 	}
+	me.Logger.Info("bookmark offered", "device", device, "path", objectPath, "seconds", sec)
 	return fmt.Sprintf("CREATIONDATE=0,FOLDER=%s,BM=%d", title, sec)
 }
