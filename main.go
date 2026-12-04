@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/nfnt/resize"
+	"github.com/tailscale/hujson"
 
 	"github.com/anacrolix/dms/dlna/dms"
 	"github.com/anacrolix/dms/rrcache"
@@ -55,15 +56,18 @@ type dmsConfig struct {
 	TranscodeLogPattern string
 }
 
+// load reads the JSON config file: JSON with comments (// and /* */) and
+// trailing commas allowed, as JSONC or HuJSON.
 func (config *dmsConfig) load(configPath string) {
-	file, err := os.Open(configPath)
+	data, err := os.ReadFile(configPath)
 	if err != nil {
 		slog.Info("config error", "config_file", configPath, "error", err)
 		return
 	}
-	defer file.Close()
-	decoder := json.NewDecoder(file)
-	err = decoder.Decode(&config)
+	data, err = hujson.Standardize(data)
+	if err == nil {
+		err = json.Unmarshal(data, &config)
+	}
 	if err != nil {
 		slog.Info("config error", "error", err)
 		return
