@@ -2,6 +2,7 @@ package dlna
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -53,10 +54,19 @@ func (cf ContentFeatures) String() (ret string) {
 	return strings.Join(params, ";")
 }
 
+// ParseNPTTime parses a DLNA npt time: hh:mm:ss[.mmm], or seconds
+// ("12", "12.5"), which the DLNA guidelines allow as well.
 func ParseNPTTime(s string) (time.Duration, error) {
+	if !strings.Contains(s, ":") {
+		sec, err := strconv.ParseFloat(s, 64)
+		if err != nil || sec < 0 {
+			return -1, fmt.Errorf("invalid npt time: %s", s)
+		}
+		return time.Duration(sec * float64(time.Second)), nil
+	}
 	var h, m, sec, ms time.Duration
 	n, err := fmt.Sscanf(s, "%d:%2d:%2d.%3d", &h, &m, &sec, &ms)
-	if err != nil {
+	if err != nil && n < 3 { // without the milliseconds: EOF after 3
 		return -1, err
 	}
 	if n < 3 {
