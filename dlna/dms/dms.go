@@ -945,7 +945,7 @@ func (server *Server) initMux(mux *http.ServeMux) {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			w.Header().Set("Content-Type", string(mimeType))
+			w.Header().Set("Content-Type", server.profileByName(r.URL.Query().Get("profile")).mimeType(mimeType))
 			w.Header().Set("Content-Disposition", "attachment; filename="+strconv.Quote(path.Base(filePath)))
 			if r.Header.Get("getContentFeatures.dlna.org") != "" {
 				w.Header().Set(dlna.ContentFeaturesDomain, dlna.ContentFeatures{

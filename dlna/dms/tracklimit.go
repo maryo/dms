@@ -25,6 +25,10 @@ type Profile struct {
 	// Whether to transcode what it doesn't play (see Video, Audio): set,
 	// it overrides the server's Transcode.
 	Transcode *bool `json:",omitempty"`
+	// MIME types to give for others, e.g. {"video/mp2t": "video/mpeg"}:
+	// an older Samsung TV won't play MPEG-TS files offered as video/mp2t,
+	// which isn't among the types it takes.
+	MimeTypes map[string]string `json:",omitempty"`
 	// How its transcodes seek: "time" (the default: DLNA time seeks,
 	// TimeSeekRange) or "bytes", for renderers that seek only by bytes:
 	// MPEG-TS at a constant rate, so that its size and the time at each
@@ -102,4 +106,15 @@ func (s *Server) serveTrackLimited(w http.ResponseWriter, r *http.Request, path 
 	}
 	http.ServeContent(w, r, fi.Name(), fi.ModTime(), patched)
 	return true
+}
+
+// mimeType is the MIME type to give the profile's renderer for a file of
+// the type: as the profile's MimeTypes say, else as it is.
+func (p *Profile) mimeType(t mimeType) string {
+	if p != nil {
+		if m, ok := p.MimeTypes[string(t)]; ok && m != "" {
+			return m
+		}
+	}
+	return string(t)
 }
