@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -91,12 +92,26 @@ func (s *Server) subtitlesToBurnIn(videoPath string, streams []map[string]interf
 	return -1, nil
 }
 
+// DefaultBurnInTextSize is the height of burnt in text subtitles' letters,
+// in percent of the picture's height: libass's FontSize 22 (its 16 for
+// srt looked small on a TV).
+const DefaultBurnInTextSize = 22.0 / 288 * 100
+
+// burnInTextSize is the profile's BurnInTextSize, or the default.
+func (p *Profile) burnInTextSize() float64 {
+	if p.Transcode.BurnInTextSize > 0 {
+		return p.Transcode.BurnInTextSize
+	}
+	return DefaultBurnInTextSize
+}
+
 var vttClassTags = regexp.MustCompile(`</?c(?:\.[^<>]*)?>`)
 
-// subtitlesFilter is the ffmpeg filter drawing the text subtitles: libass's
-// subtitles filter reading them, as UTF-8 srt (or smi), from a file in
-// SubtitleCachePath (the system's temporary folder without it), made once.
-func (s *Server) subtitlesFilter(c caption) (string, error) {
+// subtitlesFilter is the ffmpeg filter drawing the text subtitles, their
+// letters textSize percent of the picture high: libass's subtitles filter
+// reading them, as UTF-8 srt (or smi), from a file in SubtitleCachePath
+// (the system's temporary folder without it), made once.
+func (s *Server) subtitlesFilter(c caption, textSize float64) (string, error) {
 	text, err := s.captionText(c)
 	if err != nil {
 		return "", err
@@ -122,16 +137,18 @@ func (s *Server) subtitlesFilter(c caption) (string, error) {
 			return "", err
 		}
 	}
-	return subtitlesFilterOf(file)
+	return subtitlesFilterOf(file, textSize)
 }
 
 // subtitlesFilterOf is the subtitles filter of the file: its name escaped
 // for the filter's options ("\", ":") and quoted for the filter graph.
-func subtitlesFilterOf(file string) (string, error) {
+func subtitlesFilterOf(file string, textSize float64) (string, error) {
 	name := filepath.ToSlash(file)
 	if strings.ContainsAny(name, "'\n") {
 		return "", fmt.Errorf("subtitles file %q: a name the filter can't take", file)
 	}
 	name = strings.NewReplacer(`\`, `\\`, ":", `\:`).Replace(name)
-	return "subtitles='filename=" + name + "'", nil
+	// libass's sizes are of a picture 288 high
+	fontSize := strconv.FormatFloat(textSize*288/100, 'f', 1, 64)
+	return "subtitles='filename=" + name + ":force_style=FontSize=" + fontSize + "'", nil
 }

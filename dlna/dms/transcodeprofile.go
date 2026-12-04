@@ -95,8 +95,10 @@ type transcodePlan struct {
 	bitrate              int64 // the file's, bits per second; 0 if unknown
 	// An image subtitle stream burnt into the video; -1 for none.
 	burnIn int
-	// Text subtitles burnt into the video; nil for none.
-	burnText *caption
+	// Text subtitles burnt into the video; nil for none. Their letters'
+	// height, in percent of the picture's.
+	burnText     *caption
+	burnTextSize float64
 }
 
 // burnsIn says whether subtitles are burnt into the video.
@@ -189,6 +191,7 @@ func (s *Server) planTranscode(path string, p *Profile) (plan transcodePlan, ok 
 	plan.transcodeVideo = !p.supports("mpegts", videoCodec, videoProfile, videoLevel, "")
 	plan.transcodeAudio = plan.audioCodec != "" && !p.supports("mpegts", "", "", 0, plan.audioCodec)
 	plan.remux = !plan.transcodeVideo && !plan.transcodeAudio
+	plan.burnTextSize = p.burnInTextSize()
 	if plan.burnIn, plan.burnText = s.subtitlesToBurnIn(path, info.Streams, p); plan.burnsIn() {
 		plan.transcodeVideo, plan.remux = true, false // drawn into it
 	}
@@ -218,7 +221,7 @@ func (s *Server) profileTranscodeArgs(path string, plan transcodePlan, start, le
 	var textFilter string
 	if plan.burnText != nil {
 		var err error
-		if textFilter, err = s.subtitlesFilter(*plan.burnText); err != nil {
+		if textFilter, err = s.subtitlesFilter(*plan.burnText, plan.burnTextSize); err != nil {
 			s.Logger.Error("subtitles not burnt in", "path", path, "error", err)
 		}
 	}

@@ -60,14 +60,14 @@ func TestImageSubtitleToBurnIn(t *testing.T) {
 
 func TestSubtitlesFilter(t *testing.T) {
 	for in, want := range map[string]string{
-		`/cache/burn-1.srt`:       `subtitles='filename=/cache/burn-1.srt'`,
-		`D:/floe-dlna/burn-1.srt`: `subtitles='filename=D\:/floe-dlna/burn-1.srt'`,
+		`/cache/burn-1.srt`:       `subtitles='filename=/cache/burn-1.srt:force_style=FontSize=22.0'`,
+		`D:/floe-dlna/burn-1.srt`: `subtitles='filename=D\:/floe-dlna/burn-1.srt:force_style=FontSize=22.0'`,
 	} {
-		if got, err := subtitlesFilterOf(in); err != nil || got != want {
+		if got, err := subtitlesFilterOf(in, DefaultBurnInTextSize); err != nil || got != want {
 			t.Errorf("%s: %s %v, want %s", in, got, err, want)
 		}
 	}
-	if _, err := subtitlesFilterOf("/it's.srt"); err == nil {
+	if _, err := subtitlesFilterOf("/it's.srt", 5); err == nil {
 		t.Error("a quote taken")
 	}
 }
@@ -77,8 +77,8 @@ func TestBurnInTextArgs(t *testing.T) {
 	files := fstest.MapFS{"v.cs.srt": {Data: []byte("1\r\n00:00:01,000 --> 00:00:02,000\r\n<i>Ahoj</i> <c.yellow>Jano</c>\r\n")}}
 	s := &Server{FS: files, SubtitleCachePath: dir, Logger: testLogger()}
 	c := caption{Path: "v.cs.srt", Format: "srt", Language: "cze"}
-	args := strings.Join(s.profileTranscodeArgs("/v.mkv", transcodePlan{video: 0, audio: 1, burnIn: -1, burnText: &c, transcodeVideo: true, transcodeAudio: true}, 601600*time.Millisecond, 0, 10e6), " ")
-	for _, want := range []string{"-copyts -ss 0:10:01.6 -i /v.mkv -filter_complex [0:0]subtitles='filename=" + filepath.ToSlash(dir) + "/burn-", ".srt'[out] -map [out] -map 0:1"} {
+	args := strings.Join(s.profileTranscodeArgs("/v.mkv", transcodePlan{video: 0, audio: 1, burnIn: -1, burnText: &c, burnTextSize: DefaultBurnInTextSize, transcodeVideo: true, transcodeAudio: true}, 601600*time.Millisecond, 0, 10e6), " ")
+	for _, want := range []string{"-copyts -ss 0:10:01.6 -i /v.mkv -filter_complex [0:0]subtitles='filename=" + filepath.ToSlash(dir) + "/burn-", ".srt:force_style=FontSize=22.0'[out] -map [out] -map 0:1"} {
 		if !strings.Contains(args, want) {
 			t.Errorf("no %q in\n%s", want, args)
 		}

@@ -105,6 +105,9 @@ type TranscodeSettings struct {
 	// renderers that show no subtitle files. Videos the renderer plays are
 	// not transcoded for it.
 	BurnInSubtitles string `json:",omitempty"`
+	// The height of burnt in text subtitles' letters, in percent of the
+	// picture's height (DefaultBurnInTextSize when 0).
+	BurnInTextSize float64 `json:",omitempty"`
 }
 
 // SupportedFormat is files a renderer plays: in one of the containers,
