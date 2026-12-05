@@ -26,17 +26,8 @@ An example with the settings commented out is `config.example.json`
 - A setting dms doesn't know is logged as an error and left out; the rest of
   the file still applies.
 - A setting in the file wins over the same flag.
-- `dms config` reads and changes the file, keeping its comments and layout
-  (as a settings program would), and refuses a setting dms wouldn't take:
-  - `dms config get` (all, as JSON), `dms config get FriendlyName`;
-  - `dms config set FriendlyName '"Home"'`, `dms config set
-    Profiles."All TVs".PreferredSubtitleLanguages '["cze", "eng"]'` (a JSON
-    value);
-  - `dms config unset BookmarkMinSeconds` (back to the default);
-  - `-config file` before `get`/`set`/`unset`: another file than
-    `config.json` beside dms.
-- Relative paths of `ProfilesPath`, `CachePath` and `BookmarksPath` are
-  relative to the config file's folder.
+- Relative paths of `DataPath`, `ProfilesPath`, `CachePath` and
+  `BookmarksPath` are relative to the config file's folder.
 
 ## Server settings
 
@@ -46,7 +37,7 @@ What to serve:
   top-level folders: a list (`["E:\\TV Shows", "E:\\Movies"]`, named as they
   are), or an object of folder and name, in its order
   (`{"/srv/tv": "TV", "/srv/films": ""}`, an empty name: as the folder is
-  named).
+  named). An empty list (`[]`) serves nothing.
 - `IgnoreHidden`, `IgnoreUnreadable`: leave out hidden or unreadable files
   and folders.
 - `IgnorePaths`: names of folders left out wherever they are
@@ -75,25 +66,30 @@ Media handling:
 - `ForceTranscodeTo`: serve every video as one of the generic transcodes
   (`chromecast`, `vp8`, `web`), for renderers that play nothing else.
 - `TranscodeLogPattern`: where ffmpeg's output of transcodes is written;
-  `[tsname]` is the item's name.
+  `[tsname]` is the item's name. Default: `log/[tsname]` in `DataPath`
+  (`~/.dms/log/[tsname]`).
 - `SubtitleFallbackCharset`: the character set of subtitle files that are
   neither UTF-8 nor UTF-16, e.g. `windows-1250` (see
   [Subtitles](#subtitles)).
 
 Files dms keeps:
 
+- `DataPath`: the folder dms keeps its data in. Default: `.dms` in the
+  user's home folder. In it, unless set apart below:
+  - `cache`: what dms makes once and keeps (`CachePath`);
+  - `bookmarks.json`: where renderers stopped playing (`BookmarksPath`);
+  - `devices.json`: the devices dms has seen: what they are, the profiles
+    they got, when they were last seen on the network and last connected.
+    A device not seen for 90 days is left out;
+  - `log`: transcode logs (`TranscodeLogPattern`).
 - `CachePath`: what dms makes once and keeps: ffprobe's results
-  (`ffprobe.json`), thumbnails, subtitles extracted from videos. Default:
-  `dms` in the user's cache folder (`%LOCALAPPDATA%\dms`,
-  `~/.cache/dms`). Its files are named after the videos (or subtitle
-  files) they are made from. Anything in it can be deleted; it is made
-  again.
+  (`ffprobe.json`), thumbnails, subtitles extracted from videos. Its files
+  are named after the videos (or subtitle files) they are made from.
+  Anything in it can be deleted; it is made again.
 - `FFprobeCachePath`: the ffprobe cache file, when not in `CachePath` (kept
   for configs from before `CachePath`).
 - `BookmarksPath`: where renderers stopped playing (see
-  [Bookmarks](#bookmarks)). Default: `dms/bookmarks.json` in the user's
-  config folder (`%APPDATA%`, `~/.config`). Not in the cache folder: it can't
-  be made again.
+  [Bookmarks](#bookmarks)).
 - `BookmarkMinSeconds`: positions under this remove the bookmark (default
   30).
 
@@ -318,41 +314,18 @@ Thumbnails of videos and pictures are made by ffmpeg and kept in
 
 ## Running as a service
 
-`dms service install` makes dms a service, with `config.json` beside dms
-(`-config` for another file, `-name` for another service name): started
-with the computer on Windows (install it as an administrator) and with
-other inits (as root), or with your session as a systemd user service
-(`loginctl enable-linger` starts it with the computer too). Then `dms service start`, `stop`,
-`restart`, `status` (running, stopped, not installed, unsupported) and
-`uninstall` (`dms service -start install` starts it at once too). On
-Windows the user who installed the service may start, stop and restart it
-without being an administrator; `dms service log` prints the service's last log lines (`-n`
-how many), `dms service devices` the devices it has seen, as JSON.
-
-dms keeps the devices it has seen in `devices.json` beside the config file:
-what they are, the profiles they got, and when they were last seen on the
-network and last connected. A device not seen for 90 days is left out.
-
-On Windows its log is in `dms.log` beside the config file (10 MB at most).
-On Linux dms logs to its output, as services do: systemd keeps it
-(`journalctl --user -u dms`); with OpenRC or SysV it is in
-`/var/log/dms.log`, rotated by logrotate (a rule in `/etc/logrotate.d`).
-With runit, s6 or daemontools, which `dms service` doesn't install for, a
-run script with `exec dms -config …` gives the log to their logger.
-
-Without a service, `dms background start` runs dms in the background
-until `dms background stop` or until the computer restarts (`restart`,
-`status` too). It logs to `dms.log` beside the config file and keeps its
-process ID in `dms.pid` there.
+dms logs to its output (standard error), as services do; it has no service
+code of its own. A service manager runs it and keeps its log: systemd (in
+its journal), or on Windows a service wrapper such as
+[WinSW](https://github.com/winsw/winsw) (in log files). The settings window
+installs it so.
 
 ## The settings window
 
 `dms-gui`, beside dms in the Linux and Windows releases, changes the most
 used settings (the server's name, folders, subtitle languages, a device's
-own settings) and starts, stops, installs and uninstalls dms as a
-service, or starts it in the background where it isn't one. It shows the
-devices dms has seen and its log. It changes `config.json` beside dms,
-keeping its comments. On Linux it adds itself to the desktop's menu.
+own settings), keeping the config file's comments. On Linux it adds itself
+to the desktop's menu.
 
 ## Windows
 

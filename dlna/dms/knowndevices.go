@@ -17,8 +17,8 @@ import (
 )
 
 // KnownDevices are the renderers dms saw on the network and the clients
-// that used it, kept in a JSON file for a settings GUI to show (dms service
-// devices): what they are, the profiles they got, when they were last seen
+// that used it, kept in a JSON file for a settings GUI to show: what they
+// are, the profiles they got, when they were last seen
 // and last connected. The file is written at most once a minute; devices
 // not seen for 90 days are dropped.
 type KnownDevices struct {

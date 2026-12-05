@@ -1,4 +1,4 @@
-package main
+package dmsconfig
 
 import (
 	"bytes"
@@ -8,17 +8,18 @@ import (
 	"github.com/anacrolix/dms/dlna/dms"
 )
 
-// mediaPaths is the config's Path: a folder whose content is served, or
+// MediaPaths is the config's Path: a folder whose content is served, or
 // folders served side by side as top level folders: a list (named as they
 // are) or an object of folder: name, in its order (an empty name: as the
-// folder is named).
-type mediaPaths struct {
+// folder is named). An empty list or object serves nothing (Roots empty,
+// not nil).
+type MediaPaths struct {
 	Single string
 	Roots  []dms.Root
 }
 
-func (m *mediaPaths) UnmarshalJSON(b []byte) error {
-	*m = mediaPaths{}
+func (m *MediaPaths) UnmarshalJSON(b []byte) error {
+	*m = MediaPaths{}
 	b = bytes.TrimSpace(b)
 	switch {
 	case bytes.HasPrefix(b, []byte("null")):
@@ -30,12 +31,14 @@ func (m *mediaPaths) UnmarshalJSON(b []byte) error {
 		if err := json.Unmarshal(b, &paths); err != nil {
 			return err
 		}
+		m.Roots = []dms.Root{}
 		for _, p := range paths {
 			m.Roots = append(m.Roots, dms.Root{Path: p})
 		}
 		return nil
 	case bytes.HasPrefix(b, []byte("{")):
 		// a map would lose the order
+		m.Roots = []dms.Root{}
 		d := json.NewDecoder(bytes.NewReader(b))
 		d.Token() // {
 		for d.More() {

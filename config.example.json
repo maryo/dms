@@ -29,9 +29,12 @@
   // Transcode nothing.
   // "NoTranscode": false,
 
-  // What dms makes once and keeps (default: dms in your cache folder);
-  // where TVs stopped playing (default: dms/bookmarks.json in your settings
-  // folder), and from how many seconds on.
+  // The folder dms keeps its data in (default: .dms in your home folder):
+  // what it makes once (cache), where TVs stopped playing
+  // (bookmarks.json), the devices it has seen (devices.json), transcode
+  // logs (log). The cache and the bookmarks can be elsewhere apart; and
+  // from how many seconds on a stop is kept.
+  // "DataPath": "",
   // "CachePath": "",
   // "BookmarksPath": "",
   // "BookmarkMinSeconds": 30,

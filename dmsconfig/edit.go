@@ -1,12 +1,10 @@
-package main
+package dmsconfig
 
 import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,115 +14,95 @@ import (
 	"github.com/anacrolix/dms/dlna/dms"
 )
 
-// configCommand is "dms config": reading and changing the config file as
-// a settings GUI does, keeping its comments and layout.
-//
-//	dms config [-config file] get [path]
-//	dms config [-config file] set <path> <JSON value>
-//	dms config [-config file] unset <path>
-//	dms config defaults [device]
-//
-// A path is setting names separated by dots, quoted when they hold a dot or
-// a space: Profiles."All TVs".PreferredSubtitleLanguages. get prints JSON
-// (without comments): the whole config, or the value at the path. set and
-// unset check the config they make as dms reads it, and leave the file as
-// it was when it is wrong. defaults prints the defaults a GUI shows that
-// depend on the computer, as JSON: {"FriendlyName": "dms: … on …"}; with
-// a device (its UDN or address, as dms service devices tells them), what
-// it gets without a profile of its own: {"Transcode": true,
-// "BurnInSubtitles": "image", "PreferredSubtitleLanguages": ["cze"]}.
-func configCommand(args []string, stdout io.Writer) error {
-	fs := flag.NewFlagSet("config", flag.ContinueOnError)
-	path := fs.String("config", defaultConfigPath(), "the config file")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	args = fs.Args()
-	if len(args) == 0 {
-		return errors.New("dms config get [path] | set <path> <JSON value> | unset <path> | defaults")
-	}
-	if args[0] == "defaults" && len(args) <= 2 {
-		var v any = map[string]string{"FriendlyName": dms.DefaultFriendlyName()}
-		if len(args) == 2 {
-			d, err := deviceDefaults(*path, args[1])
-			if err != nil {
-				return err
-			}
-			v = d
-		}
-		out, err := json.Marshal(v)
-		if err != nil {
-			return err
-		}
-		_, err = fmt.Fprintln(stdout, string(out))
-		return err
-	}
-	data, err := os.ReadFile(*path)
-	if errors.Is(err, os.ErrNotExist) {
-		data, err = []byte("{\n}\n"), nil // all defaults; made by the first setting
-	}
+// Get is the value at the path in the config (all of it for ""), as
+// indented JSON without comments. A path is setting names separated by
+// dots, quoted when they hold a dot or a space:
+// Profiles."All TVs".PreferredSubtitleLanguages.
+func Get(data []byte, path string) ([]byte, error) {
+	root, err := hujson.Parse(orEmpty(data))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	root, err := hujson.Parse(data)
-	if err != nil {
-		return fmt.Errorf("%s: %w", *path, err)
-	}
-	switch {
-	case args[0] == "get" && len(args) <= 2:
-		v := root
-		if len(args) == 2 {
-			keys, err := parseConfigPath(args[1])
-			if err != nil {
-				return err
-			}
-			found := findConfigValue(&root, keys)
-			if found == nil {
-				return fmt.Errorf("%s: not set", args[1])
-			}
-			v = *found
-		}
-		v = v.Clone()
-		v.Standardize()
-		var out bytes.Buffer
-		if err := json.Indent(&out, v.Pack(), "", "  "); err != nil {
-			return err
-		}
-		_, err = fmt.Fprintln(stdout, out.String())
-		return err
-	case args[0] == "set" && len(args) == 3, args[0] == "unset" && len(args) == 2:
-		keys, err := parseConfigPath(args[1])
+	v := &root
+	if path != "" {
+		keys, err := parseConfigPath(path)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if args[0] == "set" {
-			if !json.Valid([]byte(args[2])) {
-				return fmt.Errorf("%s: not a JSON value (a string is quoted: '\"text\"')", args[2])
-			}
-			err = setConfigValue(&root, keys, args[2], lineEnding(data))
-		} else {
-			err = unsetConfigValue(&root, keys)
+		if v = findConfigValue(&root, keys); v == nil {
+			return nil, fmt.Errorf("%s: not set", path)
 		}
-		if err != nil {
-			return err
-		}
-		out := root.Pack()
-		if err := checkConfig(out, filepath.Dir(*path)); err != nil {
-			return fmt.Errorf("not changed: %w", err)
-		}
-		tmp := *path + ".tmp"
-		if err := os.WriteFile(tmp, out, 0o644); err != nil {
-			return err
-		}
-		return os.Rename(tmp, *path)
 	}
-	return fmt.Errorf("dms config %s: get [path] | set <path> <JSON value> | unset <path> | defaults", strings.Join(args, " "))
+	c := v.Clone()
+	c.Standardize()
+	var out bytes.Buffer
+	if err := json.Indent(&out, c.Pack(), "", "  "); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
 }
 
-// deviceDefaults are the settings the device of the UDN or address gets
-// without a profile of its own (by Uuid or Ip), as dms with the config
-// would give them.
-func deviceDefaults(configPath, device string) (map[string]any, error) {
+// Set is the config with the JSON value at the path, objects made on the
+// way, comments and layout kept; an error when dms wouldn't take the
+// config it makes (see Check; dir is the config file's folder).
+func Set(data []byte, path, value, dir string) ([]byte, error) {
+	return change(data, path, dir, func(root *hujson.Value, keys []string) error {
+		if !json.Valid([]byte(value)) {
+			return fmt.Errorf("%s: not a JSON value (a string is quoted: '\"text\"')", value)
+		}
+		return setConfigValue(root, keys, value, lineEnding(data))
+	})
+}
+
+// Unset is the config without the setting at the path.
+func Unset(data []byte, path, dir string) ([]byte, error) {
+	return change(data, path, dir, unsetConfigValue)
+}
+
+func change(data []byte, path, dir string, f func(*hujson.Value, []string) error) ([]byte, error) {
+	data = orEmpty(data)
+	root, err := hujson.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := parseConfigPath(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := f(&root, keys); err != nil {
+		return nil, err
+	}
+	out := root.Pack()
+	if err := Check(out, dir); err != nil {
+		return nil, fmt.Errorf("not changed: %w", err)
+	}
+	return out, nil
+}
+
+// orEmpty is the config, {} for none yet (all defaults; made by the first
+// setting).
+func orEmpty(data []byte) []byte {
+	if len(bytes.TrimSpace(data)) == 0 {
+		return []byte("{\n}\n")
+	}
+	return data
+}
+
+// WriteFile writes the config file whole or not at all.
+func WriteFile(path string, data []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// DeviceDefaults are the settings the device of the UDN or address (as
+// the devices file has them) gets without a profile of its own (by Uuid or
+// Ip), as dms with the config of the file would give them:
+// {"Transcode": true, "BurnInSubtitles": "image",
+// "PreferredSubtitleLanguages": ["cze"]}.
+func DeviceDefaults(configPath, device string) (map[string]any, error) {
 	data, err := os.ReadFile(configPath)
 	if errors.Is(err, os.ErrNotExist) {
 		data, err = []byte("{}"), nil
@@ -132,12 +110,8 @@ func deviceDefaults(configPath, device string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	std, err := hujson.Standardize(data)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", configPath, err)
-	}
-	var c dmsConfig
-	if err := json.Unmarshal(std, &c); err != nil {
+	var c Config
+	if _, err := Parse(data, &c); err != nil {
 		return nil, fmt.Errorf("%s: %w", configPath, err)
 	}
 	// the config's profiles but those for one device
@@ -158,18 +132,12 @@ func deviceDefaults(configPath, device string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	profilesPath := c.ProfilesPath
-	if profilesPath == "" {
-		profilesPath = "profiles"
-	}
-	if !filepath.IsAbs(profilesPath) {
-		profilesPath = filepath.Join(filepath.Dir(configPath), profilesPath)
-	}
-	ps, err := dms.LoadProfiles(profilesPath, others)
+	l := c.Locate(configPath)
+	ps, err := dms.LoadProfiles(l.Profiles, others)
 	if err != nil {
 		return nil, err
 	}
-	known, err := dms.ReadKnownDevices(knownDevicesPath(configPath))
+	known, err := dms.ReadKnownDevices(l.Devices)
 	if err != nil {
 		return nil, err
 	}
@@ -193,36 +161,20 @@ func deviceDefaults(configPath, device string) (map[string]any, error) {
 	}, nil
 }
 
-// defaultConfigPath is config.json next to dms, as releases have it.
-func defaultConfigPath() string {
-	exe, err := os.Executable()
-	if err != nil {
-		return "config.json"
-	}
-	return filepath.Join(filepath.Dir(exe), "config.json")
-}
-
-// checkConfig says what is wrong with the config, as dms reads it: unknown
-// or ill-typed settings, wrong profiles.
-func checkConfig(data []byte, dir string) error {
+// Check says what is wrong with the config, as dms reads it: unknown or
+// ill-typed settings, wrong profiles (dir: the config file's folder).
+func Check(data []byte, dir string) error {
 	std, err := hujson.Standardize(bytes.Clone(data))
 	if err != nil {
 		return err
 	}
-	var c dmsConfig
+	var c Config
 	d := json.NewDecoder(bytes.NewReader(std))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&c); err != nil {
 		return err
 	}
-	profilesPath := c.ProfilesPath
-	if profilesPath == "" {
-		profilesPath = "profiles"
-	}
-	if !filepath.IsAbs(profilesPath) {
-		profilesPath = filepath.Join(dir, profilesPath)
-	}
-	_, err = dms.LoadProfiles(profilesPath, c.Profiles)
+	_, err = dms.LoadProfiles(c.Locate(filepath.Join(dir, "config.json")).Profiles, c.Profiles)
 	return err
 }
 

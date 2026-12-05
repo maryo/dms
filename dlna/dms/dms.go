@@ -319,7 +319,7 @@ type Server struct {
 	// it can't be told reliably which 8-bit one it is. Empty: sent as they are.
 	SubtitleFallbackCharset string
 	// Folders served side by side as top level folders, in this order,
-	// instead of RootObjectPath's content.
+	// instead of RootObjectPath's content; empty (not nil): none.
 	Roots []Root
 	roots *rootsFS
 	// Where renderers stopped playing; nil: not kept.
@@ -1036,7 +1036,7 @@ func (s *Server) initServices() (err error) {
 }
 
 func (srv *Server) Init() (err error) {
-	if srv.FS == nil && len(srv.Roots) > 0 {
+	if srv.FS == nil && srv.Roots != nil {
 		if srv.roots, err = newRootsFS(srv.Roots); err != nil {
 			return
 		}

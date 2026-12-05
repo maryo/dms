@@ -26,10 +26,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/tailscale/hujson"
 	xdraw "golang.org/x/image/draw"
 
 	"github.com/anacrolix/dms/dlna/dms"
+	"github.com/anacrolix/dms/dmsconfig"
 	"github.com/anacrolix/dms/rrcache"
 )
 
@@ -38,74 +38,19 @@ import (
 //go:embed "data/dms.png"
 var defaultIcon []byte
 
-type dmsConfig struct {
-	Path            mediaPaths
-	IfName          string
-	Http            string
-	FriendlyName    string
-	DeviceIcon      string
-	DeviceIconSizes []string
-	LogHeaders      bool
-	// The ffprobe cache file; default ffprobe.json in CachePath.
-	FFprobeCachePath    string
-	NoTranscode         bool
-	ForceTranscodeTo    string
-	NoProbe             bool
-	StallEventSubscribe bool
-	NotifyInterval      time.Duration
-	IgnoreHidden        bool
-	IgnoreUnreadable    bool
-	IgnorePaths         []string
-	AllowedIps          string       // Comma-separated IPs/CIDRs for JSON config
-	AllowedIpNets       []*net.IPNet `json:"-"` // Parsed IP networks, not directly from JSON
-	AllowDynamicStreams bool
-	TranscodeLogPattern string
-	// The user's own renderer profiles (see dms.Profile) by name, besides
-	// those in ProfilesPath.
-	Profiles json.RawMessage
-	// The folder of supplied or imported profiles (see dms.LoadProfiles),
-	// relative to the config file's (without one, to dms'); default
-	// "profiles".
-	ProfilesPath string
-	// The character set subtitle files are read in when they aren't UTF-8,
-	// nor UTF-16 (with a byte order mark or without), e.g. "windows-1250":
-	// it can't be told reliably which 8-bit one it is.
-	SubtitleFallbackCharset string
-	// The file keeping where renderers stopped playing videos, relative to
-	// the config file's. Default: dms/bookmarks.json in the user's config
-	// folder (os.UserConfigDir): not in CachePath, as it can't be made again.
-	BookmarksPath string
-	// Positions under this many seconds remove a bookmark (stopped right at
-	// the start, or played to the end).
-	BookmarkMinSeconds int
-	// The folder of what is kept once made: ffprobe's results (ffprobe.json,
-	// unless FFprobeCachePath is given), thumbnails, embedded subtitles of
-	// transcoded videos; relative to the config file's. Default: dms in the
-	// user's cache folder (os.UserCacheDir).
-	CachePath string
-}
+// dmsConfig is the config file's settings (see dmsconfig.Config).
+type dmsConfig = dmsconfig.Config
 
-// load reads the JSON config file: JSON with comments (// and /* */) and
-// trailing commas allowed, as JSONC or HuJSON.
-func (config *dmsConfig) load(configPath string) {
-	data, err := os.ReadFile(configPath)
-	if err != nil {
-		slog.Info("config error", "config_file", configPath, "error", err)
-		return
-	}
-	data, err = hujson.Standardize(data)
-	if err == nil {
+// loadConfig reads the JSON config file into config: JSON with comments
+// (// and /* */) and trailing commas allowed, as JSONC or HuJSON.
+func loadConfig(config *dmsConfig, configPath string) {
+	unknown, err := dmsconfig.Read(configPath, config)
+	if unknown != nil {
 		// settings misspelt, or no longer known, are said, then left out
-		d := json.NewDecoder(bytes.NewReader(data))
-		d.DisallowUnknownFields()
-		if err = d.Decode(&config); err != nil && strings.HasPrefix(err.Error(), "json: unknown field") {
-			slog.Error("config", "config_file", configPath, "error", err)
-			err = json.Unmarshal(data, &config)
-		}
+		slog.Error("config", "config_file", configPath, "error", unknown)
 	}
 	if err != nil {
 		slog.Error("config", "config_file", configPath, "error", err)
-		return
 	}
 }
 
@@ -120,9 +65,18 @@ var config = &dmsConfig{
 	ForceTranscodeTo: "",
 }
 
-// oldFFprobeCachePath is where the ffprobe cache was by default before
-// CachePath.
-func oldFFprobeCachePath() (path string) {
+// oldFFprobeCachePaths are where the ffprobe cache was by default before:
+// in the user's cache folder (before DataPath), in the home folder (before
+// CachePath).
+func oldFFprobeCachePaths() []string {
+	var paths []string
+	if dir, err := os.UserCacheDir(); err == nil {
+		paths = append(paths, filepath.Join(dir, "dms", "ffprobe.json"))
+	}
+	return append(paths, oldHomeFFprobeCachePath())
+}
+
+func oldHomeFFprobeCachePath() (path string) {
 	_user, err := user.Current()
 	if err != nil {
 		slog.Info("error getting current user", "error", err)
@@ -159,33 +113,6 @@ func (fc *fFprobeCache) Set(key interface{}, value interface{}) {
 }
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "service" {
-		if err := serviceCommand(os.Args[2:], os.Stdout); err != nil {
-			fmt.Fprintln(os.Stderr, "dms service:", err)
-			if isAccessDenied(err) {
-				os.Exit(5) // for a GUI: run it elevated
-			}
-			os.Exit(1)
-		}
-		return
-	}
-	if runAsService() {
-		return
-	}
-	if len(os.Args) > 1 && os.Args[1] == "background" {
-		if err := backgroundCommand(os.Args[2:], os.Stdout); err != nil {
-			fmt.Fprintln(os.Stderr, "dms background:", err)
-			os.Exit(1)
-		}
-		return
-	}
-	if len(os.Args) > 1 && os.Args[1] == "config" {
-		if err := configCommand(os.Args[2:], os.Stdout); err != nil {
-			fmt.Fprintln(os.Stderr, "dms config:", err)
-			os.Exit(1)
-		}
-		return
-	}
 	err := mainErr()
 	if err != nil {
 		slog.Error("error in main", "error", err)
@@ -202,17 +129,16 @@ func mainErr() error {
 	deviceIconSizes := flag.String("deviceIconSizes", strings.Join(config.DeviceIconSizes, ","), "comma separated list of icon sizes to advertise, eg 48,128,256. Use 48:512,128:512 format to force actual size.")
 	logHeaders := flag.Bool("logHeaders", config.LogHeaders, "log HTTP headers")
 	fFprobeCachePath := flag.String("fFprobeCachePath", "", "path to FFprobe cache file (default ffprobe.json in the cache folder)")
-	flag.StringVar(&config.CachePath, "cachePath", "", "folder to keep ffprobe's results, thumbnails and subtitles in once made (default dms in the user's cache folder)")
+	flag.StringVar(&config.CachePath, "cachePath", "", "folder to keep ffprobe's results, thumbnails and subtitles in once made (default cache in the data folder)")
 	configFilePath := flag.String("config", "", "json configuration file")
-	flag.BoolVar(&inBackground, "background", false, "run in the background, as dms background start has it (logs to dms.log, keeps dms.pid beside the config file)")
-	flag.BoolVar(&asService, "service", asService, "run as a service, as dms service install has it (on Windows: logs to dms.log beside the config file)")
-	flag.StringVar(&config.BookmarksPath, "bookmarksPath", "", "file to keep where renderers stopped playing videos, Samsung TVs resume from there (default dms/bookmarks.json in the user's config folder)")
+	flag.StringVar(&config.DataPath, "dataPath", "", "folder to keep dms's data in: the cache, bookmarks, the devices seen, transcode logs (default .dms in the home folder)")
+	flag.StringVar(&config.BookmarksPath, "bookmarksPath", "", "file to keep where renderers stopped playing videos, Samsung TVs resume from there (default bookmarks.json in the data folder)")
 	flag.StringVar(&config.ProfilesPath, "profilesPath", "", "folder of supplied or imported renderer profiles (default \"profiles\" beside the config file, else beside dms)")
 	flag.StringVar(&config.SubtitleFallbackCharset, "subtitleFallbackCharset", "", "character set of subtitle files neither UTF-8 nor UTF-16, e.g. windows-1250")
 	flag.IntVar(&config.BookmarkMinSeconds, "bookmarkMinSeconds", dms.DefaultBookmarkMinSeconds, "positions under this many seconds remove a bookmark")
 	allowedIps := flag.String("allowedIps", "", "allowed ip of clients, separated by comma")
 	forceTranscodeTo := flag.String("forceTranscodeTo", config.ForceTranscodeTo, "force transcoding to certain format, supported: 'chromecast', 'vp8', 'web'")
-	transcodeLogPattern := flag.String("transcodeLogPattern", "", "pattern where to write transcode logs to. The [tsname] placeholder is replaced with the name of the item currently being played. The default is $HOME/.dms/log/[tsname]")
+	transcodeLogPattern := flag.String("transcodeLogPattern", "", "pattern where to write transcode logs to. The [tsname] placeholder is replaced with the name of the item currently being played. The default is log/[tsname] in the data folder ($HOME/.dms/log/[tsname])")
 	flag.BoolVar(&config.NoTranscode, "noTranscode", false, "disable transcoding")
 	flag.BoolVar(&config.NoProbe, "noProbe", false, "disable media probing with ffprobe")
 	flag.BoolVar(&config.StallEventSubscribe, "stallEventSubscribe", false, "workaround for some bad event subscribers")
@@ -244,45 +170,21 @@ func mainErr() error {
 	config.IgnorePaths = strings.Split(*ignorePaths, ",")
 	config.TranscodeLogPattern = *transcodeLogPattern
 
-	if config.TranscodeLogPattern == "" {
-		u, err := user.Current()
-		if err != nil {
-			return fmt.Errorf("unable to resolve current user: %q", err)
-		}
-		config.TranscodeLogPattern = filepath.Join(u.HomeDir, ".dms", "log", "[tsname]")
-	}
-
 	if len(*configFilePath) > 0 {
-		config.load(*configFilePath)
+		loadConfig(config, *configFilePath)
 		// Parse AllowedIps from config file if provided
 		if config.AllowedIps != "" {
 			config.AllowedIpNets = makeIpNets(config.AllowedIps)
 		}
 	}
-	// a Windows service logs to dms.log beside its config file
-	if logPath := serviceLogPath(); logPath != "" {
-		if !filepath.IsAbs(logPath) && *configFilePath != "" {
-			logPath = filepath.Join(filepath.Dir(*configFilePath), logPath)
-		}
-		if err := logToFile(logPath); err != nil {
-			logger.Error("log file", "path", logPath, "error", err)
-		}
-		logger = slog.Default()
-	}
-
-	if inBackground && *configFilePath != "" {
-		if err := writePID(*configFilePath); err != nil {
-			return err
-		}
-		defer removePID(*configFilePath)
-		waitForStop()
-	}
-
 	logger.Info("device icon sizes", "sizes", config.DeviceIconSizes)
 	logger.Info("allowed ip nets", "nets", config.AllowedIpNets)
-	if len(config.Path.Roots) > 0 {
+	if config.Path.Roots != nil {
 		for _, r := range config.Path.Roots {
 			logger.Info("serving folder", "path", r.Path, "name", r.Label)
+		}
+		if len(config.Path.Roots) == 0 {
+			logger.Info("serving no folder")
 		}
 	} else {
 		logger.Info("serving folder", "path", config.Path.Single)
@@ -290,44 +192,26 @@ func mainErr() error {
 	if config.AllowDynamicStreams {
 		logger.Info("dynamic streams ARE allowed")
 	}
-	profilesPath := config.ProfilesPath
-	if profilesPath == "" {
-		profilesPath = "profiles"
-	}
-	if !filepath.IsAbs(profilesPath) {
-		// beside the config file, else beside dms, as releases have them
-		if *configFilePath != "" {
-			profilesPath = filepath.Join(filepath.Dir(*configFilePath), profilesPath)
-		} else if exe, err := os.Executable(); err == nil {
-			profilesPath = filepath.Join(filepath.Dir(exe), profilesPath)
-		}
-	}
+	where := config.Locate(*configFilePath)
+	logger.Info("data", "path", where.Data)
+	profilesPath := where.Profiles
 	profiles, err := dms.LoadProfiles(profilesPath, config.Profiles)
 	if err != nil {
 		logger.Error("profiles", "path", profilesPath, "error", err)
 	}
 
-	cachePath := config.CachePath
-	if cachePath == "" {
-		if dir, err := os.UserCacheDir(); err == nil {
-			cachePath = filepath.Join(dir, "dms")
-		} else {
-			logger.Error("cache folder", "error", err)
-		}
-	} else if !filepath.IsAbs(cachePath) && *configFilePath != "" {
-		cachePath = filepath.Join(filepath.Dir(*configFilePath), cachePath)
-	}
-	ffprobeCachePath := config.FFprobeCachePath
-	if ffprobeCachePath == "" && cachePath != "" {
-		ffprobeCachePath = filepath.Join(cachePath, "ffprobe.json")
-	}
+	cachePath, ffprobeCachePath := where.Cache, where.FFprobe
 	logger.Info("cache", "path", cachePath, "ffprobe", ffprobeCachePath)
 	cache := &fFprobeCache{
 		c: rrcache.New(64 << 20),
 	}
-	if err := cache.load(ffprobeCachePath); errors.Is(err, fs.ErrNotExist) && config.FFprobeCachePath == "" {
-		// where it was by default before CachePath: read once, saved anew
-		err = cache.load(oldFFprobeCachePath())
+	if err := cache.load(ffprobeCachePath); errors.Is(err, fs.ErrNotExist) && config.FFprobeCachePath == "" && config.CachePath == "" {
+		// where it was by default before: read once, saved anew
+		for _, old := range oldFFprobeCachePaths() {
+			if err = cache.load(old); !errors.Is(err, fs.ErrNotExist) {
+				break
+			}
+		}
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			slog.Info("error loading cache", "error", err)
 		}
@@ -336,15 +220,19 @@ func mainErr() error {
 	}
 
 	var bookmarks *dms.Bookmarks
-	bookmarksPath := config.BookmarksPath
-	if bookmarksPath == "" {
-		if dir, err := os.UserConfigDir(); err == nil {
-			bookmarksPath = filepath.Join(dir, "dms", "bookmarks.json")
-		} else {
-			logger.Error("bookmarks: no config folder; not kept", "error", err)
+	bookmarksPath := where.Bookmarks
+	if config.BookmarksPath == "" && bookmarksPath != "" {
+		// where they were by default before DataPath: moved once
+		if _, err := os.Stat(bookmarksPath); errors.Is(err, fs.ErrNotExist) {
+			if dir, err := os.UserConfigDir(); err == nil {
+				old := filepath.Join(dir, "dms", "bookmarks.json")
+				if data, err := os.ReadFile(old); err == nil {
+					if os.MkdirAll(filepath.Dir(bookmarksPath), 0o755) == nil && os.WriteFile(bookmarksPath, data, 0o644) == nil {
+						logger.Info("bookmarks moved", "from", old, "to", bookmarksPath)
+					}
+				}
+			}
 		}
-	} else if !filepath.IsAbs(bookmarksPath) && *configFilePath != "" {
-		bookmarksPath = filepath.Join(filepath.Dir(*configFilePath), bookmarksPath)
 	}
 	if bookmarksPath != "" {
 		var err error
@@ -355,7 +243,7 @@ func mainErr() error {
 	}
 
 	var knownDevices *dms.KnownDevices
-	if path := knownDevicesPath(*configFilePath); path != "" {
+	if path := where.Devices; path != "" {
 		var err error
 		if knownDevices, err = dms.LoadKnownDevices(path); err != nil {
 			logger.Error("devices file: not kept", "error", err)
@@ -420,7 +308,7 @@ func mainErr() error {
 		NoTranscode:         config.NoTranscode,
 		AllowDynamicStreams: config.AllowDynamicStreams,
 		ForceTranscodeTo:    config.ForceTranscodeTo,
-		TranscodeLogPattern: config.TranscodeLogPattern,
+		TranscodeLogPattern: where.TranscodeLogPattern,
 		NoProbe:             config.NoProbe,
 		Icons: func() []dms.Icon {
 			var icons []dms.Icon
@@ -488,10 +376,7 @@ func mainErr() error {
 	}()
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
-	select {
-	case <-sigs:
-	case <-stopServer: // the service stopped
-	}
+	<-sigs
 	err = dmsServer.Close()
 	if err != nil {
 		slog.Error("error closing dms server", "error", err)

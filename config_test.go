@@ -22,7 +22,7 @@ func TestConfigWithComments(t *testing.T) {
 }
 `), 0o644)
 	var c dmsConfig
-	c.load(p)
+	loadConfig(&c, p)
 	if c.FriendlyName != "test" || !c.NoTranscode {
 		t.Errorf("%+v", c)
 	}
