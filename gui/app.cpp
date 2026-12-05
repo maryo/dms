@@ -300,6 +300,15 @@ class LanguageList : public wxPanel {
   wxButton *add, *remove, *up, *down;
   std::vector<std::string> codes_;
 
+  // As high as n rows: three show the usual languages, it scrolls with more.
+  int rowsHigh(int n) const {
+#ifdef __WXMSW__
+    int row = FromDIP(fieldHeight);
+#else
+    int row = list->GetCharHeight() + FromDIP(8); // about the theme's
+#endif
+    return n * row + list->GetWindowBorderSize().y;
+  }
   void fill() {
     list->DeleteAllItems();
     for (auto &c : codes_) {
@@ -333,7 +342,7 @@ public:
     top->Add(list, 1, wxEXPAND | wxALL, e);
     if (below) {
       top->Add(arrows, 0, wxLEFT, 6 - e);
-      list->SetMinSize(wxSize(-1, arrows->CalcMin().y + 20));
+      list->SetMinSize(wxSize(-1, rowsHigh(3)));
       auto *s = new wxBoxSizer(wxVERTICAL);
       s->Add(top, 1, wxEXPAND);
       auto *b = new wxBoxSizer(wxHORIZONTAL);
@@ -348,8 +357,7 @@ public:
       top->Add(b, 0, wxLEFT, 8 - e);
       top->Add(arrows, 0, wxLEFT, 4);
       SetSizer(top);
-      // as high as the buttons beside it; it scrolls with more languages
-      list->SetMinSize(wxSize(-1, b->CalcMin().y - 2 * e));
+      list->SetMinSize(wxSize(-1, rowsHigh(3)));
     }
     add->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
       std::string code = pickLanguage(this);
