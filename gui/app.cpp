@@ -1087,14 +1087,22 @@ class Frame : public wxFrame {
       dom->SetValue(offered & service::fwDomain);
       s->Add(dom, 0, wxLEFT | wxRIGHT | wxTOP, 12);
     }
-    if (fw.current & service::fwPublic)
+    if (fw.current & service::fwPublic) {
       s->Add(new wxStaticText(&d, wxID_ANY,
                               "Windows has this computer's network as a public one, as it suggests for any network.\n"
                               "Let in on public networks, dms is seen on any public network this computer joins\n"
                               "too. Of no matter for a computer staying at home; for a laptop, making the home\n"
-                              "network private in Windows' settings and letting dms in on private networks only\n"
-                              "keeps it unseen elsewhere."),
+                              "network private and letting dms in on private networks only keeps it unseen\n"
+                              "elsewhere. Windows' network settings: the connection's properties, Network profile\n"
+                              "type: Private (and back the same way)."),
              0, wxALL, 12);
+      auto *open = button(&d, "Network settings...");
+      open->SetToolTip("Open Windows' network settings.");
+      open->Bind(wxEVT_BUTTON, [](wxCommandEvent &) {
+        ShellExecuteW(nullptr, L"open", L"ms-settings:network-status", nullptr, nullptr, SW_SHOWNORMAL);
+      });
+      s->Add(open, 0, wxLEFT | wxRIGHT, 12);
+    }
     auto *buttons = new wxStdDialogButtonSizer;
     buttons->AddButton(button(&d, "", wxID_OK));
     buttons->AddButton(button(&d, "", wxID_CANCEL));
