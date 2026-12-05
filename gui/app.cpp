@@ -1059,8 +1059,7 @@ class Frame : public wxFrame {
     long guarded = fw.current & fw.enabled;
     bool bad = fw.error.empty() && guarded && !fw.letsIn();
     fwState->SetLabel(!fw.error.empty() ? wxString("The firewall's settings can't be read.")
-                      : !fw.other.empty() ? "Windows' firewall is off; " + fw.other + " is used instead."
-                      : !guarded        ? "The firewall is off on this " + networks(fw.current, false) + "."
+                      : !guarded        ? "Windows Defender Firewall is off on this " + networks(fw.current, false) + "."
                       : bad ? "The firewall blocks dms on this " + networks(fw.current, false) +
                                   ", so devices don't see it."
                             : "The firewall allows dms on this " + networks(fw.current, false) + ".");
@@ -1073,7 +1072,6 @@ class Frame : public wxFrame {
     fwB->SetToolTip(fw.allowed ? wxString("Choose the networks Windows' firewall allows dms on.")
                                : "Allow dms on private networks in Windows' firewall, then choose others.");
     fwB->Enable(fw.error.empty() && !busy);
-    fwB->Show(fw.other.empty()); // another firewall's rules aren't set here
     root->Layout();
   }
 

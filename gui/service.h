@@ -12,7 +12,6 @@
 #ifdef __WXMSW__
 #include <aclapi.h>
 #include <netfw.h>
-#include <wbemcli.h>
 #include <sddl.h>
 #else
 #include <unistd.h>
@@ -303,7 +302,6 @@ static wxString serviceDms() {
 struct Firewall {
   std::string error; // "": known
   long current = 0, enabled = 0, allowed = 0, blocked = 0;
-  wxString other; // another firewall on in its stead (an antivirus'), its name
 
   // dms let in on every network the computer is on
   bool letsIn() const {
@@ -315,48 +313,6 @@ struct Firewall {
 static const GUID clsidNetFwPolicy2 = {0xE2B3C97F, 0x6AE1, 0x41AC, {0x81, 0x7A, 0xF6, 0xF9, 0x21, 0x66, 0xD7, 0xDD}};
 static const GUID iidNetFwPolicy2 = {0x98325047, 0xC671, 0x4174, {0x8D, 0x81, 0xDE, 0xFC, 0xD3, 0xF0, 0x31, 0x86}};
 static const GUID iidNetFwRule = {0xAF230D27, 0xBABA, 0x4E42, {0xAC, 0xED, 0xF5, 0x24, 0xF2, 0x2C, 0xFC, 0xE2}};
-
-static const GUID clsidWbemLocator = {0x4590f811, 0x1d3a, 0x11d0, {0x89, 0x1f, 0x00, 0xaa, 0x00, 0x4b, 0x2e, 0x24}};
-static const GUID iidWbemLocator = {0xdc12a687, 0x737f, 0x11cf, {0x88, 0x4d, 0x00, 0xaa, 0x00, 0x4b, 0x2e, 0x24}};
-
-// The name of another firewall that is on, as Windows' Security Center
-// has it registered (an antivirus' replacing Windows' own); "" none.
-static wxString otherFirewall() {
-  wxString name;
-  IWbemLocator *loc = nullptr;
-  IWbemServices *svc = nullptr;
-  IEnumWbemClassObject *e = nullptr;
-  BSTR ns = SysAllocString(L"ROOT\\SecurityCenter2"), lang = SysAllocString(L"WQL"),
-       query = SysAllocString(L"SELECT displayName, productState FROM FirewallProduct");
-  if (SUCCEEDED(CoCreateInstance(clsidWbemLocator, nullptr, CLSCTX_INPROC_SERVER, iidWbemLocator, (void **)&loc)) &&
-      SUCCEEDED(loc->ConnectServer(ns, nullptr, nullptr, nullptr, 0, nullptr, nullptr, &svc)) &&
-      SUCCEEDED(CoSetProxyBlanket(svc, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, nullptr, RPC_C_AUTHN_LEVEL_CALL,
-                                  RPC_C_IMP_LEVEL_IMPERSONATE, nullptr, EOAC_NONE)) &&
-      SUCCEEDED(svc->ExecQuery(lang, query, WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, nullptr, &e))) {
-    IWbemClassObject *o = nullptr;
-    ULONG n = 0;
-    while (name.empty() && e->Next(WBEM_INFINITE, 1, &o, &n) == S_OK && n) {
-      VARIANT dn, st;
-      VariantInit(&dn);
-      VariantInit(&st);
-      // productState's 0x1000: on
-      if (SUCCEEDED(o->Get(L"displayName", 0, &dn, nullptr, nullptr)) && dn.vt == VT_BSTR &&
-          SUCCEEDED(o->Get(L"productState", 0, &st, nullptr, nullptr)) && (st.vt == VT_I4 || st.vt == VT_UI4) &&
-          (st.lVal & 0x1000))
-        name = dn.bstrVal;
-      VariantClear(&dn);
-      VariantClear(&st);
-      o->Release();
-    }
-  }
-  if (e) e->Release();
-  if (svc) svc->Release();
-  if (loc) loc->Release();
-  SysFreeString(ns);
-  SysFreeString(lang);
-  SysFreeString(query);
-  return name;
-}
 
 static Firewall firewall() {
   Firewall fw;
@@ -402,8 +358,6 @@ static Firewall firewall() {
   if (u) u->Release();
   if (rules) rules->Release();
   policy->Release();
-  // Windows' own off on this network: maybe another one in its stead
-  if (fw.current && !(fw.current & fw.enabled)) fw.other = otherFirewall();
   return fw;
 }
 
