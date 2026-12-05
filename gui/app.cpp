@@ -995,7 +995,7 @@ class Frame : public wxFrame {
   wxChoice *charset;
   wxDataViewListCtrl *folders;
   // the networks served on
-  wxCheckBox *onlyNets;
+  wxCheckBox *anyNet; // not only on those listed
   wxDataViewListCtrl *nets; // name, router
   wxButton *addNet, *removeNet;
   wxStaticText *netState; // dms not served on the computer's network
@@ -1040,6 +1040,13 @@ class Frame : public wxFrame {
   bool installed() const { return status == "running" || status == "stopped"; }
   bool running() const { return status == "running"; }
 
+  // The window's controls laid out again (a row shown or hidden), the
+  // tabs drawn again: they weren't after (Windows).
+  void relayout() {
+    root->Layout();
+    nb->Refresh();
+  }
+
   void showStatus() {
     bool known = !status.empty();
     bool unsupported = status.compare(0, 11, "unsupported") == 0;
@@ -1071,8 +1078,7 @@ class Frame : public wxFrame {
     installB->SetToolTip(installed() ? wxString("Remove the dms service; its settings and data stay.")
                                      : "Install dms as a service, started with the computer, and start it.");
     if (!running()) restartBar->Hide();
-    root->Layout(); // the bar is the panel's
-    nb->Refresh();  // its tabs weren't drawn after (Windows)
+    relayout(); // the bar is the panel's
   }
 
 #ifdef __WXMSW__
@@ -1108,7 +1114,7 @@ class Frame : public wxFrame {
     fwB->SetToolTip(fw.allowed ? wxString("Choose the networks Windows' firewall allows dms on.")
                                : "Allow dms on private networks in Windows' firewall, then choose others.");
     fwB->Enable(fw.error.empty() && !busy);
-    root->Layout();
+    relayout();
   }
 
   // The networks the firewall is to allow dms on, as the user picks them
@@ -1230,7 +1236,7 @@ class Frame : public wxFrame {
       self->fwB->Enable(!self->busy);
       self->root->GetSizer()->Show(self->fwRow, f.running && !f.zones.empty());
       if (!bad) self->fwRow->Show(self->fwB, false);
-      self->root->Layout();
+      self->relayout();
     });
   }
 
@@ -1291,10 +1297,12 @@ class Frame : public wxFrame {
   // where this user can read it too).
   void install() {
     std::string changes;
-    if (!wxFileExists(configFile))
-      changes = "{\"path\": \"Path\", \"value\": []}, {\"path\": \"DataPath\", \"value\": \".\"}";
+    if (!wxFileExists(configFile)) {
+      changes = changesOf(newConfigCommands(current()));
+      changes = changes.substr(1, changes.size() - 2); // the list's items
+    }
 #ifdef __WXMSW__
-    if (config["DataPath"].type == Json::Null) {
+    else if (config["DataPath"].type == Json::Null) {
       wxString dataPath = wxFileName(configFile).GetPath().IsSameAs(service::folder(), false) ? wxString(".")
                                                                                                : service::folder();
       changes += (changes.empty() ? "" : ", ") + std::string("{\"path\": \"DataPath\", \"value\": ") +
@@ -1470,7 +1478,7 @@ class Frame : public wxFrame {
     s.languages = langs->codes();
     for (unsigned i = 0; i < (unsigned)folders->GetItemCount(); i++)
       s.folders.emplace_back(utf8(folders->GetTextValue(i, 0)), utf8(folders->GetTextValue(i, 1)));
-    s.onlyOnNetworks = onlyNets->GetValue();
+    s.onlyOnNetworks = !anyNet->GetValue();
     for (unsigned i = 0; i < (unsigned)nets->GetItemCount(); i++)
       s.networks.emplace_back(utf8(nets->GetTextValue(i, 1)), utf8(nets->GetTextValue(i, 0)));
     return s;
@@ -1501,7 +1509,7 @@ class Frame : public wxFrame {
   // The networks' controls as the check box has them; whether dms serves
   // on the computer's network, by the saved settings.
   void showNetworks() {
-    bool on = onlyNets->GetValue();
+    bool on = !anyNet->GetValue();
     nets->Enable(on);
     bool unlisted = false;
     for (auto &n : nowNets) unlisted = unlisted || !listedNetwork(n.router);
@@ -1512,7 +1520,7 @@ class Frame : public wxFrame {
       for (auto &k : saved.networks) served = served || k.first == n.router;
     if (netState->IsShown() == served) {
       netState->Show(!served);
-      root->Layout();
+      relayout();
     }
   }
 
@@ -1535,7 +1543,7 @@ class Frame : public wxFrame {
       row.push_back(wxVariant(U(f.second.c_str())));
       folders->AppendItem(row);
     }
-    onlyNets->SetValue(s.onlyOnNetworks);
+    anyNet->SetValue(!s.onlyOnNetworks);
     nets->DeleteAllItems();
     for (auto &n : s.networks) {
       wxVector<wxVariant> row;
@@ -1598,6 +1606,14 @@ class Frame : public wxFrame {
       }
       self->devicesPage->setOnlyInSettings(own);
       self->showSettings(s);
+      if (!wxFileExists(configFile)) {
+        // a new one: served only on the network the computer is on (on
+        // none, offline), till changed
+        self->nowNets = currentNetworks();
+        self->anyNet->SetValue(false);
+        self->addCurrentNetworks();
+        self->saved = self->current();
+      }
       self->showDefaultLanguages();
       self->showDevice(self->devKey);
       self->loaded = true;
@@ -1607,7 +1623,7 @@ class Frame : public wxFrame {
   }
 
   // The dms config commands making the config as shown.
-  std::vector<std::vector<wxString>> saveCommands(const Settings &s) const {
+  std::vector<std::vector<wxString>> saveCommands(const Settings &s, const Settings &saved) const {
     std::vector<std::vector<wxString>> cmds;
     auto setOrUnset = [&](const wxString &path, const std::string &was, const std::string &value) {
       if (value == was) return;
@@ -1656,10 +1672,17 @@ class Frame : public wxFrame {
     return cmds;
   }
 
-  void save() {
-    auto cmds = saveCommands(current());
-    if (cmds.empty()) return;
-    // the changes, as the library takes them
+  // The changes to make a new config of the settings: all but the
+  // defaults, no folder shared yet, dms's data beside it.
+  std::vector<std::vector<wxString>> newConfigCommands(const Settings &s) const {
+    auto cmds = saveCommands(s, Settings());
+    if (s.folders.empty()) cmds.push_back({"config", "set", "Path", "[]"});
+    cmds.push_back({"config", "set", "DataPath", "\".\""});
+    return cmds;
+  }
+
+  // The commands' changes, as the library takes them: a JSON list.
+  static std::string changesOf(const std::vector<std::vector<wxString>> &cmds) {
     std::string changes;
     for (auto &c : cmds) {
       changes += changes.empty() ? "[" : ", ";
@@ -1667,9 +1690,13 @@ class Frame : public wxFrame {
       if (c[1] == "set") changes += ", \"value\": " + utf8(c[3]);
       changes += "}";
     }
-    // a new config: dms's data beside it
-    if (!wxFileExists(configFile)) changes = "[{\"path\": \"DataPath\", \"value\": \".\"}, " + changes.substr(1);
-    LibResult r = applyToConfig(changes + "]");
+    return changes + "]";
+  }
+
+  void save() {
+    auto cmds = wxFileExists(configFile) ? saveCommands(current(), saved) : newConfigCommands(current());
+    if (cmds.empty()) return;
+    LibResult r = applyToConfig(changesOf(cmds));
     if (!r.ok) {
       closeAfterSave = false;
       wxMessageBox("The settings couldn't be saved. " + firstLine(r.err), "dms", wxOK | wxICON_ERROR, this);
@@ -1685,7 +1712,7 @@ class Frame : public wxFrame {
     load(); // as dms reads it now
     if (running()) {
       restartBar->Show();
-      root->Layout();
+      relayout();
     }
   }
 
@@ -1811,16 +1838,14 @@ public:
     s->Add(fs, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
 
     // the networks served on: a laptop at home, not in a café
-    onlyNets = new wxCheckBox(share, wxID_ANY, "Serve only on these networks");
-    onlyNets->SetToolTip("Elsewhere, as in a café, devices don't see dms. A network is told by its router;\n"
-                         "networks without one (VPNs) are served still.");
-    s->Add(onlyNets, 0, wxLEFT | wxRIGHT | wxTOP, 10);
+    s->Add(new wxStaticText(share, wxID_ANY, "Networks:"), 0, wxLEFT | wxRIGHT | wxTOP, 10);
     auto *ns = new wxBoxSizer(wxHORIZONTAL);
     nets = table(share, wxDV_SINGLE, wxSize(-1, -1));
     nets->AppendTextColumn("Network", wxDATAVIEW_CELL_EDITABLE, 280);
     nets->AppendTextColumn("Router", wxDATAVIEW_CELL_INERT, 180);
-    nets->SetToolTip("Networks dms serves on, by their routers. Double-click or F2 to rename one,\n"
-                     "Delete to remove it.");
+    nets->SetToolTip("The networks dms serves on, told by their routers; elsewhere, as in a café, devices\n"
+                     "don't see it. Networks without a router (VPNs) are served still. Double-click or F2\n"
+                     "to rename one, Delete to remove it.");
     nets->SetMinSize(wxSize(-1, nets->GetCharHeight() * 2 + 3 * (nets->GetCharHeight() + nets->FromDIP(8))));
     ns->Add(nets, 1, wxEXPAND | wxALL, edge(share));
     auto *nb2 = new wxBoxSizer(wxVERTICAL);
@@ -1831,21 +1856,24 @@ public:
     ns->Add(nb2, 0, wxLEFT, 8 - edge(share));
     // where the arrows are beside the other lists: the buttons a column
     ns->AddSpacer(4 + std::max(upF->GetBestSize().x, upF->GetMinSize().x));
-    s->Add(ns, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP | wxBOTTOM, 10);
+    s->Add(ns, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
+    anyNet = new wxCheckBox(share, wxID_ANY, "Serve on any network");
+    anyNet->SetToolTip("Not only on the networks above: elsewhere too, as in a café, devices see dms.");
+    s->Add(anyNet, 0, wxALL, 10);
     sideButtons.push_back(addNet);
     sideButtons.push_back(removeNet);
     share->SetSizer(s);
-    onlyNets->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent &) {
-      // the network the computer is on, at once: else dms would stop
-      // serving there too
-      if (onlyNets->GetValue() && nets->GetItemCount() == 0) addCurrentNetworks();
+    anyNet->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent &) {
+      // only on those listed again: the network the computer is on, at
+      // once, else dms would stop serving there too
+      if (!anyNet->GetValue() && nets->GetItemCount() == 0) addCurrentNetworks();
       showNetworks();
       changed();
     });
     addNet->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { addCurrentNetworks(); });
     auto removeNetwork = [this] {
       int row = nets->GetSelectedRow();
-      if (row == wxNOT_FOUND || !onlyNets->GetValue()) return;
+      if (row == wxNOT_FOUND || anyNet->GetValue()) return;
       nets->DeleteItem(row);
       showNetworks();
       changed();
@@ -1859,7 +1887,7 @@ public:
       else e.Skip();
     });
     nets->Bind(wxEVT_DATAVIEW_ITEM_CONTEXT_MENU, [this, removeNetwork](wxDataViewEvent &e) {
-      if (!e.GetItem().IsOk() || !onlyNets->GetValue()) return;
+      if (!e.GetItem().IsOk() || anyNet->GetValue()) return;
       nets->Select(e.GetItem());
       showNetworks();
       wxMenu menu;
