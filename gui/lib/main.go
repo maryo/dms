@@ -20,6 +20,7 @@ import (
 
 	"github.com/anacrolix/dms/dlna/dms/profiles"
 	"github.com/anacrolix/dms/dmsconfig"
+	"github.com/anacrolix/dms/netid"
 )
 
 func main() {}
@@ -178,6 +179,18 @@ func dmscfg_forget_device(config, device *C.char, errOut **C.char) C.int {
 func dmscfg_device_defaults(config, device *C.char, errOut **C.char) *C.char {
 	d, err := dmsconfig.DeviceDefaults(C.GoString(config), C.GoString(device))
 	return retJSON(d, err, errOut)
+}
+
+// dmscfg_networks are the networks the computer is on, by their routers,
+// as JSON: a list of {"Index", "Interface", "ID", "Gateway", "Router"}.
+//
+//export dmscfg_networks
+func dmscfg_networks(errOut **C.char) *C.char {
+	networks, err := netid.Current()
+	if networks == nil {
+		networks = []netid.Network{}
+	}
+	return retJSON(networks, err, errOut)
 }
 
 // dmscfg_default_name is the name dms has without FriendlyName.

@@ -48,7 +48,8 @@ func current() ([]Network, error) {
 				continue
 			}
 			networks = append(networks, Network{Index: int(a.IfIndex),
-				Interface: windows.UTF16PtrToString(a.FriendlyName), Gateway: ip, Router: arp(ip)})
+				Interface: windows.UTF16PtrToString(a.FriendlyName), ID: windows.BytePtrToString(a.AdapterName),
+				Gateway: ip, Router: arp(ip)})
 			break
 		}
 	}

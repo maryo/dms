@@ -12,6 +12,7 @@
 #ifdef __WXMSW__
 #include <aclapi.h>
 #include <netfw.h>
+#include <netlistmgr.h>
 #include <sddl.h>
 #else
 #include <unistd.h>
@@ -795,6 +796,51 @@ static void log(int lines, std::function<void(bool, const std::string &)> done) 
                  done(code == 0, code == 0 ? out : utf8(firstLine(err)));
                });
 #endif
+}
+
+// The name of the network an interface is on, as the system shows it (on
+// Windows the network's name, a Wi-Fi's its SSID; elsewhere
+// NetworkManager's connection's): id is netid.Network.ID; "" none.
+static wxString networkName(const wxString &id) {
+  wxString name;
+#ifdef __WXMSW__
+  static const GUID clsid = {0xDCB00C01, 0x570F, 0x4A9B, {0x8D, 0x69, 0x19, 0x9F, 0xDB, 0xA5, 0x72, 0x3B}};
+  static const GUID iid = {0xDCB00000, 0x570F, 0x4A9B, {0x8D, 0x69, 0x19, 0x9F, 0xDB, 0xA5, 0x72, 0x3B}};
+  CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  INetworkListManager *m = nullptr;
+  IEnumNetworkConnections *e = nullptr;
+  if (SUCCEEDED(CoCreateInstance(clsid, nullptr, CLSCTX_ALL, iid, (void **)&m)) &&
+      SUCCEEDED(m->GetNetworkConnections(&e))) {
+    INetworkConnection *c = nullptr;
+    ULONG n = 0;
+    while (name.empty() && e->Next(1, &c, &n) == S_OK && n) {
+      GUID g;
+      wchar_t text[64];
+      INetwork *net = nullptr;
+      BSTR b = nullptr;
+      if (SUCCEEDED(c->GetAdapterId(&g)) && StringFromGUID2(g, text, 64) && id.IsSameAs(text, false) &&
+          SUCCEEDED(c->GetNetwork(&net)) && SUCCEEDED(net->GetName(&b)) && b)
+        name = b;
+      SysFreeString(b);
+      if (net) net->Release();
+      c->Release();
+    }
+  }
+  if (e) e->Release();
+  if (m) m->Release();
+#else
+  wxArrayString out, err;
+  if (wxExecute("nmcli -t -f DEVICE,NAME connection show --active", out, err, wxEXEC_SYNC | wxEXEC_NODISABLE) == 0)
+    for (auto &l : out) {
+      // device:name, colons in them escaped (\:)
+      int colon = l.Find(':');
+      if (colon != wxNOT_FOUND && l.Left(colon) == id) {
+        name = l.Mid(colon + 1);
+        name.Replace("\\:", ":");
+      }
+    }
+#endif
+  return name;
 }
 
 } // namespace service

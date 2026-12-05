@@ -127,6 +127,7 @@ char *dmscfg_devices(char *config, char **err);
 char *dmscfg_device_defaults(char *config, char *device, char **err);
 int dmscfg_forget_device(char *config, char *device, char **err);
 char *dmscfg_default_name();
+char *dmscfg_networks(char **err);
 void dmscfg_free(char *s);
 }
 
@@ -198,6 +199,23 @@ static LibResult dataLocations() {
   std::string f = utf8(configFile);
   char *out = dmscfg_locations(f.data(), &err);
   return libResult(out, err);
+}
+
+// The networks the computer is on, by their routers (netid.Network).
+struct NetInfo {
+  std::string router, gateway, id, iface;
+};
+
+static std::vector<NetInfo> currentNetworks() {
+  std::vector<NetInfo> nets;
+  char *err = nullptr;
+  LibResult r = libResult(dmscfg_networks(&err), err);
+  Json j;
+  if (!r.ok || !Json::parse(r.out, j)) return nets;
+  for (auto &n : j.items)
+    if (!n["Router"].str().empty())
+      nets.push_back({n["Router"].str(), n["Gateway"].str(), n["ID"].str(), n["Interface"].str()});
+  return nets;
 }
 
 static std::string defaultServerName() {
@@ -905,8 +923,11 @@ struct Settings {
   std::string friendlyName, charset;
   std::vector<std::string> languages; // of the profile for all devices
   std::vector<std::pair<std::string, std::string>> folders; // folder, display name
+  bool onlyOnNetworks = false;
+  std::vector<std::pair<std::string, std::string>> networks; // router, name
   bool operator==(const Settings &o) const {
-    return friendlyName == o.friendlyName && charset == o.charset && languages == o.languages && folders == o.folders;
+    return friendlyName == o.friendlyName && charset == o.charset && languages == o.languages && folders == o.folders &&
+           onlyOnNetworks == o.onlyOnNetworks && networks == o.networks;
   }
   bool operator!=(const Settings &o) const { return !(*this == o); }
 };
@@ -968,6 +989,12 @@ class Frame : public wxFrame {
   LanguageList *langs;
   wxChoice *charset;
   wxDataViewListCtrl *folders;
+  // the networks served on
+  wxCheckBox *onlyNets;
+  wxDataViewListCtrl *nets; // name, router
+  wxButton *addNet, *removeNet;
+  wxStaticText *netState; // dms not served on the computer's network
+  std::vector<NetInfo> nowNets; // the computer's, as last asked
   wxButton *saveB;
   std::vector<wxButton *> sideButtons; // beside the lists of the Sharing page
   Settings saved;
@@ -1220,6 +1247,8 @@ class Frame : public wxFrame {
 
   void askStatus() {
     showFirewall();
+    nowNets = currentNetworks();
+    showNetworks();
     wxWeakRef<Frame> self(this);
     service::status([self](const std::string &s) {
       if (!self || s == self->status) return;
@@ -1436,7 +1465,50 @@ class Frame : public wxFrame {
     s.languages = langs->codes();
     for (unsigned i = 0; i < (unsigned)folders->GetItemCount(); i++)
       s.folders.emplace_back(utf8(folders->GetTextValue(i, 0)), utf8(folders->GetTextValue(i, 1)));
+    s.onlyOnNetworks = onlyNets->GetValue();
+    for (unsigned i = 0; i < (unsigned)nets->GetItemCount(); i++)
+      s.networks.emplace_back(utf8(nets->GetTextValue(i, 1)), utf8(nets->GetTextValue(i, 0)));
     return s;
+  }
+
+  bool listedNetwork(const std::string &router) const {
+    for (unsigned i = 0; i < (unsigned)nets->GetItemCount(); i++)
+      if (utf8(nets->GetTextValue(i, 1)) == router) return true;
+    return false;
+  }
+
+  // Adds the networks the computer is on, named as the system shows them,
+  // else by their gateways.
+  void addCurrentNetworks() {
+    for (auto &n : nowNets) {
+      if (listedNetwork(n.router)) continue;
+      wxString name = service::networkName(U(n.id.c_str()));
+      if (name.empty()) name = U(n.gateway.c_str());
+      wxVector<wxVariant> row;
+      row.push_back(wxVariant(name));
+      row.push_back(wxVariant(U(n.router.c_str())));
+      nets->AppendItem(row);
+    }
+    showNetworks();
+    changed();
+  }
+
+  // The networks' controls as the check box has them; whether dms serves
+  // on the computer's network, by the saved settings.
+  void showNetworks() {
+    bool on = onlyNets->GetValue();
+    nets->Enable(on);
+    bool unlisted = false;
+    for (auto &n : nowNets) unlisted = unlisted || !listedNetwork(n.router);
+    addNet->Enable(on && unlisted);
+    removeNet->Enable(on && nets->GetSelectedRow() != wxNOT_FOUND);
+    bool served = !saved.onlyOnNetworks || nowNets.empty();
+    for (auto &n : nowNets)
+      for (auto &k : saved.networks) served = served || k.first == n.router;
+    if (netState->IsShown() == served) {
+      netState->Show(!served);
+      root->Layout();
+    }
   }
 
   bool unsaved() const { return loaded && (current() != saved || !devEdits.empty()); }
@@ -1458,6 +1530,15 @@ class Frame : public wxFrame {
       row.push_back(wxVariant(U(f.second.c_str())));
       folders->AppendItem(row);
     }
+    onlyNets->SetValue(s.onlyOnNetworks);
+    nets->DeleteAllItems();
+    for (auto &n : s.networks) {
+      wxVector<wxVariant> row;
+      row.push_back(wxVariant(U(n.second.c_str())));
+      row.push_back(wxVariant(U(n.first.c_str())));
+      nets->AppendItem(row);
+    }
+    showNetworks();
   }
 
   void load() {
@@ -1477,6 +1558,12 @@ class Frame : public wxFrame {
       if (path.type == Json::String) s.folders.emplace_back(path.s, "");
       for (auto &f : path.items) s.folders.emplace_back(f.str(), "");
       for (auto &m : path.members) s.folders.emplace_back(m.first, m.second.str());
+      s.onlyOnNetworks = c["OnlyOnNetworks"].b;
+      for (auto &m : c["Networks"].members) s.networks.emplace_back(m.first, m.second.str());
+      std::sort(s.networks.begin(), s.networks.end(),
+                [](const std::pair<std::string, std::string> &a, const std::pair<std::string, std::string> &b) {
+                  return a.second < b.second;
+                });
       self->allProfile.clear();
       for (auto &p : c["Profiles"].members) {
         bool all = true;
@@ -1549,6 +1636,16 @@ class Frame : public wxFrame {
         for (auto &l : s.languages) v += (v.empty() ? "[" : ", ") + jsonString(l);
         cmds.push_back({"config", "set", path, U((v + "]").c_str())});
       }
+    }
+    if (s.onlyOnNetworks != saved.onlyOnNetworks) {
+      if (s.onlyOnNetworks) cmds.push_back({"config", "set", "OnlyOnNetworks", "true"});
+      else cmds.push_back({"config", "unset", "OnlyOnNetworks"});
+    }
+    if (s.networks != saved.networks) {
+      std::string v;
+      for (auto &n : s.networks) v += (v.empty() ? "{" : ", ") + jsonString(n.first) + ": " + jsonString(n.second);
+      if (v.empty()) cmds.push_back({"config", "unset", "Networks"});
+      else cmds.push_back({"config", "set", "Networks", U((v + "}").c_str())});
     }
     for (auto &e : devEdits) deviceCommands(e.first, e.second, cmds);
     return cmds;
@@ -1634,6 +1731,10 @@ public:
     fwRow->Add(fwB);
     rs->Add(fwRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
     fwB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { firewallDialog(); });
+    netState = new wxStaticText(root, wxID_ANY, "dms isn't served on this network. It can be added on the Sharing page.");
+    netState->SetForegroundColour(*wxRED);
+    netState->Hide();
+    rs->Add(netState, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
 #ifndef __WXMSW__
     rs->Show(fwRow, false); // until firewalld is found running
 #endif
@@ -1701,8 +1802,65 @@ public:
     wxButton *upF, *downF;
     fs->Add(arrowButtons(share, upF, downF), 0, wxLEFT, 4);
     sideButtons = {langs->addButton(), langs->removeButton(), addF, renameF, removeF};
-    s->Add(fs, 1, wxEXPAND | wxALL, 10);
+    // (the networks' buttons join them, made below)
+    s->Add(fs, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
+
+    // the networks served on: a laptop at home, not in a café
+    onlyNets = new wxCheckBox(share, wxID_ANY, "Serve only on these networks");
+    onlyNets->SetToolTip("Elsewhere, as in a café, devices don't see dms. A network is told by its router;\n"
+                         "networks without one (VPNs) are served still.");
+    s->Add(onlyNets, 0, wxLEFT | wxRIGHT | wxTOP, 10);
+    auto *ns = new wxBoxSizer(wxHORIZONTAL);
+    nets = table(share, wxDV_SINGLE, wxSize(-1, -1));
+    nets->AppendTextColumn("Network", wxDATAVIEW_CELL_EDITABLE, 280);
+    nets->AppendTextColumn("Router", wxDATAVIEW_CELL_INERT, 180);
+    nets->SetToolTip("Networks dms serves on, by their routers. Double-click or F2 to rename one,\n"
+                     "Delete to remove it.");
+    nets->SetMinSize(wxSize(-1, nets->GetCharHeight() * 2 + 3 * (nets->GetCharHeight() + nets->FromDIP(8))));
+    ns->Add(nets, 1, wxEXPAND | wxALL, edge(share));
+    auto *nb2 = new wxBoxSizer(wxVERTICAL);
+    addNet = button(share, "Add this network");
+    removeNet = button(share, "Remove");
+    nb2->Add(addNet, 0, wxEXPAND);
+    nb2->Add(removeNet, 0, wxEXPAND | wxTOP, 4);
+    ns->Add(nb2, 0, wxLEFT, 8 - edge(share));
+    // where the arrows are beside the other lists: the buttons a column
+    ns->AddSpacer(4 + std::max(upF->GetBestSize().x, upF->GetMinSize().x));
+    s->Add(ns, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP | wxBOTTOM, 10);
+    sideButtons.push_back(addNet);
+    sideButtons.push_back(removeNet);
     share->SetSizer(s);
+    onlyNets->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent &) {
+      // the network the computer is on, at once: else dms would stop
+      // serving there too
+      if (onlyNets->GetValue() && nets->GetItemCount() == 0) addCurrentNetworks();
+      showNetworks();
+      changed();
+    });
+    addNet->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { addCurrentNetworks(); });
+    auto removeNetwork = [this] {
+      int row = nets->GetSelectedRow();
+      if (row == wxNOT_FOUND || !onlyNets->GetValue()) return;
+      nets->DeleteItem(row);
+      showNetworks();
+      changed();
+    };
+    removeNet->Bind(wxEVT_BUTTON, [removeNetwork](wxCommandEvent &) { removeNetwork(); });
+    nets->Bind(wxEVT_DATAVIEW_SELECTION_CHANGED, [this](wxDataViewEvent &) { showNetworks(); });
+    nets->Bind(wxEVT_DATAVIEW_ITEM_VALUE_CHANGED, [this](wxDataViewEvent &) { changed(); });
+    share->Bind(wxEVT_CHAR_HOOK, [this, removeNetwork](wxKeyEvent &e) {
+      wxWindow *f = wxWindow::FindFocus();
+      if (e.GetKeyCode() == WXK_DELETE && f && (f == nets || f->GetParent() == nets)) removeNetwork();
+      else e.Skip();
+    });
+    nets->Bind(wxEVT_DATAVIEW_ITEM_CONTEXT_MENU, [this, removeNetwork](wxDataViewEvent &e) {
+      if (!e.GetItem().IsOk() || !onlyNets->GetValue()) return;
+      nets->Select(e.GetItem());
+      showNetworks();
+      wxMenu menu;
+      menu.Append(wxID_DELETE, "Remove\tDel");
+      if (nets->GetPopupMenuSelectionFromUser(menu) == wxID_DELETE) removeNetwork();
+    });
     nb->AddPage(share, "Sharing");
 
     addF->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
@@ -1826,12 +1984,7 @@ public:
     saveB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { save(); });
     root->SetSizer(rs);
     {
-      // at least as big as all it holds (the largest page's settings)
-      wxSize best = root->GetBestSize(), now = GetClientSize();
-      SetClientSize(wxSize(std::max(now.x, best.x), std::max(now.y, best.y)));
-      SetMinClientSize(best);
-    }
-    {
+      // the buttons beside the lists alike wide: a column
       int w = 0;
       for (auto *b : sideButtons) w = std::max({w, b->GetBestSize().x, b->GetMinSize().x});
       for (auto *b : sideButtons) b->SetMinSize(wxSize(w, b->GetMinSize().y));
@@ -1842,6 +1995,12 @@ public:
       int w = 0;
       for (auto *b : bar) w = std::max({w, b->GetBestSize().x, b->GetMinSize().x});
       for (auto *b : bar) b->SetMinSize(wxSize(w, b->GetMinSize().y));
+    }
+    {
+      // at least as big as all it holds (the largest page's settings)
+      wxSize best = root->GetBestSize(), now = GetClientSize();
+      SetClientSize(wxSize(std::max(now.x, best.x), std::max(now.y, best.y)));
+      SetMinClientSize(best);
     }
 
     if (const char *t = getenv("DMS_GUI_TAB")) nb->SetSelection(atoi(t)); // for screenshots

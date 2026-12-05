@@ -15,7 +15,10 @@ import (
 type Network struct {
 	Index     int    // the interface's
 	Interface string // its name
-	Gateway   net.IP // its default gateway (IPv4)
+	// The system's identity of the interface: on Windows its adapter's
+	// GUID ("{…}"), elsewhere its name.
+	ID      string
+	Gateway net.IP // its default gateway (IPv4)
 	// The gateway's MAC address, "aa:bb:cc:dd:ee:ff"; "" when not known.
 	Router string
 }

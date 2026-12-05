@@ -38,7 +38,7 @@ func current() ([]Network, error) {
 		if err != nil {
 			continue
 		}
-		networks = append(networks, Network{Index: i.Index, Interface: i.Name, Gateway: ip})
+		networks = append(networks, Network{Index: i.Index, Interface: i.Name, ID: i.Name, Gateway: ip})
 	}
 	for k := range networks {
 		networks[k].Router = arp(networks[k].Gateway, networks[k].Interface)
