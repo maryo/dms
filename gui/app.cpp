@@ -1834,7 +1834,6 @@ public:
     wxButton *upF, *downF;
     fs->Add(arrowButtons(share, upF, downF), 0, wxLEFT, 4);
     sideButtons = {langs->addButton(), langs->removeButton(), addF, renameF, removeF};
-    // (the networks' buttons join them, made below)
     s->Add(fs, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
 
     // the networks served on: a laptop at home, not in a café
@@ -1849,7 +1848,7 @@ public:
     nets->SetMinSize(wxSize(-1, nets->GetCharHeight() * 2 + 3 * (nets->GetCharHeight() + nets->FromDIP(8))));
     ns->Add(nets, 1, wxEXPAND | wxALL, edge(share));
     auto *nb2 = new wxBoxSizer(wxVERTICAL);
-    addNet = button(share, "Add this network");
+    addNet = button(share, "Allow this network");
     removeNet = button(share, "Remove");
     nb2->Add(addNet, 0, wxEXPAND);
     nb2->Add(removeNet, 0, wxEXPAND | wxTOP, 4);
@@ -1860,8 +1859,11 @@ public:
     anyNet = new wxCheckBox(share, wxID_ANY, "Serve on any network");
     anyNet->SetToolTip("Not only on the networks above: elsewhere too, as in a café, devices see dms.");
     s->Add(anyNet, 0, wxALL, 10);
-    sideButtons.push_back(addNet);
-    sideButtons.push_back(removeNet);
+    {
+      // alike wide, as a pair; the lists' other buttons as they are
+      int w = std::max({addNet->GetBestSize().x, addNet->GetMinSize().x, removeNet->GetMinSize().x});
+      for (auto *b : {addNet, removeNet}) b->SetMinSize(wxSize(w, b->GetMinSize().y));
+    }
     share->SetSizer(s);
     anyNet->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent &) {
       // only on those listed again: the network the computer is on, at
