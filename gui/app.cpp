@@ -1095,8 +1095,9 @@ class Frame : public wxFrame {
     }
     if (fw.current & service::fwPublic) {
       s->Add(new wxStaticText(&d, wxID_ANY,
-                              "This computer is on a public network, as Windows suggests. Let in on public\n"
-                              "networks, dms is seen on every one this computer joins."),
+                              "This computer is on a public network, as Windows suggests.\n"
+                              "Let in on public networks, dms is seen by the devices on each one this computer\n"
+                              "joins, not from the internet."),
              0, wxALL, 12);
       auto *open = button(&d, "Network settings...");
       open->SetToolTip("Open Windows' network settings, where a network is made private or public.");
