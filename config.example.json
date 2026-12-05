@@ -17,7 +17,8 @@
   // "IgnorePaths": [],
 
   // Where dms listens; the only network interface to use (default: all);
-  // the only clients allowed, IPs and ranges, comma-separated (default: all).
+  // the only clients allowed, IPs and ranges, comma-separated (default:
+  // those of local networks, not the internet's; all: "0.0.0.0/0, ::/0").
   // "Http": ":1338",
   // "IfName": "",
   // "AllowedIps": "",

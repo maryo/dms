@@ -154,6 +154,11 @@ func (me *Server) serveHTTP() error {
 			}
 			w.Header().Set("Ext", "")
 			w.Header().Set("Server", serverField)
+			// every request (files too), not only browsing
+			if !me.allowedClient(r) {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
 			if strings.HasPrefix(r.URL.Path, resPath) || strings.HasPrefix(r.URL.Path, subtitlePath) {
 				me.noteConnected(r, "")
 			}
@@ -660,21 +665,30 @@ func (me *Server) soapActionResponse(sa upnp.SoapAction, actionRequestXML []byte
 	return service.Handle(sa.Action, actionRequestXML, r)
 }
 
-// Handle a service control HTTP request.
-func (me *Server) serviceControlHandler(w http.ResponseWriter, r *http.Request) {
-	found := false
+// allowedClient says whether the request's client is in AllowedIpNets
+// (none given: all are), logging one that isn't.
+func (me *Server) allowedClient(r *http.Request) bool {
+	if me.AllowedIpNets == nil {
+		return true
+	}
 	clientIp, _, _ := net.SplitHostPort(r.RemoteAddr)
 	if zoneDelimiterIdx := strings.Index(clientIp, "%"); zoneDelimiterIdx != -1 {
 		// IPv6 addresses may have the form address%zone (e.g. ::1%eth0)
 		clientIp = clientIp[:zoneDelimiterIdx]
 	}
+	ip := net.ParseIP(clientIp)
 	for _, ipnet := range me.AllowedIpNets {
-		if ipnet.Contains(net.ParseIP(clientIp)) {
-			found = true
+		if ipnet.Contains(ip) {
+			return true
 		}
 	}
-	if !found {
-		slog.Info("not allowed client", "client", clientIp, "allowed", me.AllowedIpNets)
+	slog.Info("not allowed client", "client", clientIp, "allowed", me.AllowedIpNets)
+	return false
+}
+
+// Handle a service control HTTP request.
+func (me *Server) serviceControlHandler(w http.ResponseWriter, r *http.Request) {
+	if !me.allowedClient(r) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}

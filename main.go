@@ -136,7 +136,7 @@ func mainErr() error {
 	flag.StringVar(&config.ProfilesPath, "profilesPath", "", "folder of supplied or imported renderer profiles (default \"profiles\" beside the config file, else beside dms)")
 	flag.StringVar(&config.SubtitleFallbackCharset, "subtitleFallbackCharset", "", "character set of subtitle files neither UTF-8 nor UTF-16, e.g. windows-1250")
 	flag.IntVar(&config.BookmarkMinSeconds, "bookmarkMinSeconds", dms.DefaultBookmarkMinSeconds, "positions under this many seconds remove a bookmark")
-	allowedIps := flag.String("allowedIps", "", "allowed ip of clients, separated by comma")
+	allowedIps := flag.String("allowedIps", "", "allowed ip of clients, separated by comma (default: those of local networks; all: 0.0.0.0/0,::/0)")
 	forceTranscodeTo := flag.String("forceTranscodeTo", config.ForceTranscodeTo, "force transcoding to certain format, supported: 'chromecast', 'vp8', 'web'")
 	transcodeLogPattern := flag.String("transcodeLogPattern", "", "pattern where to write transcode logs to. The [tsname] placeholder is replaced with the name of the item currently being played. The default is log/[tsname] in the data folder ($HOME/.dms/log/[tsname])")
 	flag.BoolVar(&config.NoTranscode, "noTranscode", false, "disable transcoding")
@@ -490,15 +490,23 @@ func resizeImage(imageData image.Image, size uint) []byte {
 	return buff.Bytes()
 }
 
+// localNets are the clients allowed by default: those of local networks
+// (private, shared and link-local addresses, this computer), not the
+// internet's, should dms be reachable from it (a computer with a public
+// address and no router, a router letting IPv6 in).
+var localNets = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,169.254.0.0/16,127.0.0.0/8," +
+	"fc00::/7,fe80::/10,::1/128"
+
+// makeIpNets are the networks of the comma-separated IPs and CIDR ranges;
+// those of local networks for none.
 func makeIpNets(s string) []*net.IPNet {
 	var nets []*net.IPNet
-	if len(s) < 1 {
-		_, ipnet, _ := net.ParseCIDR("0.0.0.0/0")
-		nets = append(nets, ipnet)
-		_, ipnet, _ = net.ParseCIDR("::/0")
-		nets = append(nets, ipnet)
-	} else {
+	if strings.TrimSpace(s) == "" {
+		s = localNets
+	}
+	{
 		for _, el := range strings.Split(s, ",") {
+			el = strings.TrimSpace(el)
 			ip := net.ParseIP(el)
 
 			if ip == nil {
@@ -510,7 +518,11 @@ func makeIpNets(s string) []*net.IPNet {
 				}
 
 			} else {
-				_, ipnet, err := net.ParseCIDR(el + "/32")
+				bits := "/32"
+				if ip.To4() == nil {
+					bits = "/128"
+				}
+				_, ipnet, err := net.ParseCIDR(el + bits)
 				if err == nil {
 					nets = append(nets, ipnet)
 				} else {
