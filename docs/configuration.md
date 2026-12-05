@@ -316,14 +316,16 @@ Thumbnails of videos and pictures are made by ffmpeg and kept in
 
 ## Running as a service
 
-`dms service install` makes dms a service started with the computer
-(Windows; run it as an administrator) or with your session (Linux: a
-systemd user service), with `config.json` beside dms (`-config` for another
-file, `-name` for another service name). Then `dms service start`, `stop`,
+`dms service install` makes dms a service, with `config.json` beside dms
+(`-config` for another file, `-name` for another service name): started
+with the computer on Windows (install it as an administrator) and with
+other inits (as root), or with your session as a systemd user service
+(`loginctl enable-linger` starts it with the computer too). Then `dms service start`, `stop`,
 `restart`, `status` (running, stopped, not installed) and `uninstall`.
 
-On Windows the service writes its log to `dms.log` beside the config file
-(10 MB at most); on Linux systemd keeps it (`journalctl --user -u dms`).
+Its log is kept by systemd when systemd runs it (`journalctl --user -u dms`),
+else in `dms.log` beside the config file (10 MB at most): on Windows, or
+with another init.
 
 ## Windows
 

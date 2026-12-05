@@ -10,14 +10,15 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/kardianos/service"
 	"gopkg.in/natefinch/lumberjack.v2"
 )
 
-// dms as a service, started with the computer (Windows) or with the user's
-// session (systemd's user services on Linux; others as kardianos/service
-// knows them), without a wrapper:
+// dms as a service, started with the computer (Windows; other inits, as
+// root) or with the user's session (systemd's user services), without a
+// wrapper:
 //
 //	dms service [-name dms] [-config file] install | uninstall | start | stop | restart | status
 //
@@ -28,23 +29,35 @@ import (
 // the server, as on a signal.
 var stopServer = make(chan struct{})
 
-// serviceLogPath is the log file of a Windows service, which has no
-// console: dms.log beside the config file.
-var serviceLogPath string
+// asService is set by -service, which dms service install gives the
+// service: its log then goes to systemd's journal when systemd runs it,
+// else to dms.log beside the config file (a Windows service has no
+// console; other inits would keep the output unrotated).
+var asService bool
+
+// serviceLogPath is the log file of a service not run by systemd.
+func serviceLogPath() string {
+	if !asService || os.Getenv("JOURNAL_STREAM") != "" {
+		return ""
+	}
+	return "dms.log"
+}
 
 func serviceConfig(name, configPath string) *service.Config {
 	c := &service.Config{
 		Name:        name,
 		DisplayName: "dms media server",
 		Description: "Serves videos, music and pictures to TVs and players on the network (DLNA).",
-		Arguments:   []string{"-config", configPath},
+		Arguments:   []string{"-service", "-config", configPath},
 		Option:      service.KeyValue{},
 	}
 	if exe, err := os.Executable(); err == nil {
 		c.WorkingDirectory = filepath.Dir(exe)
 	}
-	if runtime.GOOS != "windows" {
-		c.Option["UserService"] = true // the user's: their folders, no root
+	if sys := service.ChosenSystem(); sys != nil && strings.Contains(sys.String(), "systemd") {
+		// the user's: their folders, no root (other inits have only
+		// system services, installed as root)
+		c.Option["UserService"] = true
 	}
 	return c
 }
@@ -75,7 +88,7 @@ func runAsService() bool {
 	if runtime.GOOS != "windows" || service.Interactive() {
 		return false
 	}
-	serviceLogPath = "dms.log"
+	asService = true
 	s, err := service.New(&program{}, serviceConfig("dms", ""))
 	if err == nil {
 		err = s.Run()
