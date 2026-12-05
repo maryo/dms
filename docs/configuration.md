@@ -357,8 +357,10 @@ seen and the service's log. It changes the installed service's config,
 else the default one: `%ProgramData%\dms\config.json` on Windows,
 `~/.dms/config.json` on Linux, with dms's data beside it. A `config.json`
 beside dms-gui is taken first (portable: settings and data in the
-program's folder); `-config file` before all. On Linux it adds itself to
-the desktop's menu.
+program's folder); `-config file` before all. "Serve only on these
+networks" keeps dms to the networks listed, the one the computer is on
+added when checked; elsewhere the window says dms isn't served there. On
+Linux it adds itself to the desktop's menu.
 
 ## Windows
 
