@@ -30,17 +30,42 @@ import (
 var stopServer = make(chan struct{})
 
 // asService is set by -service, which dms service install gives the
-// service: its log then goes to systemd's journal when systemd runs it,
-// else to dms.log beside the config file (a Windows service has no
-// console; other inits would keep the output unrotated).
+// service. A Windows service, which has no console, logs to dms.log beside
+// its config file; elsewhere the log goes to the standard error, as
+// services' logs do: kept by systemd's journal, by runit's or s6's logger,
+// or in /var/log, rotated by logrotate (see logrotateRule).
 var asService bool
 
-// serviceLogPath is the log file of a service not run by systemd.
+// serviceLogPath is the log file of a Windows service.
 func serviceLogPath() string {
-	if !asService || os.Getenv("JOURNAL_STREAM") != "" {
+	if !asService || runtime.GOOS != "windows" {
 		return ""
 	}
 	return "dms.log"
+}
+
+// logrotateRule is what /etc/logrotate.d/<name> gets for inits that put a
+// service's output in /var/log as it is (OpenRC, SysV, rc.d): 10 MB at
+// most, as a Windows service's log.
+func logrotateRule(name string) string {
+	return fmt.Sprintf(`# made by dms service install
+/var/log/%[1]s.log /var/log/%[1]s.err {
+	size 5M
+	rotate 1
+	missingok
+	notifempty
+	copytruncate
+}
+`, name)
+}
+
+// withLogrotate says whether the init puts the output in /var/log.
+func withLogrotate(s service.System) bool {
+	switch s.String() {
+	case "linux-openrc", "unix-systemv", "linux-rcs":
+		return true
+	}
+	return false
 }
 
 func serviceConfig(name, configPath string) *service.Config {
@@ -134,7 +159,23 @@ func serviceCommand(args []string, stdout io.Writer) error {
 		}
 		return err
 	}
-	return service.Control(s, action)
+	if err := service.Control(s, action); err != nil {
+		return err
+	}
+	if sys := service.ChosenSystem(); sys != nil && withLogrotate(sys) {
+		rule := filepath.Join("/etc/logrotate.d", *name)
+		switch action {
+		case "install":
+			if _, err := os.Stat(filepath.Dir(rule)); err == nil {
+				return os.WriteFile(rule, []byte(logrotateRule(*name)), 0o644)
+			}
+		case "uninstall":
+			if err := os.Remove(rule); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // logToFile writes the log to the file (only: a Windows service has no

@@ -323,9 +323,12 @@ other inits (as root), or with your session as a systemd user service
 (`loginctl enable-linger` starts it with the computer too). Then `dms service start`, `stop`,
 `restart`, `status` (running, stopped, not installed) and `uninstall`.
 
-Its log is kept by systemd when systemd runs it (`journalctl --user -u dms`),
-else in `dms.log` beside the config file (10 MB at most): on Windows, or
-with another init.
+On Windows its log is in `dms.log` beside the config file (10 MB at most).
+On Linux dms logs to its output, as services do: systemd keeps it
+(`journalctl --user -u dms`); with OpenRC or SysV it is in
+`/var/log/dms.log`, rotated by logrotate (a rule in `/etc/logrotate.d`).
+With runit, s6 or daemontools, which `dms service` doesn't install for, a
+run script with `exec dms -config …` gives the log to their logger.
 
 ## Windows
 
