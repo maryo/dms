@@ -17,5 +17,9 @@ func DefaultFriendlyName() string {
 	if err != nil {
 		return ""
 	}
-	return fmt.Sprintf("dms 1: %s on %s", u.Name, host)
+	name := u.Name
+	if name == "" {
+		name = u.Username // no full name
+	}
+	return fmt.Sprintf("dms 1: %s on %s", name, host)
 }

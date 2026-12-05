@@ -557,6 +557,9 @@ func getDefaultFriendlyName() string {
 				slog.Error("getDefaultFriendlyName could not get username", "error", err)
 				panic(err)
 			}
+			if user.Name == "" {
+				return user.Username // no full name
+			}
 			return user.Name
 		}(),
 		func() string {
