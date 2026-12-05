@@ -806,7 +806,7 @@ private:
     const Json &d = devices[list->GetSelectedRow()];
     LibResult r = forgetDevice(d["udn"].str().empty() ? d["address"].str() : d["udn"].str());
     if (!r.ok) {
-      wxMessageBox("Not forgotten: " + firstLine(r.err), "dms", wxOK | wxICON_ERROR, this);
+      wxMessageBox("The device couldn't be forgotten. " + firstLine(r.err), "dms", wxOK | wxICON_ERROR, this);
       return;
     }
     refreshNow();
@@ -841,10 +841,10 @@ public:
     list->AppendTextColumn("Address", wxDATAVIEW_CELL_INERT, 100);
     list->AppendTextColumn("Profiles", wxDATAVIEW_CELL_INERT, 150);
     list->AppendTextColumn("Last connected", wxDATAVIEW_CELL_INERT, 110);
-    list->SetToolTip("Devices dms has seen on the network; green: browsing or playing now, grey: not.\n"
-                     "Last connected: when the device last browsed or played; Never: only seen.\n"
-                     "Profiles: the settings it got, in their order.\n"
-                     "Delete forgets one until dms sees it again; unseen for 90 days, one goes by itself.");
+    list->SetToolTip("Devices dms has seen on the network. Green ones are browsing or playing now.\n"
+                     "Last connected tells when one last browsed or played (never, when only seen),\n"
+                     "Profiles the settings it got, in their order. Delete forgets one until dms\n"
+                     "sees it again; one unseen for 90 days goes by itself.");
     sizer->Add(list, 0, wxEXPAND | wxALL, 10 + edge(this));
     box = new wxStaticBoxSizer(wxVERTICAL, this, "No device selected");
     settings(box);
@@ -878,7 +878,7 @@ protected:
     wxWeakRef<LogPage> self(this);
     service::log(500, [self, answered](bool ok, const std::string &out) {
       if (!self) return;
-      if (!ok) self->complain("The service's log can't be read: " + firstLine(out));
+      if (!ok) self->complain("The service's log can't be read. " + firstLine(out));
       else {
         self->complain("");
         if (out != self->shown) {
@@ -1012,8 +1012,8 @@ class Frame : public wxFrame {
     else if (unknown) state->SetLabel("The service's state is unknown");
     else if (unsupported) state->SetLabel("dms can't be installed as a service here");
     else state->SetLabel(known ? "dms is not installed as a service" : "");
-    state->SetToolTip(installed()       ? "Its settings: " + configFile
-                      : unknown         ? U(("The service's state: " + status).c_str())
+    state->SetToolTip(installed()       ? "It runs with the settings in " + configFile + "."
+                      : unknown         ? U(("The service's state can't be read. " + status).c_str())
                       : unsupported     ? U(status.substr(status.find(':') + 1).c_str()).Trim(false)
                       : wxString("Install it to have dms started with the computer."));
     int h = state->GetCharHeight();
@@ -1030,8 +1030,8 @@ class Frame : public wxFrame {
     restartB->Enable(!busy && running());
     installB->SetLabel(installed() ? "Uninstall" : "Install");
     installB->Enable(!busy && (installed() || status == "not installed"));
-    startStopB->SetToolTip(running() ? "Stop the dms service: devices no longer see dms." : "Start the dms service.");
-    restartB->SetToolTip("Restart the dms service: saved settings apply. Playing stops.");
+    startStopB->SetToolTip(running() ? "Stop the dms service. Devices no longer see dms." : "Start the dms service.");
+    restartB->SetToolTip("Restart the dms service, so that saved settings apply. Playing stops.");
     installB->SetToolTip(installed() ? wxString("Remove the dms service; its settings and data stay.")
                                      : "Install dms as a service, started with the computer, and start it.");
     if (!running()) restartBar->Hide();
@@ -1040,28 +1040,33 @@ class Frame : public wxFrame {
   }
 
 #ifdef __WXMSW__
-  // The networks of the profiles, as words: "a public network".
-  static wxString networks(long p) {
+  // The networks of the profiles, as words: "a public network" ("public
+  // network" without the article).
+  static wxString networks(long p, bool article = true) {
     wxString s;
     if (p & service::fwPrivate) s += ", private";
     if (p & service::fwPublic) s += ", public";
     if (p & service::fwDomain) s += ", domain";
-    return s.empty() ? wxString("no network") : s.Mid(2) + (s.Find(',', true) > 0 ? " networks" : " network");
+    if (s.empty()) return "no network";
+    s = s.Mid(2);
+    int last = s.Find(',', true);
+    if (last == wxNOT_FOUND) return (article ? "a " : "") + s + " network";
+    return s.Left(last) + " and" + s.Mid(last + 1) + " networks";
   }
 
   void showFirewall() {
     fw = service::firewall();
     long guarded = fw.current & fw.enabled;
     bool bad = fw.error.empty() && guarded && !fw.letsIn();
-    fwState->SetLabel(!fw.error.empty() ? wxString("Firewall: not known")
-                      : !guarded        ? "Firewall: off on this " + networks(fw.current)
-                      : bad             ? "Firewall: doesn't let dms in on this " + networks(fw.current) +
-                                  ": devices don't see it"
-                                        : "Firewall: lets dms in on this " + networks(fw.current));
+    fwState->SetLabel(!fw.error.empty() ? wxString("The firewall's settings can't be read.")
+                      : !guarded        ? "The firewall is off on this " + networks(fw.current, false) + "."
+                      : bad ? "The firewall keeps dms out of this " + networks(fw.current, false) +
+                                  ", so devices don't see it."
+                            : "The firewall lets dms in on this " + networks(fw.current, false) + ".");
     fwState->SetForegroundColour(bad ? *wxRED : wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT));
     fwState->SetToolTip(!fw.error.empty() ? U(fw.error.c_str())
-                                          : "Windows' firewall lets dms in on: " + networks(fw.allowed) +
-                                                ".\nThis computer is on: " + networks(fw.current) + ".");
+                                          : "dms is let in on " + networks(fw.allowed) + "; this computer is on " +
+                                                networks(fw.current) + ".");
     fwB->Enable(fw.error.empty() && !busy);
     root->Layout();
   }
@@ -1072,32 +1077,27 @@ class Frame : public wxFrame {
   bool pickFirewall(long &picked, const wxString &intro) {
     wxDialog d(this, wxID_ANY, "Firewall");
     auto *s = new wxBoxSizer(wxVERTICAL);
-    s->Add(new wxStaticText(&d, wxID_ANY, intro + "This computer is now on: " + networks(fw.current) + "."), 0, wxALL,
-           12);
+    s->Add(new wxStaticText(&d, wxID_ANY, intro), 0, wxALL, 12);
     long offered = fw.allowed ? fw.allowed : fw.current | service::fwPrivate;
-    auto *priv = new wxCheckBox(&d, wxID_ANY, "Private networks: those Windows has as such, as at home");
-    auto *pub = new wxCheckBox(&d, wxID_ANY, U("Public networks: any other one, as in a café or a hotel"));
+    auto *priv = new wxCheckBox(&d, wxID_ANY, "Private networks, such as at home");
+    auto *pub = new wxCheckBox(&d, wxID_ANY, U("Public networks, such as in a café"));
     priv->SetValue(offered & service::fwPrivate);
     pub->SetValue(offered & service::fwPublic);
     s->Add(priv, 0, wxLEFT | wxRIGHT, 12);
     s->Add(pub, 0, wxLEFT | wxRIGHT | wxTOP, 12);
     wxCheckBox *dom = nullptr;
     if ((fw.current | fw.allowed) & service::fwDomain) {
-      dom = new wxCheckBox(&d, wxID_ANY, "Domain networks: your organisation's");
+      dom = new wxCheckBox(&d, wxID_ANY, "Domain networks");
       dom->SetValue(offered & service::fwDomain);
       s->Add(dom, 0, wxLEFT | wxRIGHT | wxTOP, 12);
     }
     if (fw.current & service::fwPublic) {
       s->Add(new wxStaticText(&d, wxID_ANY,
-                              "Windows has this computer's network as a public one, as it suggests for any network.\n"
-                              "Let in on public networks, dms is seen on any public network this computer joins\n"
-                              "too. Of no matter for a computer staying at home; for a laptop, making the home\n"
-                              "network private and letting dms in on private networks only keeps it unseen\n"
-                              "elsewhere. Windows' network settings: the connection's properties, Network profile\n"
-                              "type: Private (and back the same way)."),
+                              "This computer is on a public network, as Windows suggests. Let in on public networks,\n"
+                              "dms is seen on any of them; on a laptop, make your home network private instead."),
              0, wxALL, 12);
       auto *open = button(&d, "Network settings...");
-      open->SetToolTip("Open Windows' network settings.");
+      open->SetToolTip("Open Windows' network settings, where a network is made private or public.");
       open->Bind(wxEVT_BUTTON, [](wxCommandEvent &) {
         ShellExecuteW(nullptr, L"open", L"ms-settings:network-status", nullptr, nullptr, SW_SHOWNORMAL);
       });
@@ -1117,7 +1117,7 @@ class Frame : public wxFrame {
 
   void firewallDialog() {
     long p;
-    if (!pickFirewall(p, "Windows' firewall lets dms in on these networks: devices on them see it.\n") ||
+    if (!pickFirewall(p, "Let dms in on these networks, so that devices on them see it.") ||
         p == fw.allowed)
       return;
     busy = true;
@@ -1127,7 +1127,7 @@ class Frame : public wxFrame {
       if (!self) return;
       self->busy = false;
       if (!err.empty() && err != "cancelled")
-        wxMessageBox("The firewall: " + firstLine(err), "dms", wxOK | wxICON_ERROR, self);
+        wxMessageBox("The firewall couldn't be changed. " + firstLine(err), "dms", wxOK | wxICON_ERROR, self);
       self->showStatus();
       self->showFirewall();
     });
@@ -1156,8 +1156,12 @@ class Frame : public wxFrame {
     service::act(action, configFile, [self, action](const std::string &err) {
       if (!self) return;
       self->busy = false;
-      if (!err.empty() && err != "cancelled")
-        wxMessageBox("The service: " + firstLine(err), "dms", wxOK | wxICON_ERROR, self);
+      if (!err.empty() && err != "cancelled") {
+        std::string done = action == "start" ? "started" : action == "stop" ? "stopped" : action == "restart" ? "restarted"
+                           : action == "install" ? "installed" : "uninstalled";
+        wxMessageBox(U(("The service couldn't be " + done + ". ").c_str()) + firstLine(err), "dms",
+                     wxOK | wxICON_ERROR, self);
+      }
       if (err.empty() && action != "stop" && action != "uninstall") self->restartBar->Hide();
       if (action == "install") self->load(); // as installing made it
 #ifdef __WXMSW__
@@ -1186,7 +1190,7 @@ class Frame : public wxFrame {
     if (!changes.empty()) {
       LibResult r = applyToConfig("[" + changes + "]");
       if (!r.ok) {
-        wxMessageBox("Not installed: " + firstLine(r.err), "dms", wxOK | wxICON_ERROR, this);
+        wxMessageBox("The service couldn't be installed. " + firstLine(r.err), "dms", wxOK | wxICON_ERROR, this);
         return;
       }
     }
@@ -1194,7 +1198,7 @@ class Frame : public wxFrame {
     // on a public network the user decides, else that one and private ones
     long profiles = fw.current | service::fwPrivate;
     if ((fw.current & service::fwPublic) &&
-        !pickFirewall(profiles, "Installed, dms is let in by Windows' firewall on the networks checked.\n"))
+        !pickFirewall(profiles, "The firewall will let dms in on these networks, so that devices on them see it."))
       return;
     service::installFirewall = profiles;
 #endif
@@ -1390,7 +1394,8 @@ class Frame : public wxFrame {
       LibResult r = readConfig();
       Json c;
       if (!r.ok || !Json::parse(r.out, c)) {
-        wxMessageBox(configFile + ": the settings can't be read: " + firstLine(r.err), "dms", wxOK | wxICON_ERROR, this);
+        wxMessageBox("The settings in " + configFile + " can't be read. " + firstLine(r.err), "dms",
+                     wxOK | wxICON_ERROR, this);
         return;
       }
       Settings s;
@@ -1493,7 +1498,7 @@ class Frame : public wxFrame {
     LibResult r = applyToConfig(changes + "]");
     if (!r.ok) {
       closeAfterSave = false;
-      wxMessageBox("Not saved: " + firstLine(r.err), "dms", wxOK | wxICON_ERROR, this);
+      wxMessageBox("The settings couldn't be saved. " + firstLine(r.err), "dms", wxOK | wxICON_ERROR, this);
       return;
     }
     saved = current();
@@ -1546,6 +1551,7 @@ public:
 #ifdef __WXMSW__
       if (fw.allowed) d.ShowCheckBox("Remove its firewall rule too", true);
 #endif
+      d.SetYesNoLabels("Remove", "Cancel"); // as the rest, not as Windows' language has them
       if (d.ShowModal() != wxID_YES) return;
       serviceAction(d.IsCheckBoxChecked() ? "uninstall+firewall" : "uninstall");
     });
@@ -1579,15 +1585,14 @@ public:
     nb = new wxNotebook(root, wxID_ANY);
 #endif
     rs->Add(nb, 1, wxEXPAND);
-    const wxString langTip = U("Subtitles in these languages are offered first, in this order:\n"
-                               "some TVs show only the first subtitles offered.");
+    const wxString langTip = U("Subtitles in these languages are offered first, in this order,\n"
+                               "as some TVs show only the first subtitles offered.");
     const wxString burnTip = U("Subtitles drawn into the picture of a converted video are always shown\n"
                                "and can't be turned off.\n\n"
-                               "Image only: subtitles from Blu-ray and DVD are pictures, not text.\n"
-                               "Devices take only text subtitles as files, so in a converted video\n"
-                               "picture subtitles would be lost; they are drawn in instead, when\n"
-                               "there are no text subtitles in a preferred language.\n"
-                               "All: any subtitles, for devices that show no subtitle files.");
+                               "Image only draws in subtitles from Blu-ray and DVD, which are pictures:\n"
+                               "devices take only text subtitles as files, so they would be lost. Only\n"
+                               "when there are no text subtitles in a preferred language.\n"
+                               "All draws in any subtitles, for devices that show no subtitle files.");
 
     // Sharing
     auto *share = new wxPanel(nb);
@@ -1595,7 +1600,7 @@ public:
     auto *g = new wxFlexGridSizer(2, 8, 8);
     g->AddGrowableCol(1);
     name = textField(share);
-    field(share, g, "Server name:", name, "The name devices show for this server; empty: the default.");
+    field(share, g, "Server name:", name, "The name devices show for this server, the default when empty.");
     langs = new LanguageList(share);
     field(share, g, "Preferred subtitle languages:", langs, langTip, wxALIGN_TOP | wxTOP, langs->labelTop());
     wxString charsets[] = {"(none)", "windows-1250", "iso-8859-2", "windows-1252", "iso-8859-1", "windows-1251"};
@@ -1611,7 +1616,7 @@ public:
     folders->AppendTextColumn("Folder", wxDATAVIEW_CELL_INERT, 280);
     folders->AppendTextColumn("Display name", wxDATAVIEW_CELL_EDITABLE, 180);
     folders->SetToolTip("Folders served side by side, in this order. The display name is what devices\n"
-                        "show; empty: the folder's own. Double-click or F2 to change it.");
+                        "show, the folder's own when empty. Double-click or F2 to change it.");
     fs->Add(folders, 1, wxEXPAND | wxALL, edge(share));
     auto *fb = new wxBoxSizer(wxVERTICAL);
     auto *addF = button(share, "Add...");
@@ -1696,15 +1701,15 @@ public:
       devTranscode->SetSelection(0);
       field(bp, dg, "Transcode unsupported formats:", devTranscode,
             "Videos this device can't play are converted while playing.\n"
-            "Default: as its profile and the settings for all devices have it.");
+            "Default is as its profile and the settings for all devices have it.");
       wxString burn[] = {"Default (image only)", "Image only", "All", "None"};
       devBurnIn = new Choice(bp, 4, burn);
       devBurnIn->SetSelection(0);
       field(bp, dg, "Burn in subtitles when transcoding:", devBurnIn,
-            burnTip + "\n\nDefault: as its profile and the settings for all devices have it.");
+            burnTip + "\n\nDefault is as its profile and the settings for all devices have it.");
       box->Add(dg, 0, wxEXPAND | wxALL, 8);
       devRemove = button(bp, "Remove settings");
-      devRemove->SetToolTip("Remove this device's own settings, all of them: it gets the defaults.\n"
+      devRemove->SetToolTip("Remove all of this device's own settings, so that it gets the defaults.\n"
                             "A device only in the settings, not seen by dms, leaves the list.");
       box->Add(devRemove, 0, wxALIGN_RIGHT | wxRIGHT | wxBOTTOM, 8);
       devRemove->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {

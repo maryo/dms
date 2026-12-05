@@ -82,8 +82,10 @@ static wxString defaultConfig() { return folder() + "\\config.json"; }
 
 static std::string winError(DWORD e) {
   wchar_t *msg = nullptr;
-  FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, e,
-                 0, (wchar_t *)&msg, 0, nullptr);
+  // in English, as the rest; else in Windows' language
+  DWORD flags = FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS;
+  if (!FormatMessageW(flags, nullptr, e, MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US), (wchar_t *)&msg, 0, nullptr))
+    FormatMessageW(flags, nullptr, e, 0, (wchar_t *)&msg, 0, nullptr);
   wxString s = msg ? wxString(msg) : wxString::Format("error %lu", e);
   LocalFree(msg);
   return utf8(s.Trim());
