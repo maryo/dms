@@ -1002,6 +1002,7 @@ class Frame : public wxFrame {
   std::vector<NetInfo> nowNets; // the computer's, as last asked
   wxButton *saveB;
   std::vector<wxButton *> sideButtons; // beside the lists of the Sharing page
+  std::vector<wxButton *> netButtons;  // the networks' two, and an arrow (sizing them)
   Settings saved;
   std::string allProfile; // the config's profile for all devices; "" none yet
   bool loaded = false, saving = false, closeAfterSave = false;
@@ -1853,17 +1854,11 @@ public:
     nb2->Add(addNet, 0, wxEXPAND);
     nb2->Add(removeNet, 0, wxEXPAND | wxTOP, 4);
     ns->Add(nb2, 0, wxLEFT, 8 - edge(share));
-    // where the arrows are beside the other lists: the buttons a column
-    ns->AddSpacer(4 + std::max(upF->GetBestSize().x, upF->GetMinSize().x));
     s->Add(ns, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
     anyNet = new wxCheckBox(share, wxID_ANY, "Serve on any network");
     anyNet->SetToolTip("Not only on the networks above: elsewhere too, as in a café, devices see dms.");
     s->Add(anyNet, 0, wxALL, 10);
-    {
-      // alike wide, as a pair; the lists' other buttons as they are
-      int w = std::max({addNet->GetBestSize().x, addNet->GetMinSize().x, removeNet->GetMinSize().x});
-      for (auto *b : {addNet, removeNet}) b->SetMinSize(wxSize(w, b->GetMinSize().y));
-    }
+    netButtons = {addNet, removeNet, upF};
     share->SetSizer(s);
     anyNet->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent &) {
       // only on those listed again: the network the computer is on, at
@@ -2023,6 +2018,11 @@ public:
       int w = 0;
       for (auto *b : sideButtons) w = std::max({w, b->GetBestSize().x, b->GetMinSize().x});
       for (auto *b : sideButtons) b->SetMinSize(wxSize(w, b->GetMinSize().y));
+      // the networks' buttons, without arrows beside them, as wide as the
+      // others and their arrows together
+      wxButton *arrow = netButtons[2];
+      int arrows = 4 + std::max(arrow->GetBestSize().x, arrow->GetMinSize().x);
+      for (size_t i = 0; i < 2; i++) netButtons[i]->SetMinSize(wxSize(w + arrows, netButtons[i]->GetMinSize().y));
     }
     {
       // the service bar's buttons and the firewall's alike wide: a column
