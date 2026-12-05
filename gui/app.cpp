@@ -125,6 +125,77 @@ static wxString languageName(const std::string &code) {
 }
 
 // An arrow button: on Windows a glyph of its icon font (Segoe Fluent
+// ---- Sizes. On Windows classic controls keep XP's sizes; they get those of
+// today's dialogs (Notepad's): buttons 26 pixels high, of which Windows draws
+// 24 (a margin of 1 around); text fields, choices and lists as high as what's
+// drawn of a button and with a margin of 1 around them too (edge), so that
+// their edges line up with the buttons'. Elsewhere the theme sizes them.
+
+#ifdef __WXMSW__
+const int buttonHeight = 26, fieldHeight = 24;
+#endif
+
+// The margin around text fields, choices and lists.
+static int edge(wxWindow *w) {
+#ifdef __WXMSW__
+  return w->FromDIP(1);
+#else
+  (void)w;
+  return 0;
+#endif
+}
+
+static wxButton *button(wxWindow *parent, const wxString &label, wxWindowID id = wxID_ANY) {
+  auto *b = new wxButton(parent, id, label);
+#ifdef __WXMSW__
+  b->SetMinSize(wxSize(std::max(b->GetBestSize().x + b->FromDIP(12), b->FromDIP(80)), b->FromDIP(buttonHeight)));
+#endif
+  return b;
+}
+
+static wxTextCtrl *textField(wxWindow *parent, long style = 0) {
+  auto *t = new wxTextCtrl(parent, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, style);
+#ifdef __WXMSW__
+  t->SetMinSize(wxSize(-1, t->FromDIP(fieldHeight)));
+#endif
+  return t;
+}
+
+// A choice, on Windows as high as a text field: set natively, as wx leaves
+// the system's height for its own default (24 pixels, the system's 23).
+class Choice : public wxChoice {
+public:
+  Choice(wxWindow *parent, int n, const wxString items[])
+      : wxChoice(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, n, items) {
+#ifdef __WXMSW__
+    // wxChoice's best size was taken while it was created
+    InvalidateBestSize();
+    SetInitialSize();
+    // once created and laid out; the font changes with the DPI, and the
+    // height with it
+    CallAfter([this] { high(); });
+    Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent &e) {
+      e.Skip();
+      CallAfter([this] { high(); });
+    });
+#endif
+  }
+
+#ifdef __WXMSW__
+protected:
+  wxSize DoGetBestSize() const override { return wxSize(wxChoice::DoGetBestSize().x, FromDIP(fieldHeight)); }
+
+private:
+  void high() {
+    HWND h = GetHwnd();
+    RECT r;
+    ::GetWindowRect(h, &r);
+    LRESULT field = ::SendMessage(h, CB_GETITEMHEIGHT, WPARAM(-1), 0);
+    ::SendMessage(h, CB_SETITEMHEIGHT, WPARAM(-1), field + FromDIP(fieldHeight) - (r.bottom - r.top));
+  }
+#endif
+};
+
 // Icons on 11, Segoe MDL2 Assets on 10), else a plain arrow; elsewhere
 // the theme's icon.
 static wxButton *arrowButton(wxWindow *parent, bool isUp) {
@@ -134,10 +205,13 @@ static wxButton *arrowButton(wxWindow *parent, bool isUp) {
       auto *b = new wxButton(parent, wxID_ANY, wxString(wxUniChar(isUp ? 0xE70E : 0xE70D)), wxDefaultPosition,
                              wxDefaultSize, wxBU_EXACTFIT);
       b->SetFont(wxFont(wxFontInfo(9).FaceName(face)));
+      b->SetMinSize(b->FromDIP(wxSize(buttonHeight, buttonHeight)));
       return b;
     }
   }
-  return new wxButton(parent, wxID_ANY, U(isUp ? "▲" : "▼"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+  auto *b = new wxButton(parent, wxID_ANY, U(isUp ? "▲" : "▼"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+  b->SetMinSize(b->FromDIP(wxSize(buttonHeight, buttonHeight)));
+  return b;
 #else
   // a push button with the icon, framed as buttons are (an icon-only
   // bitmap button may be drawn flat)
@@ -159,50 +233,13 @@ static wxBoxSizer *arrowButtons(wxWindow *parent, wxButton *&up, wxButton *&down
   return s;
 }
 
-#ifdef __WXMSW__
-// Buttons as high as today's Windows apps have them (classic ones are 23
-// pixels high, at 100 %); the arrows as high, square. Text fields and
-// choices then as high as the buttons look (their 26 pixels hold a margin
-// of 1 around what's drawn).
-static void largerButtons(wxWindow *w) {
-  for (wxWindow *c : w->GetChildren()) {
-    int field = w->FromDIP(24);
-    if (auto *t = wxDynamicCast(c, wxTextCtrl); t && !t->IsMultiLine())
-      t->SetMinSize(wxSize(t->GetMinSize().x, field));
-    if (auto *ch = wxDynamicCast(c, wxChoice)) {
-      // set natively (wx takes 24 pixels for its default and leaves the
-      // system's 23), again when the font changes with the DPI
-      auto high = [ch] {
-        HWND h = GetHwndOf(ch);
-        RECT r;
-        ::GetWindowRect(h, &r);
-        LRESULT field = ::SendMessage(h, CB_GETITEMHEIGHT, WPARAM(-1), 0);
-        ::SendMessage(h, CB_SETITEMHEIGHT, WPARAM(-1), field + ch->FromDIP(24) - (r.bottom - r.top));
-      };
-      ch->CallAfter(high);
-      ch->Bind(wxEVT_DPI_CHANGED, [ch, high](wxDPIChangedEvent &e) {
-        e.Skip();
-        ch->CallAfter(high);
-      });
-    }
-    if (auto *b = wxDynamicCast(c, wxButton)) {
-      int h = w->FromDIP(26); // as Notepad's dialogs have them
-      wxSize best = b->GetBestSize();
-      // the arrows square, beside buttons of the same height
-      b->SetMinSize(b->HasFlag(wxBU_EXACTFIT) ? wxSize(h, h) : wxSize(std::max(best.x + w->FromDIP(12), w->FromDIP(80)), h));
-    }
-    largerButtons(c);
-  }
-}
-#endif
-
 // A language picked from all, by typing a part of its name or its code;
 // "" when none.
 static std::string pickLanguage(wxWindow *parent) {
   wxDialog d(parent, wxID_ANY, "Add a subtitle language", wxDefaultPosition, wxDefaultSize,
              wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
   auto *s = new wxBoxSizer(wxVERTICAL);
-  auto *search = new wxTextCtrl(&d, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER);
+  auto *search = textField(&d, wxTE_PROCESS_ENTER);
   search->SetHint("Search");
   auto *list = new wxListBox(&d, wxID_ANY, wxDefaultPosition, d.FromDIP(wxSize(300, 320)));
   std::vector<int> shown; // indexes into languages
@@ -235,12 +272,13 @@ static std::string pickLanguage(wxWindow *parent) {
     else e.Skip();
   });
   list->Bind(wxEVT_LISTBOX_DCLICK, [&](wxCommandEvent &) { d.EndModal(wxID_OK); });
-  s->Add(search, 0, wxEXPAND | wxALL, 10);
-  s->Add(list, 1, wxEXPAND | wxLEFT | wxRIGHT, 10);
-  s->Add(d.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, 10);
-#ifdef __WXMSW__
-  largerButtons(&d);
-#endif
+  s->Add(search, 0, wxEXPAND | wxALL, 10 + edge(&d));
+  s->Add(list, 1, wxEXPAND | wxLEFT | wxRIGHT, 10 + edge(&d));
+  auto *buttons = new wxStdDialogButtonSizer;
+  buttons->AddButton(button(&d, "", wxID_OK));
+  buttons->AddButton(button(&d, "", wxID_CANCEL));
+  buttons->Realize();
+  s->Add(buttons, 0, wxEXPAND | wxALL, 10);
   d.SetSizerAndFit(s);
   search->SetFocus();
   if (d.ShowModal() != wxID_OK || list->GetSelection() == wxNOT_FOUND) return "";
@@ -280,30 +318,31 @@ public:
       e.Skip();
       list->GetColumn(0)->SetWidth(list->GetClientSize().x);
     });
-    add = new wxButton(this, wxID_ANY, "Add...");
-    remove = new wxButton(this, wxID_ANY, "Remove");
+    add = button(this, "Add...");
+    remove = button(this, "Remove");
     auto *arrows = arrowButtons(this, up, down);
     auto *top = new wxBoxSizer(wxHORIZONTAL);
-    top->Add(list, 1, wxEXPAND);
+    int e = edge(this);
+    top->Add(list, 1, wxEXPAND | wxALL, e);
     if (below) {
-      top->Add(arrows, 0, wxLEFT, 6);
+      top->Add(arrows, 0, wxLEFT, 6 - e);
       list->SetMinSize(wxSize(-1, arrows->CalcMin().y + 20));
       auto *s = new wxBoxSizer(wxVERTICAL);
       s->Add(top, 1, wxEXPAND);
       auto *b = new wxBoxSizer(wxHORIZONTAL);
       b->Add(add);
       b->Add(remove, 0, wxLEFT, 6);
-      s->Add(b, 0, wxTOP, 6);
+      s->Add(b, 0, wxTOP, 6 - e);
       SetSizer(s);
     } else {
       auto *b = new wxBoxSizer(wxVERTICAL);
       b->Add(add, 0, wxEXPAND);
       b->Add(remove, 0, wxEXPAND | wxTOP, 4);
-      top->Add(b, 0, wxLEFT, 8);
+      top->Add(b, 0, wxLEFT, 8 - e);
       top->Add(arrows, 0, wxLEFT, 4);
       SetSizer(top);
       // as high as the buttons beside it; it scrolls with more languages
-      list->SetMinSize(wxSize(-1, b->CalcMin().y));
+      list->SetMinSize(wxSize(-1, b->CalcMin().y - 2 * e));
     }
     add->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
       std::string code = pickLanguage(this);
@@ -328,6 +367,17 @@ public:
     down->Bind(wxEVT_BUTTON, [move](wxCommandEvent &) { move(1); });
   }
   const std::vector<std::string> &codes() const { return codes_; }
+  // How far down a label beside it goes for its text to be level with the
+  // first language's (on Windows; the theme's rows elsewhere).
+  int labelTop() const {
+#ifdef __WXMSW__
+    // wx's rows there: as Explorer's
+    int ch = list->GetCharHeight(), row = std::max(FromDIP(16), ch) + FromDIP(6);
+    return edge(list) + list->GetWindowBorderSize().y / 2 + (row - ch) / 2;
+#else
+    return 0;
+#endif
+  }
   wxButton *addButton() const { return add; }
   wxButton *removeButton() const { return remove; }
   void setCodes(const std::vector<std::string> &c) {
@@ -580,7 +630,7 @@ public:
     updated = new wxStaticText(this, wxID_ANY, "");
     updated->SetToolTip(wxString::Format("Updated automatically every %d seconds while this page is shown.", everySeconds));
     top->Add(updated, 0, wxALIGN_CENTER_VERTICAL);
-    auto *refresh = new wxButton(this, wxID_ANY, "Refresh");
+    auto *refresh = button(this, "Refresh");
     top->Add(refresh, 0, wxLEFT, 8);
     sizer->Add(top, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
     SetSizer(sizer);
@@ -722,7 +772,7 @@ public:
     list->SetToolTip("Devices dms has seen on the network; green: browsing or playing now, grey: not.\n"
                      "Last connected: when the device last browsed or played; Never: only seen.\n"
                      "Profiles: the settings it got, in their order.");
-    sizer->Add(list, 0, wxEXPAND | wxALL, 10);
+    sizer->Add(list, 0, wxEXPAND | wxALL, 10 + edge(this));
     box = new wxStaticBoxSizer(wxVERTICAL, this, "No device selected");
     settings(box);
     sizer->Add(box, 0, wxEXPAND | wxLEFT | wxRIGHT, 10);
@@ -759,7 +809,7 @@ public:
     text = new wxTextCtrl(this, wxID_ANY, "", wxDefaultPosition, wxDefaultSize,
                           wxTE_MULTILINE | wxTE_READONLY | wxHSCROLL | wxTE_DONTWRAP);
     text->SetFont(wxFont(wxFontInfo(9).Family(wxFONTFAMILY_TELETYPE)));
-    sizer->Add(text, 1, wxEXPAND | wxALL, 10);
+    sizer->Add(text, 1, wxEXPAND | wxALL, 10 + edge(this));
   }
 };
 
@@ -841,12 +891,13 @@ class Frame : public wxFrame {
   std::map<std::string, DeviceSettings> devEdits; // by device, as changed
 
   void field(wxWindow *parent, wxFlexGridSizer *g, const wxString &label, wxWindow *ctrl, const wxString &tip,
-             int flag = wxALIGN_CENTER_VERTICAL) {
+             int flag = wxALIGN_CENTER_VERTICAL, int border = 0) {
     auto *l = new wxStaticText(parent, wxID_ANY, label);
     l->SetToolTip(tip);
     ctrl->SetToolTip(tip);
-    g->Add(l, 0, flag);
-    g->Add(ctrl, 1, wxEXPAND);
+    g->Add(l, 0, flag, border);
+    bool boxed = wxDynamicCast(ctrl, wxTextCtrl) || wxDynamicCast(ctrl, wxChoice);
+    g->Add(ctrl, 1, wxEXPAND | wxALL, boxed ? edge(ctrl) : 0);
   }
 
 
@@ -1330,9 +1381,9 @@ public:
     svc->AddSpacer(4);
 #endif
     svc->Add(state, 1, wxALIGN_CENTER_VERTICAL);
-    startStopB = new wxButton(root, wxID_ANY, "Start");
-    restartB = new wxButton(root, wxID_ANY, "Restart");
-    installB = new wxButton(root, wxID_ANY, "Uninstall"); // the longer label sizes it
+    startStopB = button(root, "Start");
+    restartB = button(root, "Restart");
+    installB = button(root, "Uninstall"); // the longer label sizes it
     for (auto *b : {startStopB, restartB, installB}) svc->Add(b, 0, wxLEFT, 6);
     rs->Add(svc, 0, wxEXPAND | wxALL, 8);
     startStopB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { control(running() ? "stop" : "start"); });
@@ -1349,7 +1400,7 @@ public:
     auto *rb = new wxBoxSizer(wxHORIZONTAL);
     rb->Add(new wxStaticText(restartBar, wxID_ANY, "Saved. The changes apply when dms restarts; playing stops then."),
             1, wxALIGN_CENTER_VERTICAL);
-    auto *restartNow = new wxButton(restartBar, wxID_ANY, "Restart now");
+    auto *restartNow = button(restartBar, "Restart now");
     rb->Add(restartNow);
     restartBar->SetSizer(rb);
     restartBar->Hide();
@@ -1379,12 +1430,12 @@ public:
     auto *s = new wxBoxSizer(wxVERTICAL);
     auto *g = new wxFlexGridSizer(2, 8, 8);
     g->AddGrowableCol(1);
-    name = new wxTextCtrl(share, wxID_ANY, "");
+    name = textField(share);
     field(share, g, "Server name:", name, "The name devices show for this server; empty: the default.");
     langs = new LanguageList(share);
-    field(share, g, "Preferred subtitle languages:", langs, langTip, wxALIGN_TOP | wxTOP);
+    field(share, g, "Preferred subtitle languages:", langs, langTip, wxALIGN_TOP | wxTOP, langs->labelTop());
     wxString charsets[] = {"(none)", "windows-1250", "iso-8859-2", "windows-1252", "iso-8859-1", "windows-1251"};
-    charset = new wxChoice(share, wxID_ANY, wxDefaultPosition, wxDefaultSize, WXSIZEOF(charsets), charsets);
+    charset = new Choice(share, WXSIZEOF(charsets), charsets);
     charset->SetSelection(0);
     field(share, g, "Fallback subtitle charset:", charset,
           "The character set of subtitle files that are neither UTF-8 nor UTF-16,\nsuch as older Czech ones (windows-1250).");
@@ -1397,15 +1448,15 @@ public:
     folders->AppendTextColumn("Display name", wxDATAVIEW_CELL_EDITABLE, 180);
     folders->SetToolTip("Folders served side by side, in this order. The display name is what devices\n"
                         "show; empty: the folder's own. Double-click or F2 to change it.");
-    fs->Add(folders, 1, wxEXPAND);
+    fs->Add(folders, 1, wxEXPAND | wxALL, edge(share));
     auto *fb = new wxBoxSizer(wxVERTICAL);
-    auto *addF = new wxButton(share, wxID_ANY, "Add...");
-    auto *renameF = new wxButton(share, wxID_ANY, "Rename");
-    auto *removeF = new wxButton(share, wxID_ANY, "Remove");
+    auto *addF = button(share, "Add...");
+    auto *renameF = button(share, "Rename");
+    auto *removeF = button(share, "Remove");
     fb->Add(addF, 0, wxEXPAND);
     fb->Add(renameF, 0, wxEXPAND | wxTOP, 4);
     fb->Add(removeF, 0, wxEXPAND | wxTOP, 4);
-    fs->Add(fb, 0, wxLEFT, 8);
+    fs->Add(fb, 0, wxLEFT, 8 - edge(share));
     wxButton *upF, *downF;
     fs->Add(arrowButtons(share, upF, downF), 0, wxLEFT, 4);
     sideButtons = {langs->addButton(), langs->removeButton(), addF, renameF, removeF};
@@ -1477,18 +1528,18 @@ public:
       field(bp, dg, "Preferred subtitle languages:", langPanel,
             langTip + "\nFor this device only, unless the defaults are used.", wxALIGN_TOP | wxTOP);
       wxString onOff[] = {"Default (on)", "On", "Off"};
-      devTranscode = new wxChoice(bp, wxID_ANY, wxDefaultPosition, wxDefaultSize, 3, onOff);
+      devTranscode = new Choice(bp, 3, onOff);
       devTranscode->SetSelection(0);
       field(bp, dg, "Transcode unsupported formats:", devTranscode,
             "Videos this device can't play are converted while playing.\n"
             "Default: as its profile and the settings for all devices have it.");
       wxString burn[] = {"Default (image only)", "Image only", "All", "None"};
-      devBurnIn = new wxChoice(bp, wxID_ANY, wxDefaultPosition, wxDefaultSize, 4, burn);
+      devBurnIn = new Choice(bp, 4, burn);
       devBurnIn->SetSelection(0);
       field(bp, dg, "Burn in subtitles when transcoding:", devBurnIn,
             burnTip + "\n\nDefault: as its profile and the settings for all devices have it.");
       box->Add(dg, 0, wxEXPAND | wxALL, 8);
-      devRemove = new wxButton(bp, wxID_ANY, "Remove settings");
+      devRemove = button(bp, "Remove settings");
       devRemove->SetToolTip("Remove this device's own settings, all of them: it gets the defaults.\n"
                             "A device only in the settings, not seen by dms, leaves the list.");
       box->Add(devRemove, 0, wxALIGN_RIGHT | wxRIGHT | wxBOTTOM, 8);
@@ -1526,16 +1577,13 @@ public:
 
     auto *bottom = new wxBoxSizer(wxHORIZONTAL);
     bottom->AddStretchSpacer();
-    saveB = new wxButton(root, wxID_ANY, "Save");
+    saveB = button(root, "Save");
     saveB->SetToolTip("Save the settings to dms's config file.");
     saveB->Disable();
     bottom->Add(saveB);
     rs->Add(bottom, 0, wxEXPAND | wxALL, 8);
     saveB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { save(); });
     root->SetSizer(rs);
-#ifdef __WXMSW__
-    largerButtons(root);
-#endif
     {
       int w = 0;
       for (auto *b : sideButtons) w = std::max({w, b->GetBestSize().x, b->GetMinSize().x});
