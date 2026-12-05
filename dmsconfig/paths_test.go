@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
-
-	"github.com/anacrolix/dms/dlna/dms"
 )
 
 func TestMediaPaths(t *testing.T) {
@@ -14,10 +12,10 @@ func TestMediaPaths(t *testing.T) {
 		want MediaPaths
 	}{
 		{`"/media"`, MediaPaths{Single: "/media"}},
-		{`[]`, MediaPaths{Roots: []dms.Root{}}},
-		{`{}`, MediaPaths{Roots: []dms.Root{}}},
-		{`["/tv", "/films"]`, MediaPaths{Roots: []dms.Root{{Path: "/tv"}, {Path: "/films"}}}},
-		{`{"/tv": "Seriály", "/films": "", "/other": null, "/a": "A"}`, MediaPaths{Roots: []dms.Root{
+		{`[]`, MediaPaths{Roots: []Root{}}},
+		{`{}`, MediaPaths{Roots: []Root{}}},
+		{`["/tv", "/films"]`, MediaPaths{Roots: []Root{{Path: "/tv"}, {Path: "/films"}}}},
+		{`{"/tv": "Seriály", "/films": "", "/other": null, "/a": "A"}`, MediaPaths{Roots: []Root{
 			{Path: "/tv", Label: "Seriály"}, {Path: "/films"}, {Path: "/other"}, {Path: "/a", Label: "A"}}}},
 	} {
 		var got struct{ Path MediaPaths }

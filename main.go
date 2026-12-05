@@ -302,7 +302,7 @@ func mainErr() error {
 		}(),
 		FriendlyName:        config.FriendlyName,
 		RootObjectPath:      filepath.Clean(config.Path.Single),
-		Roots:               config.Path.Roots,
+		Roots:               servedRoots(config.Path.Roots),
 		FFProbeCache:        cache,
 		LogHeaders:          config.LogHeaders,
 		NoTranscode:         config.NoTranscode,
@@ -528,4 +528,17 @@ func subfolder(dir, name string) string {
 		return ""
 	}
 	return filepath.Join(dir, name)
+}
+
+// servedRoots are the config's folders as the server takes them (nil:
+// none listed, the single folder served; empty: none).
+func servedRoots(roots []dmsconfig.Root) []dms.Root {
+	if roots == nil {
+		return nil
+	}
+	served := []dms.Root{}
+	for _, r := range roots {
+		served = append(served, dms.Root{Label: r.Label, Path: r.Path})
+	}
+	return served
 }

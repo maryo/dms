@@ -18,7 +18,7 @@ import (
 	"path/filepath"
 	"unsafe"
 
-	"github.com/anacrolix/dms/dlna/dms"
+	"github.com/anacrolix/dms/dlna/dms/profiles"
 	"github.com/anacrolix/dms/dmsconfig"
 )
 
@@ -141,11 +141,11 @@ func dmscfg_devices(config *C.char, errOut **C.char) *C.char {
 	if err != nil {
 		return ret("", err, errOut)
 	}
-	devices, err := dms.ReadKnownDevices(c.Locate(path).Devices)
+	devices, err := profiles.ReadKnownDevices(c.Locate(path).Devices)
 	if devices == nil {
-		devices = []dms.KnownDevice{}
+		devices = []profiles.KnownDevice{}
 	}
-	dms.SortKnownDevices(devices)
+	profiles.SortKnownDevices(devices)
 	return retJSON(devices, err, errOut)
 }
 
@@ -162,7 +162,7 @@ func dmscfg_device_defaults(config, device *C.char, errOut **C.char) *C.char {
 // dmscfg_default_name is the name dms has without FriendlyName.
 //
 //export dmscfg_default_name
-func dmscfg_default_name() *C.char { return C.CString(dms.DefaultFriendlyName()) }
+func dmscfg_default_name() *C.char { return C.CString(dmsconfig.DefaultFriendlyName()) }
 
 //export dmscfg_free
 func dmscfg_free(s *C.char) { C.free(unsafe.Pointer(s)) }

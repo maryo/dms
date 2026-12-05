@@ -8,33 +8,6 @@ import (
 	"github.com/anacrolix/dms/dlna"
 )
 
-func TestVideoFormatPlays(t *testing.T) {
-	samsung := []VideoFormat{{Codec: "h264"}, {Codec: "hevc", Profiles: []string{"Main"}}, {Codec: "hevc", Profiles: []string{"Main 10"}, MaxLevel: 93}}
-	plays := func(codec, profile string, level int) bool {
-		for _, f := range samsung {
-			if f.plays(codec, profile, level) {
-				return true
-			}
-		}
-		return false
-	}
-	for _, c := range []struct {
-		codec, profile string
-		level          int
-		want           bool
-	}{
-		{"h264", "High", 41, true},
-		{"hevc", "Main", 120, true},
-		{"hevc", "Main 10", 93, true},
-		{"hevc", "Main 10", 120, false},
-		{"vp9", "Profile 0", 0, false},
-	} {
-		if got := plays(c.codec, c.profile, c.level); got != c.want {
-			t.Errorf("%s %s %d: %v, want %v", c.codec, c.profile, c.level, got, c.want)
-		}
-	}
-}
-
 func TestDLNAProfileName(t *testing.T) {
 	for _, c := range []struct {
 		plan transcodePlan
@@ -63,16 +36,5 @@ func TestSetTimeSeekRange(t *testing.T) {
 	}
 	if got := w.Header()["X-AvailableSeekRange"]; len(got) != 1 || got[0] != "1 npt=0.000-3000.500" {
 		t.Errorf("X-AvailableSeekRange %q", got)
-	}
-}
-
-func TestTranscodeFormat(t *testing.T) {
-	for in, bad := range map[string]bool{"": false, "ts": false, "TS-Bytes": false, "mkv": true, "avi": true} {
-		if err := (&Profile{Transcode: TranscodeSettings{Format: in}}).validate(); (err != nil) != bad {
-			t.Errorf("%q: %v", in, err)
-		}
-	}
-	if !(&Profile{Transcode: TranscodeSettings{Format: "ts-bytes"}}).seeksByBytes() || (&Profile{}).seeksByBytes() {
-		t.Error("seeksByBytes")
 	}
 }

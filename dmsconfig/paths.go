@@ -4,9 +4,14 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-
-	"github.com/anacrolix/dms/dlna/dms"
 )
+
+// Root is a folder served side by side with others, and its name (empty:
+// the folder's own).
+type Root struct {
+	Label string
+	Path  string
+}
 
 // MediaPaths is the config's Path: a folder whose content is served, or
 // folders served side by side as top level folders: a list (named as they
@@ -15,7 +20,7 @@ import (
 // not nil).
 type MediaPaths struct {
 	Single string
-	Roots  []dms.Root
+	Roots  []Root
 }
 
 func (m *MediaPaths) UnmarshalJSON(b []byte) error {
@@ -31,14 +36,14 @@ func (m *MediaPaths) UnmarshalJSON(b []byte) error {
 		if err := json.Unmarshal(b, &paths); err != nil {
 			return err
 		}
-		m.Roots = []dms.Root{}
+		m.Roots = []Root{}
 		for _, p := range paths {
-			m.Roots = append(m.Roots, dms.Root{Path: p})
+			m.Roots = append(m.Roots, Root{Path: p})
 		}
 		return nil
 	case bytes.HasPrefix(b, []byte("{")):
 		// a map would lose the order
-		m.Roots = []dms.Root{}
+		m.Roots = []Root{}
 		d := json.NewDecoder(bytes.NewReader(b))
 		d.Token() // {
 		for d.More() {
@@ -50,7 +55,7 @@ func (m *MediaPaths) UnmarshalJSON(b []byte) error {
 			if err := d.Decode(&label); err != nil {
 				return fmt.Errorf("Path %q: %w", t, err)
 			}
-			r := dms.Root{Path: t.(string)}
+			r := Root{Path: t.(string)}
 			if label != nil {
 				r.Label = *label
 			}

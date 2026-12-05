@@ -11,7 +11,7 @@ import (
 
 	"github.com/tailscale/hujson"
 
-	"github.com/anacrolix/dms/dlna/dms"
+	"github.com/anacrolix/dms/dlna/dms/profiles"
 )
 
 // Get is the value at the path in the config (all of it for ""), as
@@ -115,37 +115,37 @@ func DeviceDefaults(configPath, device string) (map[string]any, error) {
 		return nil, fmt.Errorf("%s: %w", configPath, err)
 	}
 	// the config's profiles but those for one device
-	var profiles map[string]map[string]any
+	var configs map[string]map[string]any
 	if len(c.Profiles) > 0 {
-		if err := json.Unmarshal(c.Profiles, &profiles); err != nil {
+		if err := json.Unmarshal(c.Profiles, &configs); err != nil {
 			return nil, err
 		}
 	}
-	for name, p := range profiles {
+	for name, p := range configs {
 		for k := range p {
 			if strings.EqualFold(k, "Uuid") || strings.EqualFold(k, "Ip") {
-				delete(profiles, name)
+				delete(configs, name)
 			}
 		}
 	}
-	others, err := json.Marshal(profiles)
+	others, err := json.Marshal(configs)
 	if err != nil {
 		return nil, err
 	}
 	l := c.Locate(configPath)
-	ps, err := dms.LoadProfiles(l.Profiles, others)
+	ps, err := profiles.LoadProfiles(l.Profiles, others)
 	if err != nil {
 		return nil, err
 	}
-	known, err := dms.ReadKnownDevices(l.Devices)
+	known, err := profiles.ReadKnownDevices(l.Devices)
 	if err != nil {
 		return nil, err
 	}
-	var desc dms.DeviceDescription
+	var desc profiles.DeviceDescription
 	var userAgent string
 	for _, k := range known {
 		if k.UDN == device || (k.UDN == "" && k.Address == device) {
-			desc = dms.DeviceDescription{UDN: k.UDN, Manufacturer: k.Manufacturer, ModelName: k.Model,
+			desc = profiles.DeviceDescription{UDN: k.UDN, Manufacturer: k.Manufacturer, ModelName: k.Model,
 				ModelNumber: k.ModelNumber, FriendlyName: k.Name}
 			userAgent = k.UserAgent
 		}
@@ -174,7 +174,7 @@ func Check(data []byte, dir string) error {
 	if err := d.Decode(&c); err != nil {
 		return err
 	}
-	_, err = dms.LoadProfiles(c.Locate(filepath.Join(dir, "config.json")).Profiles, c.Profiles)
+	_, err = profiles.LoadProfiles(c.Locate(filepath.Join(dir, "config.json")).Profiles, c.Profiles)
 	return err
 }
 

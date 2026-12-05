@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,35 +15,6 @@ import (
 	"github.com/anacrolix/dms/misc"
 	"github.com/anacrolix/dms/transcode"
 	"github.com/anacrolix/dms/upnpav"
-)
-
-// VideoFormat is a kind of video a renderer plays: a codec (ffprobe's
-// codec_name, e.g. "h264", "hevc"), optionally only some of its profiles
-// (ffprobe's profile, e.g. "Main 10") up to a level (ffprobe's level: for
-// HEVC 30 times the level, 93 is 3.1; for H.264 10 times, 41 is 4.1).
-type VideoFormat struct {
-	Codec    string
-	Profiles []string `json:",omitempty"`
-	MaxLevel int      `json:",omitempty"`
-}
-
-func (f VideoFormat) plays(codec, profile string, level int) bool {
-	if !strings.EqualFold(f.Codec, codec) {
-		return false
-	}
-	if len(f.Profiles) > 0 && !slices.ContainsFunc(f.Profiles, func(p string) bool { return strings.EqualFold(p, profile) }) {
-		return false
-	}
-	return f.MaxLevel <= 0 || level <= f.MaxLevel
-}
-
-// Default ffmpeg arguments for what a renderer doesn't play: H.264 as good
-// as the original looks (the CRF sets the quality, the preset mostly the
-// size), and AC3, which keeps 5.1.
-var (
-	DefaultTranscodeVideoArgs = []string{"-c:v", "libx264", "-preset", "medium", "-crf", "18",
-		"-pix_fmt", "yuv420p", "-profile:v", "high", "-level:v", "4.1", "-maxrate", "40M", "-bufsize", "80M"}
-	DefaultTranscodeAudioArgs = []string{"-c:a", "ac3", "-b:a", "640k"}
 )
 
 // profileTranscode is the transcode= of res URLs transcoding for the
@@ -61,7 +31,7 @@ func profileTranscodeResource(host string, query url.Values, p *Profile, dlnaPro
 		q[k] = v
 	}
 	q.Set("transcode", profileTranscode)
-	bytes := p.seeksByBytes()
+	bytes := p.SeeksByBytes()
 	res := upnpav.Resource{
 		ProtocolInfo: "http-get:*:video/mpeg:" + dlna.ContentFeatures{
 			ProfileName:     dlnaProfileName,
@@ -132,33 +102,19 @@ func (p transcodePlan) dlnaProfileName() string {
 
 func (p transcodePlan) needed() bool { return p.transcodeVideo || p.transcodeAudio || p.remux }
 
-// enabled says whether the profile's renderer is given transcodes.
-func (t TranscodeSettings) enabled() bool {
-	return t.Enabled == nil || *t.Enabled
-}
-
-// transcodeFormat is the profile's Transcode Format: "ts" (the default) or
-// "ts-bytes" (others are wrong).
-func (p *Profile) transcodeFormat() string {
-	if p.Transcode.Format == "" {
-		return "ts"
-	}
-	return strings.ToLower(p.Transcode.Format)
-}
-
 // planTranscode says whether the video at path needs transcoding for the
 // profile: when its renderer doesn't play it (see Profile.Supported), with
 // its (first) video stream and its (default, else first) audio stream. It
 // is transcoded into MPEG-TS, what the renderer plays in MPEG-TS copied.
 func (s *Server) planTranscode(path string, p *Profile) (plan transcodePlan, ok bool) {
-	if p == nil || len(p.Supported) == 0 || !p.Transcode.enabled() || s.NoProbe || s.NoTranscode {
+	if p == nil || len(p.Supported) == 0 || !p.Transcode.IsEnabled() || s.NoProbe || s.NoTranscode {
 		return
 	}
 	info, err := s.ffmpegProbe(path)
 	if err != nil || info == nil {
 		return
 	}
-	plan = transcodePlan{video: -1, audio: -1, burnIn: -1, videoArgs: p.transcodeVideoArgs(), audioArgs: p.transcodeAudioArgs()}
+	plan = transcodePlan{video: -1, audio: -1, burnIn: -1, videoArgs: p.TranscodeVideoArgs(), audioArgs: p.TranscodeAudioArgs()}
 	plan.duration, _ = info.Duration()
 	if b, err := info.Bitrate(); err == nil {
 		plan.bitrate = int64(b)
@@ -194,13 +150,13 @@ func (s *Server) planTranscode(path string, p *Profile) (plan transcodePlan, ok 
 		return plan, false
 	}
 	container, _ := info.Format["format_name"].(string)
-	if p.supports(container, videoCodec, videoProfile, videoLevel, plan.audioCodec) {
+	if p.Supports(container, videoCodec, videoProfile, videoLevel, plan.audioCodec) {
 		return plan, false
 	}
-	plan.transcodeVideo = !p.supports("mpegts", videoCodec, videoProfile, videoLevel, "")
-	plan.transcodeAudio = plan.audioCodec != "" && !p.supports("mpegts", "", "", 0, plan.audioCodec)
+	plan.transcodeVideo = !p.Supports("mpegts", videoCodec, videoProfile, videoLevel, "")
+	plan.transcodeAudio = plan.audioCodec != "" && !p.Supports("mpegts", "", "", 0, plan.audioCodec)
 	plan.remux = !plan.transcodeVideo && !plan.transcodeAudio
-	plan.burnTextSize = p.burnInTextSize()
+	plan.burnTextSize = p.BurnInTextSize()
 	if plan.burnIn, plan.burnText = s.subtitlesToBurnIn(path, info.Streams, p); plan.burnsIn() {
 		plan.transcodeVideo, plan.remux = true, false // drawn into it
 	}
@@ -309,20 +265,6 @@ func (s *Server) profileTranscodeSpec(plan transcodePlan) transcodeSpec {
 			return transcode.Pipe(s.profileTranscodeArgs(path, plan, start, length, 0), stderr)
 		},
 	}
-}
-
-func (p *Profile) transcodeVideoArgs() []string {
-	if len(p.Transcode.VideoArgs) > 0 {
-		return p.Transcode.VideoArgs
-	}
-	return DefaultTranscodeVideoArgs
-}
-
-func (p *Profile) transcodeAudioArgs() []string {
-	if len(p.Transcode.AudioArgs) > 0 {
-		return p.Transcode.AudioArgs
-	}
-	return DefaultTranscodeAudioArgs
 }
 
 // setTimeSeekRange answers a time seek with the range and the duration, as

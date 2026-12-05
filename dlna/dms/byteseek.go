@@ -41,22 +41,17 @@ const tsPacket = 188
 // transcoded. A stream copied from a seek starts at the source's keyframe
 // before it (audio up to seconds before the video), which puts the
 // timestamps off the bytes; transcoded, both start at the time asked.
-func (p *Profile) byteSeekPlan(plan transcodePlan) transcodePlan {
-	if p.seeksByBytes() {
+func byteSeekPlan(p *Profile, plan transcodePlan) transcodePlan {
+	if p.SeeksByBytes() {
 		plan.transcodeVideo = true
 		plan.transcodeAudio = plan.audio >= 0
 	}
 	return plan
 }
 
-// seeksByBytes says whether the profile's transcodes seek by bytes.
-func (p *Profile) seeksByBytes() bool {
-	return p.transcodeFormat() == "ts-bytes"
-}
-
 // muxRate is the constant rate (bits per second) of a byte-seeking
 // transcode of the plan's file.
-func (p *Profile) muxRate(plan transcodePlan) int64 {
+func muxRate(p *Profile, plan transcodePlan) int64 {
 	if p.Transcode.MuxRateMbps > 0 {
 		return int64(p.Transcode.MuxRateMbps * 1e6)
 	}
@@ -109,8 +104,8 @@ func parseByteRange(h string, size int64) (start, end int64, ok bool) {
 
 // serveByteSeekTranscode serves the transcode for a byte-seeking profile.
 func (me *Server) serveByteSeekTranscode(w http.ResponseWriter, r *http.Request, path string, p *Profile, plan transcodePlan) {
-	plan = p.byteSeekPlan(plan)
-	rate := p.muxRate(plan)
+	plan = byteSeekPlan(p, plan)
+	rate := muxRate(p, plan)
 	size := byteSeekSize(rate, plan.duration)
 	if size <= 0 {
 		http.Error(w, "unknown duration", http.StatusInternalServerError)

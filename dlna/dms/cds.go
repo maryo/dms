@@ -308,9 +308,9 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 	transcoded = transcoded && mimeType.IsVideo()
 	if transcoded {
 		var size, rate int64
-		if profile.seeksByBytes() {
-			plan = profile.byteSeekPlan(plan)
-			rate = profile.muxRate(plan)
+		if profile.SeeksByBytes() {
+			plan = byteSeekPlan(profile, plan)
+			rate = muxRate(profile, plan)
 			size = byteSeekSize(rate, plan.duration)
 		}
 		item.Res = append(item.Res, profileTranscodeResource(host, resQuery, profile,

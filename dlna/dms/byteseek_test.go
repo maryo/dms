@@ -55,21 +55,21 @@ func TestProfileMuxRate(t *testing.T) {
 		{2_231_346, 10_412_948}, // The Anarchists: video capped at 7.8
 		{10e6, 40e6},            // the maximum
 	} {
-		if got := p.muxRate(transcodePlan{bitrate: c.source}); got != c.want {
+		if got := muxRate(p, transcodePlan{bitrate: c.source}); got != c.want {
 			t.Errorf("source %d: %d, want %d", c.source, got, c.want)
 		}
 	}
-	if got := (&Profile{Transcode: TranscodeSettings{MuxRateMbps: 25}}).muxRate(transcodePlan{bitrate: 5e6}); got != 25e6 {
+	if got := muxRate((&Profile{Transcode: TranscodeSettings{MuxRateMbps: 25}}), transcodePlan{bitrate: 5e6}); got != 25e6 {
 		t.Errorf("fixed: %d", got)
 	}
-	if got := (&Profile{Transcode: TranscodeSettings{VideoRateFactor: 3, MuxRateMinMbps: 2}}).muxRate(transcodePlan{bitrate: 2e6}); got != 8e6 {
+	if got := muxRate((&Profile{Transcode: TranscodeSettings{VideoRateFactor: 3, MuxRateMinMbps: 2}}), transcodePlan{bitrate: 2e6}); got != 8e6 {
 		t.Errorf("profile's factor and minimum: %d", got)
 	}
 	bytes := &Profile{Transcode: TranscodeSettings{Format: "ts-bytes"}}
-	if got := bytes.byteSeekPlan(transcodePlan{audio: 1, transcodeAudio: true}); !got.transcodeVideo || !got.transcodeAudio {
+	if got := byteSeekPlan(bytes, transcodePlan{audio: 1, transcodeAudio: true}); !got.transcodeVideo || !got.transcodeAudio {
 		t.Errorf("seeking by bytes: everything transcoded, %+v", got)
 	}
-	if got := p.byteSeekPlan(transcodePlan{audio: 1}); got.transcodeVideo || got.transcodeAudio {
+	if got := byteSeekPlan(p, transcodePlan{audio: 1}); got.transcodeVideo || got.transcodeAudio {
 		t.Errorf("seeking by time: as planned, %+v", got)
 	}
 }

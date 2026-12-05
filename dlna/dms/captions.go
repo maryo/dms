@@ -89,13 +89,13 @@ func (s *Server) captionsFor(videoPath string, embedded bool, p *Profile) []capt
 	// of those in a language wanted (or untagged), files before embedded
 	// ones: put next to the video on purpose; then by language and kind
 	sort.SliceStable(ret, func(i, j int) bool {
-		if a, b := p.wantsLanguage(ret[i]), p.wantsLanguage(ret[j]); a != b {
+		if a, b := wantsLanguage(p, ret[i]), wantsLanguage(p, ret[j]); a != b {
 			return a
 		}
-		if a, b := ret[i].Embedded, ret[j].Embedded; a != b && p.wantsLanguage(ret[i]) {
+		if a, b := ret[i].Embedded, ret[j].Embedded; a != b && wantsLanguage(p, ret[i]) {
 			return b
 		}
-		if a, b := p.captionRank(ret[i]), p.captionRank(ret[j]); a != b {
+		if a, b := captionRank(p, ret[i]), captionRank(p, ret[j]); a != b {
 			return a < b
 		}
 		return ret[i].Path < ret[j].Path
@@ -106,7 +106,7 @@ func (s *Server) captionsFor(videoPath string, embedded bool, p *Profile) []capt
 // captionRank orders subtitles, the lower the more wanted: the preferred
 // languages in their order, then untagged, then the others; within a
 // language full ones before SDH before forced.
-func (p *Profile) captionRank(c caption) int {
+func captionRank(p *Profile, c caption) int {
 	lang := len(p.PreferredSubtitleLanguages) + 1
 	if c.Language == "" {
 		lang = len(p.PreferredSubtitleLanguages)

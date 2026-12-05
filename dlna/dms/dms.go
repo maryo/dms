@@ -962,7 +962,7 @@ func (server *Server) initMux(mux *http.ServeMux) {
 		if k == profileTranscode {
 			p := server.profileByName(r.URL.Query().Get("profile"))
 			plan, needed := server.planTranscode(filePath, p)
-			if needed && p.seeksByBytes() {
+			if needed && p.SeeksByBytes() {
 				server.setMediaInfoHeader(w, r, filePath)
 				server.setCaptionInfoHeader(w, r, filePath)
 				server.serveByteSeekTranscode(w, r, filePath, p, plan)

@@ -23,31 +23,6 @@ import (
 // of, by their IP address: at its start it searches, and it searches the
 // address of a client it hasn't heard of.
 
-// DeviceDescription is what a device's UPnP description says of it.
-type DeviceDescription struct {
-	Location     string
-	UDN          string // its UUID, "uuid:..."
-	DeviceType   string
-	Manufacturer string
-	ModelName    string
-	ModelNumber  string
-	FriendlyName string
-}
-
-func (d DeviceDescription) field(name string) string {
-	switch name {
-	case "Manufacturer":
-		return d.Manufacturer
-	case "ModelName":
-		return d.ModelName
-	case "ModelNumber":
-		return d.ModelNumber
-	case "FriendlyName":
-		return d.FriendlyName
-	}
-	return ""
-}
-
 const (
 	// How long a description is kept after its device was last heard of.
 	deviceForgetAfter = 24 * time.Hour

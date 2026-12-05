@@ -2,18 +2,16 @@ package dms
 
 import (
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/anacrolix/dms/dlna/dms/profiles"
 )
 
 // KnownDevices are the renderers dms saw on the network and the clients
@@ -30,28 +28,8 @@ type KnownDevices struct {
 	timer   *time.Timer // a save pending
 }
 
-// KnownDevice is a device in the file.
-type KnownDevice struct {
-	UDN          string `json:"udn,omitempty"`
-	Name         string `json:"name,omitempty"`
-	Manufacturer string `json:"manufacturer,omitempty"`
-	Model        string `json:"model,omitempty"`
-	ModelNumber  string `json:"modelNumber,omitempty"`
-	// Of a client that connected.
-	UserAgent string `json:"userAgent,omitempty"`
-	Address   string `json:"address"`
-	// The profiles applied to it, in their order, when it last browsed.
-	Profiles string `json:"profiles,omitempty"`
-	// When it was last heard of on the network, or connected.
-	Seen time.Time `json:"seen"`
-	// When it last browsed or played; zero: never.
-	Connected time.Time `json:"connected,omitzero"`
-}
-
-const (
-	knownDevicesSaveEvery   = time.Minute
-	knownDevicesForgetAfter = 90 * 24 * time.Hour
-)
+// knownDevicesSaveEvery is how often the file is written at most.
+const knownDevicesSaveEvery = time.Minute
 
 // LoadKnownDevices reads the file, if there is one yet.
 func LoadKnownDevices(path string) (*KnownDevices, error) {
@@ -61,35 +39,12 @@ func LoadKnownDevices(path string) (*KnownDevices, error) {
 		return nil, err
 	}
 	for _, d := range devices {
-		k.devices[d.key()] = &d
+		k.devices[knownKey(&d)] = &d
 	}
 	return k, nil
 }
 
-// ReadKnownDevices are the devices in the file, those seen in the last 90
-// days; none without a file.
-func ReadKnownDevices(path string) ([]KnownDevice, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var devices []KnownDevice
-	if err := json.Unmarshal(data, &devices); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	ret := devices[:0]
-	for _, d := range devices {
-		if time.Since(d.Seen) <= knownDevicesForgetAfter {
-			ret = append(ret, d)
-		}
-	}
-	return ret, nil
-}
-
-func (d *KnownDevice) key() string {
+func knownKey(d *KnownDevice) string {
 	if d.UDN != "" {
 		return d.UDN
 	}
@@ -108,12 +63,12 @@ func (k *KnownDevices) seen(ip string, desc DeviceDescription) {
 		d = &KnownDevice{}
 		k.devices[desc.UDN] = d
 	}
-	d.describe(ip, desc)
+	describeKnown(d, ip, desc)
 	d.Seen = time.Now()
 	k.changed()
 }
 
-func (d *KnownDevice) describe(ip string, desc DeviceDescription) {
+func describeKnown(d *KnownDevice, ip string, desc DeviceDescription) {
 	d.UDN, d.Name, d.Manufacturer = desc.UDN, desc.FriendlyName, desc.Manufacturer
 	d.Model, d.ModelNumber, d.Address = desc.ModelName, desc.ModelNumber, ip
 }
@@ -140,7 +95,7 @@ func (k *KnownDevices) connected(ip, userAgent string, devices []DeviceDescripti
 		k.devices[key] = d
 	}
 	if described {
-		d.describe(ip, desc)
+		describeKnown(d, ip, desc)
 	} else {
 		d.Address = ip
 	}
@@ -197,7 +152,7 @@ func (k *KnownDevices) save() error {
 	k.saved, k.dirty = time.Now(), false
 	devices := []KnownDevice{}
 	for key, d := range k.devices {
-		if time.Since(d.Seen) > knownDevicesForgetAfter {
+		if time.Since(d.Seen) > profiles.ForgetAfter {
 			delete(k.devices, key)
 			continue
 		}
@@ -216,22 +171,6 @@ func (k *KnownDevices) save() error {
 		return err
 	}
 	return os.Rename(tmp, k.path)
-}
-
-// SortKnownDevices sorts by name, then address.
-func SortKnownDevices(devices []KnownDevice) {
-	name := func(d KnownDevice) string {
-		if d.Name != "" {
-			return d.Name
-		}
-		return d.UserAgent
-	}
-	slices.SortFunc(devices, func(a, b KnownDevice) int {
-		if c := strings.Compare(strings.ToLower(name(a)), strings.ToLower(name(b))); c != 0 {
-			return c
-		}
-		return strings.Compare(a.Address, b.Address)
-	})
 }
 
 // noteConnected notes the client of the request as connected.
