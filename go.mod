@@ -11,3 +11,5 @@ require (
 )
 
 require github.com/tailscale/hujson v0.0.0-20260302212456-ecc657c15afd
+
+require github.com/kardianos/service v1.3.0

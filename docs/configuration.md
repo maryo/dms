@@ -67,6 +67,8 @@ The server:
 - `StallEventSubscribe`: never answer event subscriptions (some renderers
   misbehave with them; it applies to all renderers).
 - `LogHeaders`: log every HTTP request's and response's headers.
+- `LogPath`: a file the log is written to as well (relative to the config
+  file's folder); a Windows service's default is `dms.log` there.
 
 Media handling:
 
@@ -314,9 +316,20 @@ A TV may reset the position itself near the end of a video.
 Thumbnails of videos and pictures are made by ffmpeg and kept in
 `CachePath`.
 
+## Running as a service
+
+`dms service install` makes dms a service started with the computer
+(Windows; run it as an administrator) or with your session (Linux: a
+systemd user service), with `config.json` beside dms (`-config` for another
+file, `-name` for another service name). Then `dms service start`, `stop`,
+`restart`, `status` (running, stopped, not installed) and `uninstall`.
+
+On Windows the service writes its log to `dms.log` beside the config file
+(`LogPath` for another one; `-logPath` for dms run otherwise); on Linux
+systemd keeps it (`journalctl --user -u dms`).
+
 ## Windows
 
-- dms runs as a service, e.g. with WinSW, with `-config config.json`.
 - The firewall must let `dms.exe` in on the network's profile (Private or
   Public); a service gets no prompt.
 - Programs on the same computer (Windows Explorer's network view, Windows

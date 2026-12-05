@@ -74,6 +74,10 @@ type dmsConfig struct {
 	// Positions under this many seconds remove a bookmark (stopped right at
 	// the start, or played to the end).
 	BookmarkMinSeconds int
+	// The file the log is written to, besides the standard error; relative
+	// to the config file's. Default: none, but dms.log beside the config
+	// file for a Windows service, which has no console.
+	LogPath string
 	// The folder of what is kept once made: ffprobe's results (ffprobe.json,
 	// unless FFprobeCachePath is given), thumbnails, embedded subtitles of
 	// transcoded videos; relative to the config file's. Default: dms in the
@@ -155,6 +159,16 @@ func (fc *fFprobeCache) Set(key interface{}, value interface{}) {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "service" {
+		if err := serviceCommand(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "dms service:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if runAsService() {
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "config" {
 		if err := configCommand(os.Args[2:], os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, "dms config:", err)
@@ -182,6 +196,7 @@ func mainErr() error {
 	configFilePath := flag.String("config", "", "json configuration file")
 	flag.StringVar(&config.BookmarksPath, "bookmarksPath", "", "file to keep where renderers stopped playing videos, Samsung TVs resume from there (default dms/bookmarks.json in the user's config folder)")
 	flag.StringVar(&config.ProfilesPath, "profilesPath", "", "folder of supplied or imported renderer profiles (default \"profiles\" beside the config file, else beside dms)")
+	flag.StringVar(&config.LogPath, "logPath", "", "file to write the log to as well (default none; dms.log beside the config file for a Windows service)")
 	flag.StringVar(&config.SubtitleFallbackCharset, "subtitleFallbackCharset", "", "character set of subtitle files neither UTF-8 nor UTF-16, e.g. windows-1250")
 	flag.IntVar(&config.BookmarkMinSeconds, "bookmarkMinSeconds", dms.DefaultBookmarkMinSeconds, "positions under this many seconds remove a bookmark")
 	allowedIps := flag.String("allowedIps", "", "allowed ip of clients, separated by comma")
@@ -232,6 +247,19 @@ func mainErr() error {
 		if config.AllowedIps != "" {
 			config.AllowedIpNets = makeIpNets(config.AllowedIps)
 		}
+	}
+	logPath := config.LogPath
+	if logPath == "" {
+		logPath = serviceLogPath
+	}
+	if logPath != "" {
+		if !filepath.IsAbs(logPath) && *configFilePath != "" {
+			logPath = filepath.Join(filepath.Dir(*configFilePath), logPath)
+		}
+		if err := logToFile(logPath); err != nil {
+			logger.Error("log file", "path", logPath, "error", err)
+		}
+		logger = slog.Default()
 	}
 
 	logger.Info("device icon sizes", "sizes", config.DeviceIconSizes)
@@ -424,7 +452,10 @@ func mainErr() error {
 	}()
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
-	<-sigs
+	select {
+	case <-sigs:
+	case <-stopServer: // the service stopped
+	}
 	err = dmsServer.Close()
 	if err != nil {
 		slog.Error("error closing dms server", "error", err)
