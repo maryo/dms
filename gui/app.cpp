@@ -920,18 +920,16 @@ class Frame : public wxFrame {
       runDms(args, done);
       return;
     }
-#ifdef __WXMSW__
-    runDmsElevated(args, done);
-#else
-    // a systemd user service is the user's; others are root's
+    // as the user first: the user who installed the service may start and
+    // stop it (Windows), a systemd user service is the user's; elevated
+    // when refused (dms exits with 5)
     runDms(args, [self, args, done](int code, const std::string &out, const std::string &err) {
       if (!self) return;
       wxString e = U(err.c_str()).Lower();
-      if (code != 0 && (e.Contains("permission") || e.Contains("denied") || e.Contains("root")))
+      if (code == 5 || (code != 0 && (e.Contains("permission") || e.Contains("root"))))
         runDmsElevated(args, done);
       else done(code, out, err);
     });
-#endif
   }
 
   // Installs the service and starts it, dms in the background stopped

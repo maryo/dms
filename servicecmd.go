@@ -20,10 +20,12 @@ import (
 // root) or with the user's session (systemd's user services), without a
 // wrapper:
 //
-//	dms service [-name dms] [-config file] [-start] install | uninstall | start | stop | restart | status | log [-n lines] | devices
+//	dms service [-name dms] [-config file] [-start] install | uninstall | start | stop | restart | status | allow | log [-n lines] | devices
 //
 // install registers dms with -config (default: config.json beside dms) as
-// its arguments; on Windows it needs to run as an administrator.
+// its arguments; on Windows it needs to run as an administrator, and lets
+// the user who ran it start, stop and restart the service without
+// elevation (allow does that for a service installed before).
 
 // errUnsupported is the error where kardianos/service knows no service
 // manager (runit, s6…).
@@ -140,7 +142,7 @@ func serviceCommand(args []string, stdout io.Writer) (err error) {
 		return err
 	}
 	if fs.NArg() < 1 {
-		return errors.New("install | uninstall | start | stop | restart | status | log [-n lines] | devices")
+		return errors.New("install | uninstall | start | stop | restart | status | allow | log [-n lines] | devices")
 	}
 	abs, err := filepath.Abs(*configPath)
 	if err != nil {
@@ -171,6 +173,12 @@ func serviceCommand(args []string, stdout io.Writer) (err error) {
 			return err
 		}
 	}
+	if done, err := serviceControl(*name, action); done {
+		return err
+	}
+	if action == "allow" {
+		return allowControl(*name)
+	}
 	if service.ChosenSystem() == nil {
 		if action == "status" {
 			_, err := fmt.Fprintln(stdout, "unsupported")
@@ -199,6 +207,12 @@ func serviceCommand(args []string, stdout io.Writer) (err error) {
 	}
 	if err := service.Control(s, action); err != nil {
 		return err
+	}
+	if action == "install" {
+		// its installer may start and stop it without elevation
+		if err := allowControl(*name); err != nil {
+			return err
+		}
 	}
 	if action == "install" && *start {
 		// at once too, as a GUI's Install has it: one elevation

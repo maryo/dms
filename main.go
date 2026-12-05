@@ -162,6 +162,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "service" {
 		if err := serviceCommand(os.Args[2:], os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, "dms service:", err)
+			if isAccessDenied(err) {
+				os.Exit(5) // for a GUI: run it elevated
+			}
 			os.Exit(1)
 		}
 		return

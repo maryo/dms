@@ -322,7 +322,9 @@ with the computer on Windows (install it as an administrator) and with
 other inits (as root), or with your session as a systemd user service
 (`loginctl enable-linger` starts it with the computer too). Then `dms service start`, `stop`,
 `restart`, `status` (running, stopped, not installed, unsupported) and
-`uninstall` (`dms service -start install` starts it at once too); `dms service log` prints the service's last log lines (`-n`
+`uninstall` (`dms service -start install` starts it at once too). On
+Windows the user who installed the service may start, stop and restart it
+without being an administrator; `dms service log` prints the service's last log lines (`-n`
 how many), `dms service devices` the devices it has seen, as JSON.
 
 dms keeps the devices it has seen in `devices.json` beside the config file:
