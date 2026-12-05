@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <ctime>
 #include <functional>
+#include <map>
 #include <memory>
 #ifdef __WXMSW__
 #include <wx/msw/wrapwin.h>
@@ -441,12 +442,18 @@ class DevicesPage : public LivePage {
   wxListCtrl *list;
   wxStaticBoxSizer *box;
   std::vector<Json> devices;
+  std::string selectedKey;
 
+public:
   static std::string key(const Json &d) { return d["udn"].str().empty() ? d["address"].str() : d["udn"].str(); }
   static wxString name(const Json &d) {
     std::string n = d["name"].str();
     return U(n.empty() ? d["userAgent"].str().c_str() : n.c_str());
   }
+  // Told when another device is selected (nullptr: none).
+  std::function<void(const Json *)> onSelect;
+
+private:
 
   void show(int status, const std::string &out, const std::string &err) {
     Json all;
@@ -463,12 +470,17 @@ class DevicesPage : public LivePage {
     list->DeleteAllItems();
     for (size_t i = 0; i < devices.size(); i++) {
       const Json &d = devices[i];
-      long row = list->InsertItem(i, name(d), activeNow(d["connected"].str()) ? 0 : -1);
+      long row = list->InsertItem(i, name(d), activeNow(d["connected"].str()) ? 0 : 1);
       list->SetItem(row, 1, U(d["model"].str().c_str()));
       list->SetItem(row, 2, U(d["address"].str().c_str()));
       list->SetItem(row, 3, U(d["profiles"].str().c_str()));
       list->SetItem(row, 4, lastConnected(d["connected"].str()));
       if (key(d) == selected) list->SetItemState(row, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
+    }
+    static bool preselect = getenv("DMS_GUI_SELECT") != nullptr; // for trying
+    if (preselect && !devices.empty()) {
+      preselect = false;
+      list->SetItemState(atoi(getenv("DMS_GUI_SELECT")), wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
     }
     list->Thaw();
     selectionChanged();
@@ -476,7 +488,13 @@ class DevicesPage : public LivePage {
 
   void selectionChanged() {
     long sel = list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
-    box->GetStaticBox()->SetLabel(sel >= 0 && sel < (long)devices.size() ? name(devices[sel]) : wxString("No device selected"));
+    const Json *d = sel >= 0 && sel < (long)devices.size() ? &devices[sel] : nullptr;
+    box->GetStaticBox()->SetLabel(d ? name(*d) : wxString("No device selected"));
+    std::string k = d ? key(*d) : "";
+    if (k != selectedKey) {
+      selectedKey = k;
+      if (onSelect) onSelect(d);
+    }
   }
 
 protected:
@@ -495,13 +513,14 @@ public:
     int h = list->GetCharHeight();
     auto *images = new wxImageList(h, h);
     images->Add(dot(h, green));
+    images->Add(dot(h, grey));
     list->AssignImageList(images, wxIMAGE_LIST_SMALL);
     list->AppendColumn("Name", wxLIST_FORMAT_LEFT, 180);
     list->AppendColumn("Model", wxLIST_FORMAT_LEFT, 100);
     list->AppendColumn("Address", wxLIST_FORMAT_LEFT, 100);
     list->AppendColumn("Profiles", wxLIST_FORMAT_LEFT, 150);
     list->AppendColumn("Last connected", wxLIST_FORMAT_LEFT, 110);
-    list->SetToolTip("Devices dms has seen on the network; green: browsing or playing now.\n"
+    list->SetToolTip("Devices dms has seen on the network; green: browsing or playing now, grey: not.\n"
                      "Last connected: when the device last browsed or played; Never: only seen.\n"
                      "Profiles: the settings it got, in their order.");
     sizer->Add(list, 0, wxEXPAND | wxALL, 10);
@@ -556,6 +575,32 @@ struct Settings {
   bool operator!=(const Settings &o) const { return !(*this == o); }
 };
 
+// A device's own settings: a profile for it alone (Uuid, else Ip).
+struct DeviceSettings {
+  bool ownLanguages = false;
+  std::vector<std::string> languages;
+  int transcode = 0; // default, on, off
+  int burnIn = 0;    // default, image, all, none
+  bool operator==(const DeviceSettings &o) const {
+    return ownLanguages == o.ownLanguages && (!ownLanguages || languages == o.languages) &&
+           transcode == o.transcode && burnIn == o.burnIn;
+  }
+  bool operator!=(const DeviceSettings &o) const { return !(*this == o); }
+  bool defaults() const { return *this == DeviceSettings(); }
+};
+static const char *burnInValues[] = {"", "image", "all", "none"};
+
+// A device as the Devices page told it.
+struct DeviceRef {
+  std::string udn, address, name;
+};
+
+// A UUID as dms compares them: lower case, without "uuid:".
+static std::string normalizeUUID(std::string u) {
+  for (auto &c : u) c = tolower((unsigned char)c);
+  return u.compare(0, 5, "uuid:") == 0 ? u.substr(5) : u;
+}
+
 // A profile's selectors: one with none is for all devices.
 static const char *selectors[] = {"UserAgent", "Manufacturer", "ModelName", "ModelNumber",
                                   "FriendlyName", "Priority", "Uuid", "Ip"};
@@ -584,6 +629,16 @@ class Frame : public wxFrame {
   Settings saved;
   std::string allProfile; // the config's profile for all devices; "" none yet
   bool loaded = false, saving = false, closeAfterSave = false;
+  Json config; // as last read
+
+  // the selected device's settings
+  wxStaticBox *devBox;
+  wxCheckBox *devUseDefaults;
+  LanguageList *devLangs;
+  wxChoice *devTranscode, *devBurnIn;
+  std::string devKey; // the device shown; "" none
+  std::map<std::string, DeviceRef> devRefs;
+  std::map<std::string, DeviceSettings> devEdits; // by device, as changed
 
   void field(wxWindow *parent, wxFlexGridSizer *g, const wxString &label, wxWindow *ctrl, const wxString &tip,
              int flag = wxALIGN_CENTER_VERTICAL) {
@@ -676,6 +731,126 @@ class Frame : public wxFrame {
 #endif
   }
 
+  // ---- a device's settings
+
+  // The device's own profile in the config: its name and settings; "" none.
+  std::pair<std::string, const Json *> ownProfile(const DeviceRef &d) const {
+    for (auto &p : config["Profiles"].members) {
+      const Json &uuid = p.second["Uuid"], &ip = p.second["Ip"];
+      if (!d.udn.empty() && uuid.type == Json::String && normalizeUUID(uuid.s) == normalizeUUID(d.udn))
+        return {p.first, &p.second};
+      if (d.udn.empty() && ip.type == Json::String && ip.s == d.address) return {p.first, &p.second};
+    }
+    return {"", nullptr};
+  }
+
+  DeviceSettings savedDevice(const std::string &key) const {
+    DeviceSettings ds;
+    auto r = devRefs.find(key);
+    if (r == devRefs.end()) return ds;
+    const Json *p = ownProfile(r->second).second;
+    if (!p) return ds;
+    const Json &l = (*p)["PreferredSubtitleLanguages"];
+    if (l.type == Json::Array) {
+      ds.ownLanguages = true;
+      for (auto &c : l.items) ds.languages.push_back(c.str());
+    }
+    const Json &t = (*p)["Transcode"];
+    if (t["Enabled"].type == Json::Bool) ds.transcode = t["Enabled"].b ? 1 : 2;
+    for (int i = 1; i < 4; i++)
+      if (t["BurnInSubtitles"].str() == burnInValues[i]) ds.burnIn = i;
+    return ds;
+  }
+
+  DeviceSettings shownDevice() const {
+    DeviceSettings ds;
+    ds.ownLanguages = !devUseDefaults->GetValue();
+    if (ds.ownLanguages) ds.languages = devLangs->codes();
+    ds.transcode = devTranscode->GetSelection();
+    ds.burnIn = devBurnIn->GetSelection();
+    return ds;
+  }
+
+  // "Use defaults (Czech, English)": the languages for all devices.
+  void showDefaultLanguages() {
+    wxString l;
+    for (auto &c : langs->codes()) {
+      wxString n = languageName(c);
+      l += (l.empty() ? "" : ", ") + n.BeforeFirst(' ');
+    }
+    devUseDefaults->SetLabel(l.empty() ? wxString("Use defaults (none)") : "Use defaults (" + l + ")");
+    devUseDefaults->GetParent()->Layout();
+  }
+
+  void showDevice(const std::string &key) {
+    devKey = key;
+    DeviceSettings ds = devEdits.count(key) ? devEdits[key] : savedDevice(key);
+    devUseDefaults->SetValue(!ds.ownLanguages);
+    // own languages start from the defaults
+    devLangs->setCodes(ds.ownLanguages ? ds.languages : langs->codes());
+    devLangs->Enable2(!key.empty() && ds.ownLanguages);
+    devTranscode->SetSelection(ds.transcode);
+    devBurnIn->SetSelection(ds.burnIn);
+    for (wxWindow *w : std::initializer_list<wxWindow *>{devUseDefaults, devTranscode, devBurnIn}) w->Enable(!key.empty());
+    devBox->Enable(!key.empty());
+    if (!key.empty()) devLangs->Enable2(ds.ownLanguages);
+  }
+
+  void deviceChanged() {
+    if (devKey.empty()) return;
+    DeviceSettings ds = shownDevice();
+    if (ds == savedDevice(devKey)) devEdits.erase(devKey);
+    else devEdits[devKey] = ds;
+    changed();
+  }
+
+  // The commands making the device's settings as edited.
+  void deviceCommands(const std::string &key, const DeviceSettings &e, std::vector<std::vector<wxString>> &cmds) const {
+    const DeviceRef &d = devRefs.at(key);
+    DeviceSettings s = savedDevice(key);
+    auto own = ownProfile(d);
+    std::string name = own.first;
+    if (own.second && e.defaults()) {
+      // nothing of its own left: the profile goes, unless it has more
+      bool more = false;
+      for (auto &m : own.second->members) {
+        if (m.first == "Transcode") {
+          for (auto &t : m.second.members) more = more || (t.first != "Enabled" && t.first != "BurnInSubtitles");
+        } else more = more || (m.first != "Uuid" && m.first != "Ip" && m.first != "PreferredSubtitleLanguages");
+      }
+      if (!more) {
+        cmds.push_back({"config", "unset", U(("Profiles.\"" + name + "\"").c_str())});
+        return;
+      }
+    }
+    if (!own.second) {
+      // a new profile named as the device
+      std::string base = d.name.empty() ? d.address : d.name;
+      base.erase(std::remove(base.begin(), base.end(), '"'), base.end());
+      name = base;
+      for (int i = 2; config["Profiles"][name].type != Json::Null; i++) name = base + " " + std::to_string(i);
+      cmds.push_back({"config", "set", U(("Profiles.\"" + name + "\"." + (d.udn.empty() ? "Ip" : "Uuid")).c_str()),
+                      U(jsonString(d.udn.empty() ? d.address : d.udn).c_str())});
+    }
+    wxString at = U(("Profiles.\"" + name + "\".").c_str());
+    if (e.ownLanguages != s.ownLanguages || (e.ownLanguages && e.languages != s.languages)) {
+      if (!e.ownLanguages) cmds.push_back({"config", "unset", at + "PreferredSubtitleLanguages"});
+      else {
+        std::string v;
+        for (auto &l : e.languages) v += (v.empty() ? "" : ", ") + jsonString(l);
+        cmds.push_back({"config", "set", at + "PreferredSubtitleLanguages", U(("[" + v + "]").c_str())});
+      }
+    }
+    if (e.transcode != s.transcode) {
+      if (e.transcode == 0) cmds.push_back({"config", "unset", at + "Transcode.Enabled"});
+      else cmds.push_back({"config", "set", at + "Transcode.Enabled", e.transcode == 1 ? "true" : "false"});
+    }
+    if (e.burnIn != s.burnIn) {
+      if (e.burnIn == 0) cmds.push_back({"config", "unset", at + "Transcode.BurnInSubtitles"});
+      else cmds.push_back({"config", "set", at + "Transcode.BurnInSubtitles", U(jsonString(burnInValues[e.burnIn]).c_str())});
+    }
+  }
+
   // ---- the settings
 
   Settings current() const {
@@ -689,8 +864,10 @@ class Frame : public wxFrame {
     return s;
   }
 
+  bool unsaved() const { return loaded && (current() != saved || !devEdits.empty()); }
+
   void changed() {
-    if (loaded) saveB->Enable(!saving && current() != saved);
+    if (loaded) saveB->Enable(!saving && unsaved());
   }
 
   void showSettings(const Settings &s) {
@@ -735,8 +912,11 @@ class Frame : public wxFrame {
           break;
         }
       }
+      self->config = c;
       self->saved = s;
       self->showSettings(s);
+      self->showDefaultLanguages();
+      self->showDevice(self->devKey);
       self->loaded = true;
       self->changed();
     });
@@ -782,6 +962,7 @@ class Frame : public wxFrame {
         cmds.push_back({"config", "set", path, U((v + "]").c_str())});
       }
     }
+    for (auto &e : devEdits) deviceCommands(e.first, e.second, cmds);
     return cmds;
   }
 
@@ -797,6 +978,7 @@ class Frame : public wxFrame {
       if (i == cmds->size()) {
         self->saving = false;
         self->saved = self->current();
+        self->devEdits.clear();
         self->changed();
         if (self->closeAfterSave) {
           self->Destroy();
@@ -929,40 +1111,57 @@ public:
     folders->Bind(wxEVT_DATAVIEW_ITEM_VALUE_CHANGED, [this](wxDataViewEvent &) { changed(); });
     name->Bind(wxEVT_TEXT, [this](wxCommandEvent &) { changed(); });
     charset->Bind(wxEVT_CHOICE, [this](wxCommandEvent &) { changed(); });
-    langs->onChange = [this] { changed(); };
+    langs->onChange = [this] {
+      showDefaultLanguages();
+      changed();
+    };
 
     // Devices
     devicesPage = new DevicesPage(nb, [&](wxStaticBoxSizer *box) {
-      // per device settings: not wired to dms yet
-      auto *bp = box->GetStaticBox();
+      devBox = box->GetStaticBox();
+      auto *bp = devBox;
       auto *dg = new wxFlexGridSizer(2, 8, 8);
       dg->AddGrowableCol(1);
       auto *langPanel = new wxPanel(bp);
       auto *lp = new wxBoxSizer(wxVERTICAL);
-      auto *useDefault = new wxCheckBox(langPanel, wxID_ANY, "Use defaults");
-      useDefault->SetValue(true);
-      auto *devLangs = new LanguageList(langPanel, true);
+      devUseDefaults = new wxCheckBox(langPanel, wxID_ANY, "Use defaults");
+      devUseDefaults->SetValue(true);
+      devLangs = new LanguageList(langPanel, true);
       devLangs->Enable2(false);
-      useDefault->Bind(wxEVT_CHECKBOX, [devLangs](wxCommandEvent &e) { devLangs->Enable2(!e.IsChecked()); });
-      lp->Add(useDefault);
+      devUseDefaults->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent &e) {
+        devLangs->Enable2(!e.IsChecked());
+        deviceChanged();
+      });
+      devLangs->onChange = [this] { deviceChanged(); };
+      lp->Add(devUseDefaults);
       lp->Add(devLangs, 0, wxEXPAND | wxTOP, 4);
       langPanel->SetSizer(lp);
       field(bp, dg, "Preferred subtitle languages:", langPanel,
             langTip + "\nFor this device only, unless the defaults are used.", wxALIGN_TOP | wxTOP);
       wxString onOff[] = {"Default (on)", "On", "Off"};
-      auto *tc = new wxChoice(bp, wxID_ANY, wxDefaultPosition, wxDefaultSize, 3, onOff);
-      tc->SetSelection(0);
-      field(bp, dg, "Transcode unsupported formats:", tc,
+      devTranscode = new wxChoice(bp, wxID_ANY, wxDefaultPosition, wxDefaultSize, 3, onOff);
+      devTranscode->SetSelection(0);
+      field(bp, dg, "Transcode unsupported formats:", devTranscode,
             "Videos this device can't play are converted while playing.\n"
             "Default: as its profile and the settings for all devices have it.");
       wxString burn[] = {"Default (image only)", "Image only", "All", "None"};
-      auto *bc = new wxChoice(bp, wxID_ANY, wxDefaultPosition, wxDefaultSize, 4, burn);
-      bc->SetSelection(0);
-      field(bp, dg, "Burn in subtitles when transcoding:", bc,
+      devBurnIn = new wxChoice(bp, wxID_ANY, wxDefaultPosition, wxDefaultSize, 4, burn);
+      devBurnIn->SetSelection(0);
+      field(bp, dg, "Burn in subtitles when transcoding:", devBurnIn,
             burnTip + "\n\nDefault: as its profile and the settings for all devices have it.");
       box->Add(dg, 0, wxEXPAND | wxALL, 8);
-      bp->Disable(); // not yet
+      devTranscode->Bind(wxEVT_CHOICE, [this](wxCommandEvent &) { deviceChanged(); });
+      devBurnIn->Bind(wxEVT_CHOICE, [this](wxCommandEvent &) { deviceChanged(); });
     });
+    devicesPage->onSelect = [this](const Json *d) {
+      std::string key;
+      if (d) {
+        key = DevicesPage::key(*d);
+        devRefs[key] = {(*d)["udn"].str(), (*d)["address"].str(), utf8(DevicesPage::name(*d))};
+      }
+      showDevice(key);
+    };
+    showDevice("");
     nb->AddPage(devicesPage, "Devices");
 
     logPage = new LogPage(nb);
@@ -991,13 +1190,13 @@ public:
     ticker.Start(1000);
 
     Bind(wxEVT_CLOSE_WINDOW, [this](wxCloseEvent &e) {
-      if (!e.CanVeto() || !loaded || current() == saved) {
+      if (!e.CanVeto() || !unsaved()) {
         e.Skip();
         return;
       }
       wxMessageDialog d(this, "Save the changes to the settings?", "dms",
                         wxYES_NO | wxCANCEL | wxYES_DEFAULT | wxICON_QUESTION);
-      d.SetYesNoCancelLabels("Save", "Don't Save", "Cancel");
+      d.SetYesNoCancelLabels("Save", "Discard", "Cancel");
       switch (d.ShowModal()) {
       case wxID_YES:
         e.Veto();
