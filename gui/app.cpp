@@ -22,10 +22,41 @@
 #include <memory>
 #ifdef __WXMSW__
 #include <wx/msw/wrapwin.h>
+#include <wx/msw/private.h>
 #include <shellapi.h>
 #endif
 
 #include "json.h"
+
+#ifndef __WXMSW__
+// the window's icon, in the sizes desktops show (Windows: in app.rc)
+#define EMBED(name, file)                                                                   \
+  __asm__(".section .rodata\n.balign 16\n" #name "_start:\n.incbin \"" file "\"\n" #name \
+          "_end:\n.previous\n");                                                           \
+  extern "C" const unsigned char name##_start[] __asm__(#name "_start"), name##_end[] __asm__(#name "_end");
+EMBED(dms_icon_16, "icons/dms-16.png")
+EMBED(dms_icon_32, "icons/dms-32.png")
+EMBED(dms_icon_48, "icons/dms-48.png")
+EMBED(dms_icon_64, "icons/dms-64.png")
+#endif
+
+static wxIconBundle appIcons() {
+#ifdef __WXMSW__
+  return wxIconBundle("AAAA_DMS", wxGetInstance());
+#else
+  wxIconBundle icons;
+  const unsigned char *pngs[][2] = {{dms_icon_16_start, dms_icon_16_end}, {dms_icon_32_start, dms_icon_32_end},
+                                    {dms_icon_48_start, dms_icon_48_end}, {dms_icon_64_start, dms_icon_64_end}};
+  for (auto &p : pngs) {
+    wxBitmap b = wxBitmap::NewFromPNGData(p[0], p[1] - p[0]);
+    if (!b.IsOk()) continue;
+    wxIcon i;
+    i.CopyFromBitmap(b);
+    icons.AddIcon(i);
+  }
+  return icons;
+#endif
+}
 
 #define U(s) wxString::FromUTF8(s)
 
@@ -60,35 +91,47 @@ static wxString languageName(const std::string &code) {
   return U(code.c_str());
 }
 
+// An arrow button: on Windows a glyph of its icon font (Segoe Fluent
+// Icons on 11, Segoe MDL2 Assets on 10), else a plain arrow; elsewhere
+// the theme's icon.
+static wxButton *arrowButton(wxWindow *parent, bool isUp) {
+#ifdef __WXMSW__
+  for (const char *face : {"Segoe Fluent Icons", "Segoe MDL2 Assets"}) {
+    if (wxFontEnumerator::IsValidFacename(face)) {
+      auto *b = new wxButton(parent, wxID_ANY, wxString(wxUniChar(isUp ? 0xE70E : 0xE70D)), wxDefaultPosition,
+                             wxDefaultSize, wxBU_EXACTFIT);
+      b->SetFont(wxFont(wxFontInfo(9).FaceName(face)));
+      return b;
+    }
+  }
+  return new wxButton(parent, wxID_ANY, U(isUp ? "▲" : "▼"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+#else
+  // a push button with the icon, framed as buttons are (an icon-only
+  // bitmap button may be drawn flat)
+  auto *b = new wxButton(parent, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+  b->SetBitmap(wxArtProvider::GetBitmapBundle(isUp ? wxART_GO_UP : wxART_GO_DOWN, wxART_BUTTON));
+  return b;
+#endif
+}
+
+// Up and down arrows, one under the other.
+static wxBoxSizer *arrowButtons(wxWindow *parent, wxButton *&up, wxButton *&down) {
+  up = arrowButton(parent, true);
+  down = arrowButton(parent, false);
+  up->SetToolTip("Move up");
+  down->SetToolTip("Move down");
+  auto *s = new wxBoxSizer(wxVERTICAL);
+  s->Add(up);
+  s->Add(down, 0, wxTOP, 4);
+  return s;
+}
+
 // A list of languages in order: add from the list, remove, move up and down
 // (arrows from the theme). Buttons beside it (tall windows) or below it.
 class LanguageList : public wxPanel {
   wxListBox *list;
   wxButton *add, *remove, *up, *down;
   std::vector<std::string> codes_;
-
-  // An arrow button: on Windows a glyph of its icon font (Segoe Fluent
-  // Icons on 11, Segoe MDL2 Assets on 10), else a plain arrow; elsewhere
-  // the theme's icon.
-  wxButton *arrow(bool isUp) {
-#ifdef __WXMSW__
-    for (const char *face : {"Segoe Fluent Icons", "Segoe MDL2 Assets"}) {
-      if (wxFontEnumerator::IsValidFacename(face)) {
-        auto *b = new wxButton(this, wxID_ANY, wxString(wxUniChar(isUp ? 0xE70E : 0xE70D)), wxDefaultPosition,
-                               wxDefaultSize, wxBU_EXACTFIT);
-        b->SetFont(wxFont(wxFontInfo(9).FaceName(face)));
-        return b;
-      }
-    }
-    return new wxButton(this, wxID_ANY, U(isUp ? "▲" : "▼"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
-#else
-    // a push button with the icon, framed as buttons are (an icon-only
-    // bitmap button may be drawn flat)
-    auto *b = new wxButton(this, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
-    b->SetBitmap(wxArtProvider::GetBitmapBundle(isUp ? wxART_GO_UP : wxART_GO_DOWN, wxART_BUTTON));
-    return b;
-#endif
-  }
 
   void fill() {
     list->Clear();
@@ -107,13 +150,7 @@ public:
     list = new wxListBox(this, wxID_ANY);
     add = new wxButton(this, wxID_ANY, "Add...");
     remove = new wxButton(this, wxID_ANY, "Remove");
-    up = arrow(true);
-    down = arrow(false);
-    up->SetToolTip("Move up");
-    down->SetToolTip("Move down");
-    auto *arrows = new wxBoxSizer(wxVERTICAL);
-    arrows->Add(up);
-    arrows->Add(down, 0, wxTOP, 4);
+    auto *arrows = arrowButtons(this, up, down);
     auto *top = new wxBoxSizer(wxHORIZONTAL);
     top->Add(list, 1, wxEXPAND);
     if (below) {
@@ -162,6 +199,8 @@ public:
     down->Bind(wxEVT_BUTTON, [move](wxCommandEvent &) { move(1); });
   }
   const std::vector<std::string> &codes() const { return codes_; }
+  wxButton *addButton() const { return add; }
+  wxButton *removeButton() const { return remove; }
   void setCodes(const std::vector<std::string> &c) {
     codes_ = c;
     fill();
@@ -626,6 +665,7 @@ class Frame : public wxFrame {
   wxChoice *charset;
   wxDataViewListCtrl *folders;
   wxButton *saveB;
+  std::vector<wxButton *> sideButtons; // beside the lists of the Sharing page
   Settings saved;
   std::string allProfile; // the config's profile for all devices; "" none yet
   bool loaded = false, saving = false, closeAfterSave = false;
@@ -1024,6 +1064,7 @@ class Frame : public wxFrame {
 
 public:
   Frame() : wxFrame(nullptr, wxID_ANY, "dms", wxDefaultPosition, wxSize(700, 620)) {
+    SetIcons(appIcons());
     auto *root = new wxPanel(this);
     auto *rs = new wxBoxSizer(wxVERTICAL);
 
@@ -1099,17 +1140,20 @@ public:
     folders = new wxDataViewListCtrl(share, wxID_ANY);
     folders->AppendTextColumn("Folder", wxDATAVIEW_CELL_INERT, 280);
     folders->AppendTextColumn("Display name", wxDATAVIEW_CELL_EDITABLE, 180);
-    folders->SetToolTip("Folders served side by side. The display name is what devices show;\n"
-                        "empty: the folder's own. Double-click or F2 to change it.");
+    folders->SetToolTip("Folders served side by side, in this order. The display name is what devices\n"
+                        "show; empty: the folder's own. Double-click or F2 to change it.");
     fs->Add(folders, 1, wxEXPAND);
     auto *fb = new wxBoxSizer(wxVERTICAL);
     auto *addF = new wxButton(share, wxID_ANY, "Add...");
     auto *renameF = new wxButton(share, wxID_ANY, "Rename");
     auto *removeF = new wxButton(share, wxID_ANY, "Remove");
     fb->Add(addF, 0, wxEXPAND);
-    fb->Add(renameF, 0, wxEXPAND | wxTOP, 6);
-    fb->Add(removeF, 0, wxEXPAND | wxTOP, 6);
+    fb->Add(renameF, 0, wxEXPAND | wxTOP, 4);
+    fb->Add(removeF, 0, wxEXPAND | wxTOP, 4);
     fs->Add(fb, 0, wxLEFT, 8);
+    wxButton *upF, *downF;
+    fs->Add(arrowButtons(share, upF, downF), 0, wxLEFT, 4);
+    sideButtons = {langs->addButton(), langs->removeButton(), addF, renameF, removeF};
     s->Add(fs, 1, wxEXPAND | wxALL, 10);
     share->SetSizer(s);
     nb->AddPage(share, "Sharing");
@@ -1127,6 +1171,20 @@ public:
       int row = folders->GetSelectedRow();
       if (row != wxNOT_FOUND) folders->EditItem(folders->RowToItem(row), folders->GetColumn(1));
     });
+    // the order devices show them in
+    auto moveFolder = [this](int by) {
+      int i = folders->GetSelectedRow(), j = i + by;
+      if (i == wxNOT_FOUND || j < 0 || j >= folders->GetItemCount()) return;
+      for (unsigned c = 0; c < 2; c++) {
+        wxString a = folders->GetTextValue(i, c), b = folders->GetTextValue(j, c);
+        folders->SetTextValue(b, i, c);
+        folders->SetTextValue(a, j, c);
+      }
+      folders->SelectRow(j);
+      changed();
+    };
+    upF->Bind(wxEVT_BUTTON, [moveFolder](wxCommandEvent &) { moveFolder(-1); });
+    downF->Bind(wxEVT_BUTTON, [moveFolder](wxCommandEvent &) { moveFolder(1); });
     removeF->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
       int row = folders->GetSelectedRow();
       if (row == wxNOT_FOUND) return;
@@ -1204,6 +1262,11 @@ public:
 #ifdef __WXMSW__
     largerButtons(root);
 #endif
+    {
+      int w = 0;
+      for (auto *b : sideButtons) w = std::max({w, b->GetBestSize().x, b->GetMinSize().x});
+      for (auto *b : sideButtons) b->SetMinSize(wxSize(w, b->GetMinSize().y));
+    }
 
     if (const char *t = getenv("DMS_GUI_TAB")) nb->SetSelection(atoi(t)); // for screenshots
     nb->Bind(wxEVT_NOTEBOOK_PAGE_CHANGED, [this](wxBookCtrlEvent &e) {
@@ -1246,6 +1309,7 @@ public:
 class App : public wxApp {
 public:
   bool OnInit() override {
+    wxImage::AddHandler(new wxPNGHandler);
     (new Frame())->Show();
     return true;
   }

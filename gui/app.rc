@@ -1,2 +1,4 @@
+// the program's icon: the first one by name is Explorer's (wx.rc has wxICON_AAA)
+AAAA_DMS ICON "dms.ico"
 #define wxUSE_DPI_AWARE_MANIFEST 2
 #include "wx/msw/wx.rc"
