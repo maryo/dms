@@ -75,7 +75,7 @@ Media handling:
 - `ForceTranscodeTo`: serve every video as one of the generic transcodes
   (`chromecast`, `vp8`, `web`), for renderers that play nothing else.
 - `TranscodeLogPattern`: where ffmpeg's output of transcodes is written;
-  `[tsname]` is the item's name.
+  `[tsname]` is the item's name. The file ends in `.log`.
 - `SubtitleFallbackCharset`: the character set of subtitle files that are
   neither UTF-8 nor UTF-16, e.g. `windows-1250` (see
   [Subtitles](#subtitles)).
@@ -85,7 +85,9 @@ Files dms keeps:
 - `CachePath`: what dms makes once and keeps: ffprobe's results
   (`ffprobe.json`), thumbnails, subtitles extracted from videos. Default:
   `dms` in the user's cache folder (`%LOCALAPPDATA%\dms`,
-  `~/.cache/dms`). Anything in it can be deleted; it is made again.
+  `~/.cache/dms`). Its files are named after the videos (or subtitle
+  files) they are made from. Anything in it can be deleted; it is made
+  again.
 - `FFprobeCachePath`: the ffprobe cache file, when not in `CachePath` (kept
   for configs from before `CachePath`).
 - `BookmarksPath`: where renderers stopped playing (see

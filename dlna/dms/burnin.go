@@ -122,7 +122,7 @@ func (s *Server) subtitlesFilter(c caption, textSize float64) (string, error) {
 	// libass draws <i>, <b>, <font color>, {\an8}, and leaves out WebVTT's
 	// <v Name>, but shows its <c.class> as text
 	text = vttClassTags.ReplaceAll(text, nil)
-	file, err := s.subtitleFile("burn-", text, c.captionType())
+	file, err := s.subtitleFile(c.Path, text, c.captionType())
 	if err != nil {
 		return "", err
 	}
@@ -142,16 +142,16 @@ func subtitlesFilterOf(file string, textSize float64) (string, error) {
 	return "subtitles='filename=" + name + ":force_style=FontSize=" + fontSize + "'", nil
 }
 
-// subtitleFile is a file of the subtitles' text, in SubtitleCachePath (the
-// system's temporary folder without it), named by prefix and its content,
-// made once.
-func (s *Server) subtitleFile(prefix string, text []byte, ext string) (string, error) {
+// subtitleFile is a file of the subtitles' text to burn in, in
+// SubtitleCachePath (the system's temporary folder without it), named by
+// the file they're from and their content, made once.
+func (s *Server) subtitleFile(fromPath string, text []byte, ext string) (string, error) {
 	dir := s.SubtitleCachePath
 	if dir == "" {
 		dir = os.TempDir()
 	}
 	sum := sha256.Sum256(text)
-	file := filepath.Join(dir, prefix+hex.EncodeToString(sum[:8])+"."+ext)
+	file := filepath.Join(dir, cacheFileName(fromPath, "burn-"+hex.EncodeToString(sum[:6]), ext))
 	if _, err := os.Stat(file); err == nil {
 		return file, nil
 	}

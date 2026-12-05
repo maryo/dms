@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -157,6 +158,14 @@ func (s *Server) captionURL(host, videoPath string, n int, profile, captionType 
 	s.subtitleLinks.Store(token, subtitleLink{videoPath: videoPath, n: n, profile: profile})
 	name := urlName(strings.TrimSuffix(path.Base(videoPath), path.Ext(videoPath)), 40)
 	return (&url.URL{Scheme: "http", Host: host, Path: subtitlePath + "/" + token + "/" + name + "." + captionType}).String()
+}
+
+// cacheFileName is a cached file's name: the name of the file it is made
+// from cut short, for people looking in the cache, and the id telling it
+// from others.
+func cacheFileName(fromPath, id, ext string) string {
+	base := filepath.Base(fromPath)
+	return urlName(strings.TrimSuffix(base, filepath.Ext(base)), 40) + "-" + id + "." + ext
 }
 
 // urlName is name as it may be in a URL as it is, at most max characters:

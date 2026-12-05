@@ -78,12 +78,12 @@ func TestBurnInTextArgs(t *testing.T) {
 	s := &Server{FS: files, SubtitleCachePath: dir, Logger: testLogger()}
 	c := caption{Path: "v.cs.srt", Format: "srt", Language: "cze"}
 	args := strings.Join(s.profileTranscodeArgs("/v.mkv", transcodePlan{video: 0, audio: 1, burnIn: -1, burnText: &c, burnTextSize: DefaultBurnInTextSize, transcodeVideo: true, transcodeAudio: true}, 601600*time.Millisecond, 0, 10e6), " ")
-	for _, want := range []string{"-copyts -ss 0:10:01.6 -i /v.mkv -filter_complex [0:0]subtitles='filename=" + filepath.ToSlash(dir) + "/burn-", ".srt:force_style=FontSize=22.0'[out] -map [out] -map 0:1"} {
+	for _, want := range []string{"-copyts -ss 0:10:01.6 -i /v.mkv -filter_complex [0:0]subtitles='filename=" + filepath.ToSlash(dir) + "/v.cs-burn-", ".srt:force_style=FontSize=22.0'[out] -map [out] -map 0:1"} {
 		if !strings.Contains(args, want) {
 			t.Errorf("no %q in\n%s", want, args)
 		}
 	}
-	burnt, _ := filepath.Glob(filepath.Join(dir, "burn-*.srt"))
+	burnt, _ := filepath.Glob(filepath.Join(dir, "*-burn-*.srt"))
 	if data, err := os.ReadFile(burnt[0]); err != nil || !strings.Contains(string(data), "<i>Ahoj</i> Jano\r\n") {
 		t.Errorf("burnt in: %q %v", data, err)
 	}

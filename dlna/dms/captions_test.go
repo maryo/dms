@@ -180,3 +180,15 @@ func TestCaptionsOrder(t *testing.T) {
 		t.Errorf("%v\nwant %v", got, want)
 	}
 }
+
+func TestCacheFileName(t *testing.T) {
+	for in, want := range map[[2]string]string{
+		{"/TV Shows/Sex Education/S04E01 - Žádný úkol.mkv", "2dc163ca6300f188a75c70bf"}: "S04E01-Zadny-ukol-2dc163ca6300f188a75c70bf.srt",
+		{"/media/Movie.cs.srt", "burn-a51e9ce50058"}:                                    "Movie.cs-burn-a51e9ce50058.srt",
+		{"/media/!!!.mkv", "0011"}:                                                      "subtitles-0011.srt",
+	} {
+		if got := cacheFileName(in[0], in[1], "srt"); got != want {
+			t.Errorf("cacheFileName(%q, %q) = %q, want %q", in[0], in[1], got, want)
+		}
+	}
+}

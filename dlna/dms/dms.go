@@ -507,7 +507,7 @@ func (me *Server) serveDLNATranscode(w http.ResponseWriter, r *http.Request, pat
 	} else {
 		logTsName = tsname
 	}
-	stderrPath := strings.Replace(me.TranscodeLogPattern, "[tsname]", logTsName, -1)
+	stderrPath := transcodeLogPath(me.TranscodeLogPattern, logTsName)
 	var logFile io.Writer
 	if stderrPath != "" {
 		os.MkdirAll(filepath.Dir(stderrPath), 0o750)

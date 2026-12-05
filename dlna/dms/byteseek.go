@@ -184,10 +184,21 @@ func padNullPackets(w io.Writer, n int64) {
 	}
 }
 
+// transcodeLogPath is the pattern with the name for [tsname], ending in
+// .log: the name may be a video's, with its extension ("" without a
+// pattern).
+func transcodeLogPath(pattern, name string) string {
+	p := strings.Replace(pattern, "[tsname]", name, -1)
+	if p == "" || strings.EqualFold(filepath.Ext(p), ".log") {
+		return p
+	}
+	return p + ".log"
+}
+
 // transcodeLog is the file ffmpeg's errors go to (TranscodeLogPattern);
 // nil without one.
 func (me *Server) transcodeLog(path string) *os.File {
-	p := strings.Replace(me.TranscodeLogPattern, "[tsname]", filepath.Join(profileTranscode, filepath.Base(path)), -1)
+	p := transcodeLogPath(me.TranscodeLogPattern, filepath.Join(profileTranscode, filepath.Base(path)))
 	if p == "" {
 		return nil
 	}

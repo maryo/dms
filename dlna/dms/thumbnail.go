@@ -88,7 +88,7 @@ func (me *Server) thumbnail(path string, fi fs.FileInfo, format string, box int)
 	var cached string
 	if me.ThumbnailCachePath != "" && !random {
 		h := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d\x00%d\x00%s\x00%v\x00%d", path, fi.Size(), fi.ModTime().UnixNano(), format, fullQuality, box)))
-		cached = filepath.Join(me.ThumbnailCachePath, hex.EncodeToString(h[:12])+"."+format)
+		cached = filepath.Join(me.ThumbnailCachePath, cacheFileName(path, hex.EncodeToString(h[:8]), format))
 		if img, err := os.ReadFile(cached); err == nil {
 			return img, nil
 		}

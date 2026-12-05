@@ -2,6 +2,7 @@ package dms
 
 import (
 	"bytes"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -70,5 +71,17 @@ func TestProfileMuxRate(t *testing.T) {
 	}
 	if got := p.byteSeekPlan(transcodePlan{audio: 1}); got.transcodeVideo || got.transcodeAudio {
 		t.Errorf("seeking by time: as planned, %+v", got)
+	}
+}
+
+func TestTranscodeLogPath(t *testing.T) {
+	for _, c := range [][3]string{
+		{"/logs/[tsname]", "profile/Video.mkv", "/logs/profile/Video.mkv.log"},
+		{"/logs/[tsname].log", "profile/Video.mkv", "/logs/profile/Video.mkv.log"},
+		{"", "profile/Video.mkv", ""},
+	} {
+		if got := transcodeLogPath(c[0], c[1]); got != filepath.FromSlash(c[2]) && got != c[2] {
+			t.Errorf("transcodeLogPath(%q, %q) = %q, want %q", c[0], c[1], got, c[2])
+		}
 	}
 }

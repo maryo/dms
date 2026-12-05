@@ -97,7 +97,7 @@ func (s *Server) prefetchEmbeddedCaptions(cs []caption) {
 		if err != nil {
 			continue
 		}
-		if _, err := os.Stat(s.embeddedCaptionCacheFile(key)); err == nil {
+		if _, err := os.Stat(s.embeddedCaptionCacheFile(c, key)); err == nil {
 			continue
 		}
 		c := c
@@ -122,15 +122,15 @@ func (s *Server) embeddedCaptionKey(c caption) (string, error) {
 	return hex.EncodeToString(h[:12]), nil
 }
 
-func (s *Server) embeddedCaptionCacheFile(key string) string {
+func (s *Server) embeddedCaptionCacheFile(c caption, key string) string {
 	if s.SubtitleCachePath == "" {
 		return ""
 	}
-	return filepath.Join(s.SubtitleCachePath, key+".srt")
+	return filepath.Join(s.SubtitleCachePath, cacheFileName(c.Path, key[:16], "srt"))
 }
 
 func (s *Server) extractEmbeddedCaption(c caption, key string) ([]byte, error) {
-	cached := s.embeddedCaptionCacheFile(key)
+	cached := s.embeddedCaptionCacheFile(c, key)
 	if cached != "" {
 		if b, err := os.ReadFile(cached); err == nil {
 			return b, nil
