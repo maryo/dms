@@ -76,7 +76,7 @@ func TestProfileMuxRate(t *testing.T) {
 
 func TestTranscodeLogPath(t *testing.T) {
 	for _, c := range [][3]string{
-		{"/logs/[tsname]", "profile/Video.mkv", "/logs/profile/Video.mkv.log"},
+		{"/logs/[tsname]", "profile/Video.mkv", "/logs/profile/Video.mkv"},
 		{"/logs/[tsname].log", "profile/Video.mkv", "/logs/profile/Video.mkv.log"},
 		{"", "profile/Video.mkv", ""},
 	} {

@@ -75,7 +75,7 @@ Media handling:
 - `ForceTranscodeTo`: serve every video as one of the generic transcodes
   (`chromecast`, `vp8`, `web`), for renderers that play nothing else.
 - `TranscodeLogPattern`: where ffmpeg's output of transcodes is written;
-  `[tsname]` is the item's name. The file ends in `.log`.
+  `[tsname]` is the item's name.
 - `SubtitleFallbackCharset`: the character set of subtitle files that are
   neither UTF-8 nor UTF-16, e.g. `windows-1250` (see
   [Subtitles](#subtitles)).
