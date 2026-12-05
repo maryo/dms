@@ -26,6 +26,15 @@ An example with the settings commented out is `config.example.json`
 - A setting dms doesn't know is logged as an error and left out; the rest of
   the file still applies.
 - A setting in the file wins over the same flag.
+- `dms config` reads and changes the file, keeping its comments and layout
+  (as a settings program would), and refuses a setting dms wouldn't take:
+  - `dms config get` (all, as JSON), `dms config get FriendlyName`;
+  - `dms config set FriendlyName '"Home"'`, `dms config set
+    Profiles."All TVs".PreferredSubtitleLanguages '["cze", "eng"]'` (a JSON
+    value);
+  - `dms config unset BookmarkMinSeconds` (back to the default);
+  - `-config file` before `get`/`set`/`unset`: another file than
+    `config.json` beside dms.
 - Relative paths of `ProfilesPath`, `CachePath` and `BookmarksPath` are
   relative to the config file's folder.
 

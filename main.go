@@ -155,6 +155,13 @@ func (fc *fFprobeCache) Set(key interface{}, value interface{}) {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "config" {
+		if err := configCommand(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "dms config:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	err := mainErr()
 	if err != nil {
 		slog.Error("error in main", "error", err)
