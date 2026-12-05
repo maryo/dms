@@ -616,6 +616,7 @@ func (s *Server) profileFor(r *http.Request) *Profile {
 		devices = s.renderers.devices(client)
 	}
 	p, ties := ps.forDevice(r.UserAgent(), client, devices)
+	s.KnownDevices.connected(client, r.UserAgent(), devices, p.Name)
 	if prev, ok := s.clientProfiles.Swap(client, p.Name); !ok || prev != p.Name {
 		attrs := []any{"client", client, "user_agent", r.UserAgent(), "profiles", p.Name}
 		var models []string // a device may have several descriptions

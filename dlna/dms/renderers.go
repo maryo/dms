@@ -74,6 +74,9 @@ type renderers struct {
 	// When addresses not heard of were last searched.
 	searched map[string]time.Time
 	client   http.Client
+	// Told of each description read and each announcement of a device
+	// whose description is known; may be nil.
+	onSeen func(ip string, d DeviceDescription)
 }
 
 func newRenderers(logger *slog.Logger) *renderers {
@@ -135,7 +138,11 @@ func (rs *renderers) announced(location string, sender net.IP) {
 	if fetch {
 		e.fetching = true
 	}
+	known, desc := !e.fetched.IsZero(), e.desc
 	rs.mu.Unlock()
+	if known && !fetch && rs.onSeen != nil {
+		rs.onSeen(ip, desc)
+	}
 	if fetch {
 		go rs.fetch(ip, location, e)
 	}
@@ -154,6 +161,9 @@ func (rs *renderers) fetch(ip, location string, e *deviceEntry) {
 	if err != nil {
 		rs.logger.Debug("device description", "location", location, "error", err)
 		return
+	}
+	if rs.onSeen != nil {
+		rs.onSeen(ip, d)
 	}
 	if changed {
 		level := slog.LevelDebug

@@ -154,6 +154,9 @@ func (me *Server) serveHTTP() error {
 			}
 			w.Header().Set("Ext", "")
 			w.Header().Set("Server", serverField)
+			if strings.HasPrefix(r.URL.Path, resPath) || strings.HasPrefix(r.URL.Path, subtitlePath) {
+				me.noteConnected(r, "")
+			}
 			me.httpServeMux.ServeHTTP(&mitmRespWriter{
 				ResponseWriter: w,
 				logHeader:      me.LogHeaders,
@@ -321,6 +324,8 @@ type Server struct {
 	roots *rootsFS
 	// Where renderers stopped playing; nil: not kept.
 	Bookmarks *Bookmarks
+	// The devices seen and connected, for a settings GUI; nil: not kept.
+	KnownDevices *KnownDevices
 	// Where thumbnails, once made, are kept; empty: made each time.
 	ThumbnailCachePath string
 	// Where embedded subtitles, once extracted, are kept; empty: extracted
@@ -1046,6 +1051,7 @@ func (srv *Server) Init() (err error) {
 	}
 	srv.closed = make(chan struct{})
 	srv.renderers = newRenderers(srv.Logger)
+	srv.renderers.onSeen = srv.KnownDevices.seen
 	if srv.FriendlyName == "" {
 		srv.FriendlyName = getDefaultFriendlyName()
 	}
@@ -1146,6 +1152,9 @@ func (srv *Server) Close() (err error) {
 	close(srv.closed)
 	err = srv.HTTPConn.Close()
 	<-srv.ssdpStopped
+	if ferr := srv.KnownDevices.Flush(); ferr != nil {
+		srv.Logger.Warn("devices file", "error", ferr)
+	}
 	return
 }
 
