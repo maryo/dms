@@ -68,3 +68,29 @@ jobs:
 
       - name: Run golangci-lint
         run: $(go env GOPATH)/bin/golangci-lint run --default=none --enable=govet --enable=ineffassign --enable=misspell
+
+  gui:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # the static wxWidgets builds take a while: kept until the scripts change
+      - name: Cache wxWidgets
+        uses: actions/cache@v4
+        with:
+          path: gui/.wx
+          key: wx-${{ hashFiles('gui/ci.sh', 'gui/wx-configure.sh', 'gui/Dockerfile') }}
+
+      - name: Build dms-gui
+        run: |
+          docker build -t dms-gui-build gui
+          docker run --rm -v "$PWD:/src" -w /src dms-gui-build gui/ci.sh
+
+      - name: Upload dms-gui
+        uses: actions/upload-artifact@v4
+        with:
+          name: dms-gui
+          path: gui/dist

@@ -27,10 +27,18 @@ size=(CFLAGS="-Os -ffunction-sections -fdata-sections -fPIC" CXXFLAGS="-Os -ffun
 build() { # name, wx source, configure args...
   local name=$1 src=$2; shift 2
   mkdir -p "$dir/build-$name" && cd "$dir/build-$name" && find . -mindepth 1 -delete
-  env "${size[@]}" "$src/configure" --prefix="$dir/$name" --disable-shared "${features[@]}" "$@" >configure.log 2>&1
-  make -j"$(nproc)" >make.log 2>&1 && make install >install.log 2>&1 && echo "$name done" || echo "$name FAILED"
+  if env "${size[@]}" "$src/configure" --prefix="$dir/$name" --disable-shared "${features[@]}" "$@" >configure.log 2>&1 &&
+    make -j"$(nproc)" >make.log 2>&1 && make install >install.log 2>&1; then
+    echo "$name done"
+  else
+    echo "$name FAILED: $dir/build-$name/*.log"
+    tail -20 "$dir/build-$name"/*.log
+    return 1
+  fi
 }
-build gtk "$src33" --with-gtk=3 &
-build qt "$src33" --with-qt --enable-printarch --enable-postscript &
-build msw "$src32" --host=x86_64-w64-mingw32 --with-msw &
-wait
+build gtk "$src33" --with-gtk=3 & gtk=$!
+build qt "$src33" --with-qt --enable-printarch --enable-postscript & qt=$!
+build msw "$src32" --host=x86_64-w64-mingw32 --with-msw & msw=$!
+failed=0
+for pid in $gtk $qt $msw; do wait "$pid" || failed=1; done
+exit $failed

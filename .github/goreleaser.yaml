@@ -1,5 +1,15 @@
+version: 2
+
 builds:
-  - goos:
+  # where dms-gui is built for (gui/ci.sh): their archives have it
+  - id: with-gui
+    goos:
+    - windows
+    - linux
+    goarch:
+    - amd64
+  - id: dms
+    goos:
     - darwin
     - windows
     - linux
@@ -8,12 +18,20 @@ builds:
     - arm64
     - amd64
     - arm
+    ignore:
+    - goos: windows
+      goarch: amd64
+    - goos: linux
+      goarch: amd64
 upx:
   - enabled: true
 archives:
   # dms with the supplied renderer profiles next to it (where it looks for
-  # them without a config file) and an example config
-  - formats: [tar.gz]
+  # them without a config file) and an example config; on Linux and Windows
+  # (amd64) the settings GUI too
+  - id: with-gui
+    ids: [with-gui]
+    formats: [tar.gz]
     format_overrides:
       - goos: windows
         formats: [zip]
@@ -22,5 +40,18 @@ archives:
       - LICENSE
       - profiles/*
       # the example config, with comments, as config.json
+      - src: config.example.json
+        dst: config.json
+      - src: "gui/dist/{{ .Os }}/*"
+        strip_parent: true
+  - id: dms
+    ids: [dms]
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE
+      - profiles/*
       - src: config.example.json
         dst: config.json
