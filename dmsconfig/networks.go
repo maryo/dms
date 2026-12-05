@@ -46,8 +46,8 @@ func AllowedNetworks(data []byte) (networks []Network, present, commented bool, 
 	if !ok {
 		return nil, false, false, nil
 	}
-	if i := memberIndex(o, "AllowedNetworks"); i >= 0 {
-		networks, err = networksOfMember(o, i, false)
+	if m := findMember(o, "AllowedNetworks"); m != nil {
+		networks, err = networksOf(m.Value)
 		return networks, true, false, err
 	}
 	if _, block, _ := commentedNetworks(o); block != "" {
@@ -143,60 +143,11 @@ func networksOfComment(block string) ([]Network, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the commented out AllowedNetworks: %w", err)
 	}
-	o := root.Value.(*hujson.Object)
-	i := memberIndex(o, "AllowedNetworks")
-	if i < 0 {
+	m := findMember(root.Value.(*hujson.Object), "AllowedNetworks")
+	if m == nil {
 		return nil, fmt.Errorf("the commented out AllowedNetworks: none")
 	}
-	return networksOfMember(o, i, false)
-}
-
-func memberIndex(o *hujson.Object, name string) int {
-	for i := range o.Members {
-		if strings.EqualFold(memberName(o.Members[i]), name) {
-			return i
-		}
-	}
-	return -1
-}
-
-// networksOfMember are the networks of the object's member i. A list of
-// one on one line is named by the comment after it, on that line:
-// "AllowedNetworks": ["…"] // Home. take: that comment taken out (the name
-// is written after the MAC address then).
-func networksOfMember(o *hujson.Object, i int, take bool) ([]Network, error) {
-	m := &o.Members[i]
-	networks, err := networksOf(m.Value)
-	if err != nil || len(networks) != 1 || networks[0].Name != "" || strings.Contains(string(hujson.Value{Value: m.Value.Value}.Pack()), "\n") {
-		return networks, err
-	}
-	// after it: before the comma, then after it (the next member's leading
-	// extra, the object's end)
-	next := &o.AfterExtra
-	if i+1 < len(o.Members) {
-		next = &o.Members[i+1].Name.BeforeExtra
-	}
-	for _, e := range []*hujson.Extra{&m.Value.AfterExtra, next} {
-		line, rest, more := strings.Cut(string(*e), "\n")
-		if at := strings.Index(line, "//"); at >= 0 {
-			networks[0].Name = strings.TrimSpace(line[at+2:])
-			if take {
-				cut := strings.TrimRight(line[:at], " \t")
-				if strings.HasSuffix(line, "\r") {
-					cut += "\r"
-				}
-				if more {
-					cut += "\n" + rest
-				}
-				*e = hujson.Extra(cut)
-			}
-			break
-		}
-		if more {
-			break
-		}
-	}
-	return networks, nil
+	return networksOf(m.Value)
 }
 
 // SetAllowedNetworks is the config with these networks, their names in
@@ -220,8 +171,6 @@ func SetAllowedNetworks(data []byte, networks []Network, on bool, dir string) ([
 	at, lead := len(o.Members), ""
 	for i := range o.Members {
 		if strings.EqualFold(memberName(o.Members[i]), "AllowedNetworks") {
-			// a name after a list of one goes after its MAC address
-			networksOfMember(o, i, true)
 			at, lead = i, string(o.Members[i].Name.BeforeExtra)
 			if j := strings.LastIndex(lead, "\n"); j >= 0 {
 				lead = lead[:j]
