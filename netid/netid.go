@@ -42,29 +42,30 @@ func NormalMAC(mac string) string {
 	return "" // 00:00:00:00:00:00: not resolved
 }
 
-// Watch keeps the networks of the interfaces, asked every so often, and
-// which interface has an address.
+// Watch tells the networks of the interfaces and which interface has an
+// address, asked again when what it knows is older than maxAge: when asked
+// (announcing, answering, serving), not on its own.
 type Watch struct {
 	mu      sync.Mutex
+	maxAge  time.Duration
+	asked   time.Time
 	byIndex map[int]Network
 	byIP    map[string]int
 	changed func()
 }
 
-// NewWatch watches the networks, asking every interval; changed, if set,
-// is called when they change.
-func NewWatch(every time.Duration, changed func()) *Watch {
-	w := &Watch{changed: changed}
-	w.refresh()
-	go func() {
-		for range time.Tick(every) {
-			w.refresh()
-		}
-	}()
-	return w
+// NewWatch tells the networks, asked again when older than maxAge;
+// changed, if set, is called when they change (the first time too).
+func NewWatch(maxAge time.Duration, changed func()) *Watch {
+	return &Watch{maxAge: maxAge, changed: changed}
 }
 
-func (w *Watch) refresh() {
+// fresh asks again when what it knows is too old. Called locked.
+func (w *Watch) fresh() {
+	if !w.asked.IsZero() && time.Since(w.asked) < w.maxAge {
+		return
+	}
+	w.asked = time.Now()
 	networks, _ := current()
 	byIndex := map[int]Network{}
 	for _, n := range networks {
@@ -81,15 +82,13 @@ func (w *Watch) refresh() {
 			}
 		}
 	}
-	w.mu.Lock()
-	differ := len(byIndex) != len(w.byIndex)
+	differ := w.byIndex == nil || len(byIndex) != len(w.byIndex)
 	for i, n := range byIndex {
 		differ = differ || w.byIndex[i].Router != n.Router
 	}
 	w.byIndex, w.byIP = byIndex, byIP
-	w.mu.Unlock()
 	if differ && w.changed != nil {
-		w.changed()
+		go w.changed()
 	}
 }
 
@@ -97,6 +96,7 @@ func (w *Watch) refresh() {
 func (w *Watch) Network(index int) (Network, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.fresh()
 	n, ok := w.byIndex[index]
 	return n, ok
 }
@@ -105,6 +105,7 @@ func (w *Watch) Network(index int) (Network, bool) {
 func (w *Watch) Index(ip net.IP) (int, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.fresh()
 	i, ok := w.byIP[ip.String()]
 	return i, ok
 }

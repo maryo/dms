@@ -591,7 +591,8 @@ func networksServed(config *dmsConfig, logger *slog.Logger) (func(int) bool, fun
 			}
 		}
 	}
-	w = netid.NewWatch(30*time.Second, logNetworks) // logged at once too
+	// asked when announcing, answering or serving, at most a second old
+	w = netid.NewWatch(time.Second, logNetworks)
 	return serving, func(ip net.IP) bool {
 		if ip == nil || ip.IsLoopback() {
 			return true
