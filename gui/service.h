@@ -269,7 +269,8 @@ static void netsh(const wxString &args) {
 // Installs the service, as an administrator: the folder secured, the
 // wrapper and its settings in it, the service made (LocalService, started
 // with the computer, restarted when it fails), the user (sid) let control
-// it, dms let in by the firewall on private networks, then started.
+// it, dms let in by the firewall (on any network: Windows takes many home
+// networks for public ones), then started.
 static std::string install(const wxString &config, const wxString &sid) {
   wxString dir = folder();
   if (!wxFileName::Mkdir(dir, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL)) return utf8("can't make " + dir);
@@ -319,7 +320,7 @@ static std::string install(const wxString &config, const wxString &sid) {
   std::string err;
   if (DWORD e = allowControl(s, sid)) err = winError(e);
   netsh("delete rule name=" + quoteArg(serviceName()));
-  netsh("add rule name=" + quoteArg(serviceName()) + " dir=in action=allow profile=private,domain program=\"" + dmsExe() +
+  netsh("add rule name=" + quoteArg(serviceName()) + " dir=in action=allow profile=any program=\"" + dmsExe() +
         "\"");
   if (err.empty() && !StartServiceW(s, 0, nullptr)) err = winError(GetLastError());
   else if (err.empty() && !waitFor(s, SERVICE_RUNNING)) err = "it didn't start in 30 seconds";
