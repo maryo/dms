@@ -544,6 +544,10 @@ func init() {
 	startTime = time.Now()
 }
 
+// DefaultFriendlyName is the name devices show when none is given: dms,
+// the user's name and the computer's.
+func DefaultFriendlyName() string { return getDefaultFriendlyName() }
+
 func getDefaultFriendlyName() string {
 	return fmt.Sprintf("%s: %s on %s",
 		rootDeviceModelName,

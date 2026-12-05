@@ -26,7 +26,11 @@ import (
 func serviceLog(name, configPath string, maxLines int) ([]byte, error) {
 	switch sys := service.ChosenSystem(); {
 	case runtime.GOOS == "windows":
-		return os.ReadFile(filepath.Join(filepath.Dir(configPath), "dms.log"))
+		b, err := os.ReadFile(filepath.Join(filepath.Dir(configPath), "dms.log"))
+		if os.IsNotExist(err) {
+			return nil, nil // nothing logged yet
+		}
+		return b, err
 	case sys != nil && strings.Contains(sys.String(), "systemd"):
 		return exec.Command("journalctl", "--user", "-u", name, "-o", "cat", "--no-pager",
 			"-n", strconv.Itoa(maxLines)).Output()

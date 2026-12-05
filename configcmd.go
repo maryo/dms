@@ -22,12 +22,14 @@ import (
 //	dms config [-config file] get [path]
 //	dms config [-config file] set <path> <JSON value>
 //	dms config [-config file] unset <path>
+//	dms config defaults
 //
 // A path is setting names separated by dots, quoted when they hold a dot or
 // a space: Profiles."All TVs".PreferredSubtitleLanguages. get prints JSON
 // (without comments): the whole config, or the value at the path. set and
 // unset check the config they make as dms reads it, and leave the file as
-// it was when it is wrong.
+// it was when it is wrong. defaults prints the defaults a GUI shows that
+// depend on the computer, as JSON: {"FriendlyName": "dms: … on …"}.
 func configCommand(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("config", flag.ContinueOnError)
 	path := fs.String("config", defaultConfigPath(), "the config file")
@@ -36,11 +38,19 @@ func configCommand(args []string, stdout io.Writer) error {
 	}
 	args = fs.Args()
 	if len(args) == 0 {
-		return errors.New("dms config get [path] | set <path> <JSON value> | unset <path>")
+		return errors.New("dms config get [path] | set <path> <JSON value> | unset <path> | defaults")
+	}
+	if args[0] == "defaults" && len(args) == 1 {
+		out, err := json.Marshal(map[string]string{"FriendlyName": dms.DefaultFriendlyName()})
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(stdout, string(out))
+		return err
 	}
 	data, err := os.ReadFile(*path)
-	if errors.Is(err, os.ErrNotExist) && args[0] == "set" {
-		data, err = []byte("{\n}\n"), nil // made by the first setting
+	if errors.Is(err, os.ErrNotExist) {
+		data, err = []byte("{\n}\n"), nil // all defaults; made by the first setting
 	}
 	if err != nil {
 		return err
@@ -97,7 +107,7 @@ func configCommand(args []string, stdout io.Writer) error {
 		}
 		return os.Rename(tmp, *path)
 	}
-	return fmt.Errorf("dms config %s: get [path] | set <path> <JSON value> | unset <path>", strings.Join(args, " "))
+	return fmt.Errorf("dms config %s: get [path] | set <path> <JSON value> | unset <path> | defaults", strings.Join(args, " "))
 }
 
 // defaultConfigPath is config.json next to dms, as releases have it.
