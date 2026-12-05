@@ -649,6 +649,20 @@ class Frame : public wxFrame {
     g->Add(ctrl, 1, wxEXPAND);
   }
 
+#ifdef __WXMSW__
+  // Buttons as high as today's Windows apps have them (classic ones are 23
+  // pixels high, at 100 %), but the arrows.
+  void largerButtons(wxWindow *w) {
+    for (wxWindow *c : w->GetChildren()) {
+      if (auto *b = wxDynamicCast(c, wxButton); b && !b->HasFlag(wxBU_EXACTFIT)) {
+        wxSize best = b->GetBestSize();
+        b->SetMinSize(wxSize(std::max(best.x + FromDIP(12), FromDIP(80)), FromDIP(28)));
+      }
+      largerButtons(c);
+    }
+  }
+#endif
+
   // Pages showing what dms tells are asked only while shown.
   void maybeRefresh() {
     if (!IsShown() || IsIconized()) return;
@@ -1014,7 +1028,13 @@ public:
     auto *svc = new wxBoxSizer(wxHORIZONTAL);
     state = new wxStaticText(root, wxID_ANY, "");
     light = new wxStaticBitmap(root, wxID_ANY, dot(state->GetCharHeight(), grey));
+#ifdef __WXMSW__
+    // a pixel higher: centred on the text's letters, not its line
+    svc->Add(light, 0, wxALIGN_CENTER_VERTICAL | wxBOTTOM, 2);
+    svc->AddSpacer(4);
+#else
     svc->Add(light, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
+#endif
     svc->Add(state, 1, wxALIGN_CENTER_VERTICAL);
     startStopB = new wxButton(root, wxID_ANY, "Start");
     restartB = new wxButton(root, wxID_ANY, "Restart");
@@ -1042,6 +1062,9 @@ public:
     restartNow->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { serviceAction("restart"); });
 
     nb = new wxNotebook(root, wxID_ANY);
+#ifdef __WXMSW__
+    nb->SetPadding(FromDIP(wxSize(10, 3)));
+#endif
     rs->Add(nb, 1, wxEXPAND);
     const wxString langTip = U("Subtitles in these languages are offered first, in this order:\n"
                                "some TVs show only the first subtitles offered.");
@@ -1176,6 +1199,9 @@ public:
     rs->Add(bottom, 0, wxEXPAND | wxALL, 8);
     saveB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { save(); });
     root->SetSizer(rs);
+#ifdef __WXMSW__
+    largerButtons(root);
+#endif
 
     if (const char *t = getenv("DMS_GUI_TAB")) nb->SetSelection(atoi(t)); // for screenshots
     nb->Bind(wxEVT_NOTEBOOK_PAGE_CHANGED, [this](wxBookCtrlEvent &e) {
