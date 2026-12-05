@@ -317,20 +317,37 @@ Thumbnails of videos and pictures are made by ffmpeg and kept in
 dms logs to its output (standard error), as services do; it has no service
 code of its own. A service manager runs it and keeps its log: systemd (in
 its journal), or on Windows a service wrapper such as
-[WinSW](https://github.com/winsw/winsw) (in log files). The settings window
-installs it so.
+[WinSW](https://github.com/winsw/winsw) (in log files).
+
+The settings window installs it so:
+
+- On Windows, one service for the computer, `dms`, run by WinSW as
+  LocalService and started with the computer. WinSW, its settings and the
+  log (`logs\dms.err.log`) are in `%ProgramData%\dms`; by default the
+  config and dms's data too. LocalService must be able to read the folders
+  served (other users' profile folders it can't) and to write to the data
+  folder. The user who installed it may start and stop it without being
+  an administrator.
+- On Linux, a systemd user service, kept running without a session
+  (`loginctl enable-linger`); its log in the journal (`journalctl --user
+  -u dms`). Its config is `~/.dms/config.json` by default.
 
 ## The settings window
 
 `dms-gui`, beside dms in the Linux and Windows releases, changes the most
 used settings (the server's name, folders, subtitle languages, a device's
-own settings), keeping the config file's comments. On Linux it adds itself
-to the desktop's menu.
+own settings), keeping the config file's comments, and installs,
+uninstalls, starts and stops the service. It shows the devices dms has
+seen and the service's log. It changes the installed service's config,
+else the default one; `-config file` another. On Linux it adds itself to
+the desktop's menu.
 
 ## Windows
 
 - The firewall must let `dms.exe` in on the network's profile (Private or
-  Public); a service gets no prompt.
+  Public); a service gets no prompt. The settings window tells whether it
+  does on the network the computer is on and sets it (Firewall…);
+  installing the service lets dms in on that network and on private ones.
 - Programs on the same computer (Windows Explorer's network view, Windows
   Media Player) find dms too.
 - ffmpeg and ffprobe must be on the `PATH` of the service.

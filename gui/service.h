@@ -11,6 +11,7 @@
 
 #ifdef __WXMSW__
 #include <aclapi.h>
+#include <netfw.h>
 #include <sddl.h>
 #else
 #include <unistd.h>
@@ -266,12 +267,118 @@ static void netsh(const wxString &args) {
   }
 }
 
+// ---- the firewall: profiles as Windows has them (NET_FW_PROFILE2_*)
+
+enum { fwDomain = 1, fwPrivate = 2, fwPublic = 4 };
+
+// The installed service's dms (its wrapper's settings' executable), else
+// the one beside this program.
+static wxString serviceDms() {
+  wxString w = installedWrapper();
+  if (!w.empty()) {
+    wxFileName xml(w);
+    xml.SetExt("xml");
+    wxFile f;
+    wxString text;
+    int a;
+    if (f.Open(xml.GetFullPath()) && f.ReadAll(&text, wxConvUTF8) && (a = text.Find("<executable>")) != wxNOT_FOUND) {
+      wxString exe = text.Mid(a + 12).BeforeFirst('<');
+      exe.Replace("&amp;", "&");
+      if (!exe.empty()) return exe;
+    }
+  }
+  return dmsExe();
+}
+
+// What the firewall does to dms: the profiles of the networks the computer
+// is on, those the firewall is on for, those rules let dms in on and those
+// they block it on.
+struct Firewall {
+  std::string error; // "": known
+  long current = 0, enabled = 0, allowed = 0, blocked = 0;
+
+  // dms let in on every network the computer is on
+  bool letsIn() const {
+    long guarded = current & enabled;
+    return (guarded & ~allowed) == 0 && (guarded & blocked) == 0;
+  }
+};
+
+static const GUID clsidNetFwPolicy2 = {0xE2B3C97F, 0x6AE1, 0x41AC, {0x81, 0x7A, 0xF6, 0xF9, 0x21, 0x66, 0xD7, 0xDD}};
+static const GUID iidNetFwPolicy2 = {0x98325047, 0xC671, 0x4174, {0x8D, 0x81, 0xDE, 0xFC, 0xD3, 0xF0, 0x31, 0x86}};
+static const GUID iidNetFwRule = {0xAF230D27, 0xBABA, 0x4E42, {0xAC, 0xED, 0xF5, 0x24, 0xF2, 0x2C, 0xFC, 0xE2}};
+
+static Firewall firewall() {
+  Firewall fw;
+  CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  INetFwPolicy2 *policy = nullptr;
+  HRESULT hr = CoCreateInstance(clsidNetFwPolicy2, nullptr, CLSCTX_INPROC_SERVER, iidNetFwPolicy2, (void **)&policy);
+  if (FAILED(hr)) {
+    fw.error = winError(hr);
+    return fw;
+  }
+  policy->get_CurrentProfileTypes(&fw.current);
+  for (long p : {fwDomain, fwPrivate, fwPublic}) {
+    VARIANT_BOOL on = VARIANT_FALSE;
+    if (SUCCEEDED(policy->get_FirewallEnabled((NET_FW_PROFILE_TYPE2)p, &on)) && on) fw.enabled |= p;
+  }
+  wxString exe = serviceDms();
+  INetFwRules *rules = nullptr;
+  IUnknown *u = nullptr;
+  IEnumVARIANT *e = nullptr;
+  if (SUCCEEDED(policy->get_Rules(&rules)) && SUCCEEDED(rules->get__NewEnum(&u)) &&
+      SUCCEEDED(u->QueryInterface(IID_IEnumVARIANT, (void **)&e))) {
+    VARIANT v;
+    VariantInit(&v);
+    while (e->Next(1, &v, nullptr) == S_OK) {
+      INetFwRule *r = nullptr;
+      if (v.vt == VT_DISPATCH && v.pdispVal && SUCCEEDED(v.pdispVal->QueryInterface(iidNetFwRule, (void **)&r))) {
+        BSTR app = nullptr;
+        VARIANT_BOOL on = VARIANT_FALSE;
+        NET_FW_RULE_DIRECTION dir;
+        NET_FW_ACTION action;
+        long profiles = 0;
+        if (SUCCEEDED(r->get_ApplicationName(&app)) && app && exe.IsSameAs(wxString(app), false) &&
+            SUCCEEDED(r->get_Enabled(&on)) && on && SUCCEEDED(r->get_Direction(&dir)) && dir == NET_FW_RULE_DIR_IN &&
+            SUCCEEDED(r->get_Action(&action)) && SUCCEEDED(r->get_Profiles(&profiles)))
+          (action == NET_FW_ACTION_ALLOW ? fw.allowed : fw.blocked) |= profiles;
+        SysFreeString(app);
+        r->Release();
+      }
+      VariantClear(&v);
+    }
+  }
+  if (e) e->Release();
+  if (u) u->Release();
+  if (rules) rules->Release();
+  policy->Release();
+  return fw;
+}
+
+// The profiles as netsh takes them.
+static wxString netshProfiles(long p) {
+  wxString s;
+  if (p & fwDomain) s += ",domain";
+  if (p & fwPrivate) s += ",private";
+  if (p & fwPublic) s += ",public";
+  return s.Mid(1);
+}
+
+// The firewall's rule for dms (named as the service) made anew for the
+// profiles; none for no profile. As an administrator.
+static void setFirewall(long profiles) {
+  netsh("delete rule name=" + quoteArg(serviceName()));
+  if (profiles)
+    netsh("add rule name=" + quoteArg(serviceName()) + " dir=in action=allow profile=" + netshProfiles(profiles) +
+          " program=" + quoteArg(serviceDms()));
+}
+
 // Installs the service, as an administrator: the folder secured, the
 // wrapper and its settings in it, the service made (LocalService, started
 // with the computer, restarted when it fails), the user (sid) let control
-// it, dms let in by the firewall (on any network: Windows takes many home
-// networks for public ones), then started.
-static std::string install(const wxString &config, const wxString &sid) {
+// it, dms let in by the firewall on the networks of the profiles (none:
+// no rule), then started.
+static std::string install(const wxString &config, const wxString &sid, long firewallProfiles) {
   wxString dir = folder();
   if (!wxFileName::Mkdir(dir, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL)) return utf8("can't make " + dir);
   if (DWORD e = secureFolder(dir, sid)) return winError(e);
@@ -292,6 +399,7 @@ static std::string install(const wxString &config, const wxString &sid) {
                  "  <workingdirectory>%BASE%</workingdirectory>\r\n"
                  "  <stoptimeout>15 sec</stoptimeout>\r\n"
                  "  <logpath>%BASE%\\logs</logpath>\r\n"
+                 "  <logname>dms</logname>\r\n"
                  "  <log mode=\"roll-by-size\">\r\n"
                  "    <sizeThreshold>5120</sizeThreshold>\r\n"
                  "    <keepFiles>2</keepFiles>\r\n"
@@ -319,9 +427,11 @@ static std::string install(const wxString &config, const wxString &sid) {
   ChangeServiceConfig2W(s, SERVICE_CONFIG_FAILURE_ACTIONS, &fa);
   std::string err;
   if (DWORD e = allowControl(s, sid)) err = winError(e);
-  netsh("delete rule name=" + quoteArg(serviceName()));
-  netsh("add rule name=" + quoteArg(serviceName()) + " dir=in action=allow profile=any program=\"" + dmsExe() +
-        "\"");
+  if (firewallProfiles) {
+    netsh("delete rule name=" + quoteArg(serviceName()));
+    netsh("add rule name=" + quoteArg(serviceName()) + " dir=in action=allow profile=" +
+          netshProfiles(firewallProfiles) + " program=" + quoteArg(dmsExe()));
+  }
   if (err.empty() && !StartServiceW(s, 0, nullptr)) err = winError(GetLastError());
   else if (err.empty() && !waitFor(s, SERVICE_RUNNING)) err = "it didn't start in 30 seconds";
   CloseServiceHandle(s);
@@ -330,7 +440,7 @@ static std::string install(const wxString &config, const wxString &sid) {
 }
 
 // Stops and removes the service, as an administrator; its folder stays.
-static std::string uninstall() {
+static std::string uninstall(bool firewallToo) {
   SC_HANDLE m = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
   if (!m) return winError(GetLastError());
   SC_HANDLE s = OpenServiceW(m, serviceName().wc_str(), SERVICE_QUERY_STATUS | SERVICE_STOP | DELETE);
@@ -345,19 +455,22 @@ static std::string uninstall() {
   std::string err = DeleteService(s) ? "" : winError(GetLastError());
   CloseServiceHandle(s);
   CloseServiceHandle(m);
-  netsh("delete rule name=" + quoteArg(serviceName()));
+  if (firewallToo) setFirewall(0);
   return err;
 }
 
 // The elevated instance: dms-gui --service <name> <action> <error file>
-// [config sid]; its exit code 0 when done, else the error in the file.
+// [install: config sid profiles | uninstall: [firewall] | firewall:
+// profiles]; its exit code 0 when done, else the error in the file.
 static int elevated(int argc, wxChar **argv) {
   if (argc < 5) return 1;
   serviceName() = argv[2];
   wxString action = argv[3], errFile = argv[4];
   std::string err;
-  if (action == "install" && argc > 6) err = install(argv[5], argv[6]);
-  else if (action == "uninstall") err = uninstall();
+  long profiles = argc > 5 ? wxAtol(argv[argc - 1]) : 0;
+  if (action == "install" && argc > 7) err = install(argv[5], argv[6], profiles);
+  else if (action == "uninstall") err = uninstall(argc > 5 && wxString(argv[5]) == "firewall");
+  else if (action == "firewall") setFirewall(profiles);
   else if (control(utf8(action), err) && err.empty()) err = "access denied";
   if (!err.empty() && !errFile.empty()) {
     wxFile f;
@@ -398,6 +511,12 @@ static void runElevated(const std::vector<wxString> &args, Done done) {
       done(code == 0 ? "" : err.empty() ? std::string("failed") : utf8(err));
     });
   });
+}
+
+// Lets dms in on the networks of the profiles (none: its rule removed),
+// as an administrator.
+static void setFirewallElevated(long profiles, Done done) {
+  runElevated({"firewall", wxString::Format("%ld", profiles)}, done);
 }
 
 #else // systemd user service
@@ -474,11 +593,12 @@ static void chain(std::shared_ptr<std::vector<std::vector<wxString>>> cmds, size
 static void act(const std::string &action, const wxString &config, Done done) {
 #ifdef __WXMSW__
   if (action == "install") {
-    runElevated({"install", config, userSid()}, done);
+    // dms let in on the networks the computer is on, and private ones
+    runElevated({"install", config, userSid(), wxString::Format("%ld", firewall().current | fwPrivate)}, done);
     return;
   }
-  if (action == "uninstall") {
-    runElevated({"uninstall"}, done);
+  if (action == "uninstall" || action == "uninstall+firewall") {
+    runElevated({"uninstall", action == "uninstall+firewall" ? "firewall" : ""}, done);
     return;
   }
   inBackground([action, done] {
@@ -555,7 +675,9 @@ static void act(const std::string &action, const wxString &config, Done done) {
 static void log(int lines, std::function<void(bool, const std::string &)> done) {
 #ifdef __WXMSW__
   // dms logs to its error output, WinSW keeps it
-  wxString path = folder() + "\\logs\\dms-service.err.log";
+  // named dms (<logname>), dms-service by an earlier install
+  wxString path = folder() + "\\logs\\dms.err.log";
+  if (!wxFileExists(path)) path = folder() + "\\logs\\dms-service.err.log";
   wxFile f;
   if (!wxFileExists(path)) {
     done(true, "");

@@ -14,6 +14,7 @@
 #include <wx/filename.h>
 #include <wx/weakref.h>
 #include <wx/file.h>
+#include <wx/richmsgdlg.h>
 #include <algorithm>
 #include <ctime>
 #include <functional>
@@ -909,6 +910,11 @@ class Frame : public wxFrame {
   std::string status; // as service::status tells it
   bool busy = false;  // a service action running
   wxPanel *restartBar;
+#ifdef __WXMSW__
+  wxStaticText *fwState; // what the firewall does to dms
+  wxButton *fwB;
+  service::Firewall fw;
+#endif
 
   // the settings
   wxTextCtrl *name;
@@ -990,7 +996,89 @@ class Frame : public wxFrame {
     nb->Refresh();  // its tabs weren't drawn after (Windows)
   }
 
+#ifdef __WXMSW__
+  // The networks of the profiles, as words: "a public network".
+  static wxString networks(long p) {
+    wxString s;
+    if (p & service::fwPrivate) s += ", private";
+    if (p & service::fwPublic) s += ", public";
+    if (p & service::fwDomain) s += ", domain";
+    return s.empty() ? wxString("no network") : s.Mid(2) + (s.Find(',', true) > 0 ? " networks" : " network");
+  }
+
+  void showFirewall() {
+    fw = service::firewall();
+    long guarded = fw.current & fw.enabled;
+    bool bad = fw.error.empty() && guarded && !fw.letsIn();
+    fwState->SetLabel(!fw.error.empty() ? wxString("Firewall: not known")
+                      : !guarded        ? "Firewall: off on this " + networks(fw.current)
+                      : bad             ? "Firewall: doesn't let dms in on this " + networks(fw.current) +
+                                  ": devices don't see it"
+                                        : "Firewall: lets dms in on this " + networks(fw.current));
+    fwState->SetForegroundColour(bad ? *wxRED : wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT));
+    fwState->SetToolTip(!fw.error.empty() ? U(fw.error.c_str())
+                                          : "Windows' firewall lets dms in on: " + networks(fw.allowed) +
+                                                ".\nThis computer is on: " + networks(fw.current) + ".");
+    fwB->Enable(fw.error.empty() && !busy);
+    root->Layout();
+  }
+
+  // Which networks the firewall lets dms in on: as the user picks, those
+  // the computer is on and private ones offered.
+  void firewallDialog() {
+    wxDialog d(this, wxID_ANY, "Firewall");
+    auto *s = new wxBoxSizer(wxVERTICAL);
+    s->Add(new wxStaticText(&d, wxID_ANY, "Windows' firewall lets dms in on these networks, and devices on them see it.\n"
+                                          "This computer is now on: " + networks(fw.current) + "."),
+           0, wxALL, 12);
+    long offered = fw.allowed ? fw.allowed : fw.current | service::fwPrivate;
+    auto *priv = new wxCheckBox(&d, wxID_ANY, "Private networks: at home, at work");
+    auto *pub = new wxCheckBox(&d, wxID_ANY, U("Public networks: in cafés, hotels, on trains"));
+    priv->SetValue(offered & service::fwPrivate);
+    pub->SetValue(offered & service::fwPublic);
+    s->Add(priv, 0, wxLEFT | wxRIGHT, 12);
+    s->Add(pub, 0, wxLEFT | wxRIGHT | wxTOP, 12);
+    wxCheckBox *dom = nullptr;
+    if ((fw.current | fw.allowed) & service::fwDomain) {
+      dom = new wxCheckBox(&d, wxID_ANY, "Domain networks: your organisation's");
+      dom->SetValue(offered & service::fwDomain);
+      s->Add(dom, 0, wxLEFT | wxRIGHT | wxTOP, 12);
+    }
+    if (fw.current & service::fwPublic) {
+      auto *hint = new wxStaticText(&d, wxID_ANY, "Windows takes the network this computer is on for a public one: "
+                                                  "anyone on it sees dms.\nIf it is your home network, making it "
+                                                  "private in Windows' network settings is safer:\nthen let dms in "
+                                                  "on private networks only.");
+      s->Add(hint, 0, wxALL, 12);
+    }
+    auto *buttons = new wxStdDialogButtonSizer;
+    buttons->AddButton(button(&d, "", wxID_OK));
+    buttons->AddButton(button(&d, "", wxID_CANCEL));
+    buttons->Realize();
+    s->Add(buttons, 0, wxEXPAND | wxALL, 12);
+    d.SetSizerAndFit(s);
+    if (d.ShowModal() != wxID_OK) return;
+    long p = (priv->GetValue() ? service::fwPrivate : 0) | (pub->GetValue() ? service::fwPublic : 0) |
+             (dom && dom->GetValue() ? service::fwDomain : 0);
+    if (p == fw.allowed) return;
+    busy = true;
+    showStatus();
+    wxWeakRef<Frame> self(this);
+    service::setFirewallElevated(p, [self](const std::string &err) {
+      if (!self) return;
+      self->busy = false;
+      if (!err.empty() && err != "cancelled")
+        wxMessageBox("The firewall: " + firstLine(err), "dms", wxOK | wxICON_ERROR, self);
+      self->showStatus();
+      self->showFirewall();
+    });
+  }
+#endif
+
   void askStatus() {
+#ifdef __WXMSW__
+    showFirewall();
+#endif
     wxWeakRef<Frame> self(this);
     service::status([self](const std::string &s) {
       if (!self || s == self->status) return;
@@ -1013,6 +1101,9 @@ class Frame : public wxFrame {
         wxMessageBox("The service: " + firstLine(err), "dms", wxOK | wxICON_ERROR, self);
       if (err.empty() && action != "stop" && action != "uninstall") self->restartBar->Hide();
       if (action == "install") self->load(); // as installing made it
+#ifdef __WXMSW__
+      self->showFirewall();
+#endif
       self->showStatus();
       self->askStatus();
     });
@@ -1376,12 +1467,28 @@ public:
     startStopB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { control(running() ? "stop" : "start"); });
     restartB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { control("restart"); });
     installB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
-      if (installed() && wxMessageBox("Remove the dms service? Devices will no longer see dms.", "dms",
-                                      wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) != wxYES)
+      if (!installed()) {
+        install();
         return;
-      if (installed()) serviceAction("uninstall");
-      else install();
+      }
+      wxRichMessageDialog d(this, "Remove the dms service? Devices will no longer see dms.", "dms",
+                            wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION);
+#ifdef __WXMSW__
+      if (fw.allowed) d.ShowCheckBox("Remove its firewall rule too", true);
+#endif
+      if (d.ShowModal() != wxID_YES) return;
+      serviceAction(d.IsCheckBoxChecked() ? "uninstall+firewall" : "uninstall");
     });
+#ifdef __WXMSW__
+    auto *fwRow = new wxBoxSizer(wxHORIZONTAL);
+    fwState = new wxStaticText(root, wxID_ANY, "");
+    fwB = button(root, "Firewall...");
+    fwB->SetToolTip("Choose the networks Windows' firewall lets dms in on.");
+    fwRow->Add(fwState, 1, wxALIGN_CENTER_VERTICAL);
+    fwRow->Add(fwB);
+    rs->Add(fwRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+    fwB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { firewallDialog(); });
+#endif
 
     restartBar = new wxPanel(root);
     auto *rb = new wxBoxSizer(wxHORIZONTAL);
