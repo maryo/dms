@@ -67,9 +67,6 @@ The server:
 - `StallEventSubscribe`: never answer event subscriptions (some renderers
   misbehave with them; it applies to all renderers).
 - `LogHeaders`: log every HTTP request's and response's headers.
-- `LogPath`: a file the log is written to as well (relative to the config
-  file's folder), rotated at 10 MB with 3 older files kept; a Windows
-  service's default is `dms.log` there.
 
 Media handling:
 
@@ -326,8 +323,7 @@ file, `-name` for another service name). Then `dms service start`, `stop`,
 `restart`, `status` (running, stopped, not installed) and `uninstall`.
 
 On Windows the service writes its log to `dms.log` beside the config file
-(`LogPath` for another one; `-logPath` for dms run otherwise); on Linux
-systemd keeps it (`journalctl --user -u dms`).
+(10 MB at most); on Linux systemd keeps it (`journalctl --user -u dms`).
 
 ## Windows
 

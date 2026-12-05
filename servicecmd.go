@@ -29,7 +29,7 @@ import (
 var stopServer = make(chan struct{})
 
 // serviceLogPath is the log file of a Windows service, which has no
-// console: dms.log beside the config file, unless LogPath says otherwise.
+// console: dms.log beside the config file.
 var serviceLogPath string
 
 func serviceConfig(name, configPath string) *service.Config {
@@ -124,17 +124,13 @@ func serviceCommand(args []string, stdout io.Writer) error {
 	return service.Control(s, action)
 }
 
-// logToFile writes the log to the file, rotated at 10 MB (3 older ones
-// kept), and to the standard error, which a Windows service hasn't.
+// logToFile writes the log to the file (only: a Windows service has no
+// standard error), rotated at 5 MB, one older one kept: 10 MB at most.
 func logToFile(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	var w io.Writer = &lumberjack.Logger{Filename: path, MaxSize: 10, MaxBackups: 3}
-	if serviceLogPath == "" {
-		w = io.MultiWriter(os.Stderr, w)
-	}
 	// slog's default logger writes through log's: the same lines as ever
-	log.SetOutput(w)
+	log.SetOutput(&lumberjack.Logger{Filename: path, MaxSize: 5, MaxBackups: 1})
 	return nil
 }
