@@ -39,7 +39,7 @@ func TestExampleConfig(t *testing.T) {
 	var lines []string
 	for _, l := range strings.Split(string(data), "\n") {
 		trimmed := strings.TrimLeft(l, " ")
-		if strings.HasPrefix(trimmed, "// \"") || strings.HasPrefix(trimmed, "//   ") || trimmed == "// }," || trimmed == "// }" {
+		if strings.HasPrefix(trimmed, "// \"") || strings.HasPrefix(trimmed, "//   ") || trimmed == "// }," || trimmed == "// }" || trimmed == "// ]," {
 			l = strings.Replace(l, "// ", "", 1)
 		}
 		lines = append(lines, l)

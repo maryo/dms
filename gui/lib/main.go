@@ -82,6 +82,9 @@ func dmscfg_apply(config *C.char, changes *C.char, errOut **C.char) C.int {
 		var cs []struct {
 			Path  string
 			Value json.RawMessage
+			// AllowedNetworks: these, with their names, on or commented out
+			Networks *[]dmsconfig.Network
+			On       bool
 		}
 		if err := json.Unmarshal([]byte(C.GoString(changes)), &cs); err != nil {
 			return err
@@ -92,7 +95,9 @@ func dmscfg_apply(config *C.char, changes *C.char, errOut **C.char) C.int {
 		}
 		dir := filepath.Dir(path)
 		for _, c := range cs {
-			if c.Value != nil {
+			if c.Networks != nil {
+				data, err = dmsconfig.SetAllowedNetworks(data, *c.Networks, c.On, dir)
+			} else if c.Value != nil {
 				data, err = dmsconfig.Set(data, c.Path, string(c.Value), dir)
 			} else if _, notSet := dmsconfig.Get(data, c.Path); notSet == nil {
 				data, err = dmsconfig.Unset(data, c.Path, dir)
@@ -206,6 +211,23 @@ func dmscfg_networks(config *C.char, errOut **C.char) *C.char {
 		out = append(out, served{n, c.Serves(n.Router)})
 	}
 	return retJSON(out, err, errOut)
+}
+
+// dmscfg_allowed_networks are the config's networks served on, with
+// their names, as JSON: {"Networks": [{"MAC", "Name"}], "Present",
+// "Commented"} (see dmsconfig.AllowedNetworks).
+//
+//export dmscfg_allowed_networks
+func dmscfg_allowed_networks(config *C.char, errOut **C.char) *C.char {
+	data, err := readConfig(C.GoString(config))
+	if err != nil {
+		return ret("", err, errOut)
+	}
+	networks, present, commented, err := dmsconfig.AllowedNetworks(data)
+	if networks == nil {
+		networks = []dmsconfig.Network{}
+	}
+	return retJSON(map[string]any{"Networks": networks, "Present": present, "Commented": commented}, err, errOut)
 }
 
 // dmscfg_default_name is the name dms has without FriendlyName.

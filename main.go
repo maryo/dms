@@ -562,7 +562,7 @@ func servedRoots(roots []dmsconfig.Root) []dms.Root {
 // networksServed are dms.Server's ServingInterface and ServingAddr by the
 // config (see dmsconfig.Config.Serves): nil for all networks.
 func networksServed(config *dmsConfig, logger *slog.Logger) (func(int) bool, func(net.IP) bool) {
-	if config.AllowedNetworks == nil || config.ServeOnAnyNetwork {
+	if config.AllowedNetworks == nil {
 		return nil, nil
 	}
 	var w *netid.Watch

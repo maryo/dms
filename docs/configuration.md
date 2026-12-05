@@ -57,11 +57,11 @@ The server:
   addresses, this computer), not the internet's; all: `0.0.0.0/0, ::/0`.
 - `AllowedNetworks`: serve only on these networks, a laptop at home, not
   in a café. A network is told by its router (the MAC address of the
-  default gateway), with a name for people:
-  `"AllowedNetworks": {"98:3b:67:a5:c2:a0": "Home"}`. On others dms doesn't
-  announce itself, nor answer. Networks without a router (VPNs, virtual
-  ones) are served still. Not given: all networks; empty: none.
-- `ServeOnAnyNetwork`: serve on any network still, `AllowedNetworks` kept.
+  default gateway): `"AllowedNetworks": ["98:3b:67:a5:c2:a0"]`. On others
+  dms doesn't announce itself, nor answer. Networks without a router (VPNs,
+  virtual ones) are served still. Not given: all networks; empty: none.
+  The settings window names them in comments after them, and comments the
+  setting out for "Serve on any network".
 - `DeviceIcon`, `DeviceIconSizes`: the server's icon (default: dms's, 48, 120 and 256 pixels).
 - `NotifyInterval`: between SSDP announcements (default 30 s; in the config
   file in nanoseconds, as a flag `-notifyInterval 60s`).

@@ -51,12 +51,9 @@ type Config struct {
 	// it can't be told reliably which 8-bit one it is.
 	SubtitleFallbackCharset string
 	// The networks dms serves on (see Serves), by their routers' MAC
-	// addresses (netid.Network.Router), with the names people know them by
-	// (dms doesn't use them): {"aa:bb:cc:dd:ee:ff": "Home"}. None given:
+	// addresses (netid.Network.Router): ["aa:bb:cc:dd:ee:ff"]. Not given:
 	// all networks; empty: none.
-	AllowedNetworks map[string]string
-	// Serve on any network still, AllowedNetworks kept.
-	ServeOnAnyNetwork bool
+	AllowedNetworks []string
 	// The folder dms keeps its data in (see Locations), relative to the
 	// config file's. Default: .dms in the user's home folder.
 	DataPath string
