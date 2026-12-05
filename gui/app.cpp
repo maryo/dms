@@ -116,6 +116,94 @@ static std::string jsonString(const std::string &s) {
 
 #include "languages.h"
 
+// ---- dms's config library (gui/lib, Go, linked in; on Linux into the
+// launcher): the config read and changed as dms reads it.
+extern "C" {
+char *dmscfg_read(char *config, char **err);
+int dmscfg_apply(char *config, char *changes, char **err);
+char *dmscfg_locations(char *config, char **err);
+char *dmscfg_devices(char *config, char **err);
+char *dmscfg_device_defaults(char *config, char *device, char **err);
+char *dmscfg_default_name();
+void dmscfg_free(char *s);
+}
+
+// The config file this window changes (see configFilePath).
+static wxString configFile;
+
+// The config file: -config's, else where dms keeps it by default:
+// %ProgramData%\dms\config.json for the Windows service,
+// ~/.dms/config.json elsewhere.
+static wxString configFilePath(int argc, wxChar **argv) {
+  for (int i = 1; i + 1 < argc; i++)
+    if (wxString(argv[i]) == "-config") return wxFileName(argv[i + 1]).GetAbsolutePath();
+#ifdef __WXMSW__
+  wxString data;
+  if (!wxGetEnv("ProgramData", &data)) data = "C:\\ProgramData";
+  return wxFileName(data + "\\dms", "config.json").GetFullPath();
+#else
+  return wxFileName(wxGetHomeDir() + "/.dms", "config.json").GetFullPath();
+#endif
+}
+
+// What a library call gave: its result, else its error.
+struct LibResult {
+  bool ok = false;
+  std::string out, err;
+};
+
+static LibResult libResult(char *out, char *err) {
+  LibResult r;
+  r.ok = err == nullptr;
+  if (out) r.out = out, dmscfg_free(out);
+  if (err) r.err = err, dmscfg_free(err);
+  return r;
+}
+
+static LibResult readConfig() {
+  char *err = nullptr;
+  std::string f = utf8(configFile);
+  char *out = dmscfg_read(f.data(), &err);
+  return libResult(out, err);
+}
+
+// Changes the config: a JSON list of {"path", "value"} (set) or {"path"}
+// (unset), all or none.
+static LibResult applyToConfig(std::string changes) {
+  char *err = nullptr;
+  std::string f = utf8(configFile);
+  dmscfg_apply(f.data(), changes.data(), &err);
+  return libResult(nullptr, err);
+}
+
+static LibResult knownDevices() {
+  char *err = nullptr;
+  std::string f = utf8(configFile);
+  char *out = dmscfg_devices(f.data(), &err);
+  return libResult(out, err);
+}
+
+static LibResult deviceDefaults(std::string device) {
+  char *err = nullptr;
+  std::string f = utf8(configFile);
+  char *out = dmscfg_device_defaults(f.data(), device.data(), &err);
+  return libResult(out, err);
+}
+
+static LibResult dataLocations() {
+  char *err = nullptr;
+  std::string f = utf8(configFile);
+  char *out = dmscfg_locations(f.data(), &err);
+  return libResult(out, err);
+}
+
+static std::string defaultServerName() {
+  char *n = dmscfg_default_name();
+  std::string s = n;
+  dmscfg_free(n);
+  return s;
+}
+
 static wxString languageName(const std::string &code) {
   for (auto &l : languages)
     if (code == l[0]) return wxString(l[1]) + " (" + code + ")";
@@ -708,7 +796,7 @@ private:
   void show(int status, const std::string &out, const std::string &err) {
     Json all;
     if (status != 0 || !Json::parse(out, all) || all.type != Json::Array) {
-      complain(err.empty() ? wxString("dms didn't tell the devices.") : firstLine(err));
+      complain(err.empty() ? wxString("The devices dms has seen can't be read.") : firstLine(err));
       return;
     }
     complain("");
@@ -766,12 +854,9 @@ private:
 
 protected:
   void ask(std::function<void()> answered) override {
-    wxWeakRef<DevicesPage> self(this);
-    runDms({"service", "devices"}, [self, answered](int status, const std::string &out, const std::string &err) {
-      if (!self) return;
-      self->show(status, out, err);
-      answered();
-    });
+    LibResult r = knownDevices();
+    show(r.ok ? 0 : 1, r.out, r.err);
+    answered();
   }
 
 public:
@@ -1094,26 +1179,22 @@ class Frame : public wxFrame {
   }
 
   // "Use defaults (Czech, English)": the languages for all devices.
-  // What the shown device gets without its own settings (dms config
-  // defaults <device>), as the Default choices; until told, the languages
-  // for all devices.
+  // What the shown device gets without its own settings, as the Default
+  // choices; until told, the languages for all devices.
   Json devDefaults;
 
   void askDeviceDefaults() {
     devDefaults = Json();
     showDefaultLanguages();
     if (devKey.empty()) return;
-    wxWeakRef<Frame> self(this);
-    std::string key = devKey;
-    runDms({"config", "defaults", U(key.c_str())}, [self, key](int code, const std::string &out, const std::string &) {
-      Json d;
-      if (!self || self->devKey != key || code != 0 || !Json::parse(out, d)) return;
-      self->devDefaults = d;
-      self->devTranscode->SetString(0, d["Transcode"].b ? "Default (on)" : "Default (off)");
-      std::string b = d["BurnInSubtitles"].str();
-      self->devBurnIn->SetString(0, b == "all" ? "Default (all)" : b == "none" ? "Default (none)" : "Default (image only)");
-      self->showDefaultLanguages();
-    });
+    LibResult r = deviceDefaults(devKey);
+    Json d;
+    if (!r.ok || !Json::parse(r.out, d)) return;
+    devDefaults = d;
+    devTranscode->SetString(0, d["Transcode"].b ? "Default (on)" : "Default (off)");
+    std::string b = d["BurnInSubtitles"].str();
+    devBurnIn->SetString(0, b == "all" ? "Default (all)" : b == "none" ? "Default (none)" : "Default (image only)");
+    showDefaultLanguages();
   }
 
   void showDefaultLanguages() {
@@ -1241,13 +1322,12 @@ class Frame : public wxFrame {
   }
 
   void load() {
-    wxWeakRef<Frame> self(this);
-    runDms({"config", "get"}, [self](int code, const std::string &out, const std::string &err) {
-      if (!self) return;
+    Frame *self = this;
+    {
+      LibResult r = readConfig();
       Json c;
-      if (code != 0 || !Json::parse(out, c)) {
-        wxMessageBox("The settings can't be read: " + (err.empty() ? wxString("dms failed") : firstLine(err)), "dms",
-                     wxOK | wxICON_ERROR, self);
+      if (!r.ok || !Json::parse(r.out, c)) {
+        wxMessageBox(configFile + ": the settings can't be read: " + firstLine(r.err), "dms", wxOK | wxICON_ERROR, this);
         return;
       }
       Settings s;
@@ -1290,11 +1370,8 @@ class Frame : public wxFrame {
       self->showDevice(self->devKey);
       self->loaded = true;
       self->changed();
-    });
-    runDms({"config", "defaults"}, [self](int code, const std::string &out, const std::string &) {
-      Json d;
-      if (self && code == 0 && Json::parse(out, d)) self->name->SetHint(U(d["FriendlyName"].str().c_str()));
-    });
+    }
+    name->SetHint(U(defaultServerName().c_str()));
   }
 
   // The dms config commands making the config as shown.
@@ -1320,8 +1397,8 @@ class Frame : public wxFrame {
         for (auto &f : s.folders) v += (v.empty() ? "{" : ", ") + jsonString(f.first) + ": " + jsonString(f.second);
         v += "}";
       }
-      if (s.folders.empty()) cmds.push_back({"config", "unset", "Path"});
-      else cmds.push_back({"config", "set", "Path", U(v.c_str())});
+      if (s.folders.empty()) v = "[]"; // none shared
+      cmds.push_back({"config", "set", "Path", U(v.c_str())});
     }
     if (s.languages != saved.languages) {
       std::string profile = allProfile.empty() ? "All devices" : allProfile;
@@ -1338,43 +1415,34 @@ class Frame : public wxFrame {
   }
 
   void save() {
-    auto cmds = std::make_shared<std::vector<std::vector<wxString>>>(saveCommands(current()));
-    if (cmds->empty()) return;
-    saving = true;
+    auto cmds = saveCommands(current());
+    if (cmds.empty()) return;
+    // the changes, as the library takes them
+    std::string changes;
+    for (auto &c : cmds) {
+      changes += changes.empty() ? "[" : ", ";
+      changes += "{\"path\": " + jsonString(utf8(c[2]));
+      if (c[1] == "set") changes += ", \"value\": " + utf8(c[3]);
+      changes += "}";
+    }
+    LibResult r = applyToConfig(changes + "]");
+    if (!r.ok) {
+      closeAfterSave = false;
+      wxMessageBox("Not saved: " + firstLine(r.err), "dms", wxOK | wxICON_ERROR, this);
+      return;
+    }
+    saved = current();
+    devEdits.clear();
     changed();
-    wxWeakRef<Frame> self(this);
-    auto next = std::make_shared<std::function<void(size_t)>>();
-    *next = [self, cmds, next](size_t i) {
-      if (!self) return;
-      if (i == cmds->size()) {
-        self->saving = false;
-        self->saved = self->current();
-        self->devEdits.clear();
-        self->changed();
-        if (self->closeAfterSave) {
-          self->Destroy();
-          return;
-        }
-        self->load(); // as dms reads it now
-        if (self->running()) {
-          self->restartBar->Show();
-          self->root->Layout();
-        }
-        return;
-      }
-      runDms((*cmds)[i], [self, next, i](int code, const std::string &, const std::string &err) {
-        if (!self) return;
-        if (code != 0) {
-          self->saving = self->closeAfterSave = false;
-          wxMessageBox("Not saved: " + (err.empty() ? wxString("dms failed") : firstLine(err)), "dms",
-                       wxOK | wxICON_ERROR, self);
-          self->load(); // what was saved before the failure
-          return;
-        }
-        (*next)(i + 1);
-      });
-    };
-    (*next)(0);
+    if (closeAfterSave) {
+      Destroy();
+      return;
+    }
+    load(); // as dms reads it now
+    if (running()) {
+      restartBar->Show();
+      root->Layout();
+    }
   }
 
 public:
@@ -1651,6 +1719,7 @@ public:
 #ifndef __WXMSW__
     desktopEntry();
 #endif
+    configFile = configFilePath(argc, argv);
     (new Frame())->Show();
     return true;
   }
