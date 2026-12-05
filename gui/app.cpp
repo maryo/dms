@@ -1076,7 +1076,9 @@ public:
     svc->Add(light, 0, wxALIGN_CENTER_VERTICAL | wxBOTTOM, 2);
     svc->AddSpacer(4);
 #else
-    svc->Add(light, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
+    // a pixel lower, there
+    svc->Add(light, 0, wxALIGN_CENTER_VERTICAL | wxTOP, 2);
+    svc->AddSpacer(4);
 #endif
     svc->Add(state, 1, wxALIGN_CENTER_VERTICAL);
     startStopB = new wxButton(root, wxID_ANY, "Start");
