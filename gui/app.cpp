@@ -16,6 +16,9 @@
 #include <wx/filename.h>
 #include <wx/weakref.h>
 #include <wx/file.h>
+#ifdef __WXMSW__
+#include <wx/msw/wrapcctl.h>
+#endif
 #include <algorithm>
 #include <ctime>
 #include <functional>
@@ -1331,6 +1334,8 @@ public:
     // tab's)
     nb->SetPadding(FromDIP(wxSize(12, 3)));
     nb->SetTabSize(wxSize(0, FromDIP(23)));
+    // no minimum width: a short label was drawn on the left of a wider tab
+    ::SendMessage(GetHwndOf(nb), TCM_SETMINTABWIDTH, 0, 0);
 #endif
     rs->Add(nb, 1, wxEXPAND);
     const wxString langTip = U("Subtitles in these languages are offered first, in this order:\n"
