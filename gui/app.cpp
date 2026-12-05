@@ -1085,16 +1085,18 @@ class Frame : public wxFrame {
     pub->SetValue(offered & service::fwPublic);
     s->Add(priv, 0, wxLEFT | wxRIGHT, 12);
     s->Add(pub, 0, wxLEFT | wxRIGHT | wxTOP, 12);
+    // domain networks (an organisation's, its computers joined to its
+    // domain) only on one; else kept as they are
     wxCheckBox *dom = nullptr;
-    if ((fw.current | fw.allowed) & service::fwDomain) {
+    if (fw.current & service::fwDomain) {
       dom = new wxCheckBox(&d, wxID_ANY, "Domain networks");
       dom->SetValue(offered & service::fwDomain);
       s->Add(dom, 0, wxLEFT | wxRIGHT | wxTOP, 12);
     }
     if (fw.current & service::fwPublic) {
       s->Add(new wxStaticText(&d, wxID_ANY,
-                              "This computer is on a public network, as Windows suggests. Let in on public networks,\n"
-                              "dms is seen on any of them; on a laptop, make your home network private instead."),
+                              "This computer is on a public network, as Windows suggests: dms let in on public\n"
+                              "networks is seen on any of them. Making the network at home private works too."),
              0, wxALL, 12);
       auto *open = button(&d, "Network settings...");
       open->SetToolTip("Open Windows' network settings, where a network is made private or public.");
@@ -1111,7 +1113,7 @@ class Frame : public wxFrame {
     d.SetSizerAndFit(s);
     if (d.ShowModal() != wxID_OK) return false;
     picked = (priv->GetValue() ? service::fwPrivate : 0) | (pub->GetValue() ? service::fwPublic : 0) |
-             (dom && dom->GetValue() ? service::fwDomain : 0);
+             (dom ? (dom->GetValue() ? service::fwDomain : 0) : fw.allowed & service::fwDomain);
     return true;
   }
 
