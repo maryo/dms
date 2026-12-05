@@ -145,18 +145,17 @@ func serviceCommand(args []string, stdout io.Writer) error {
 	}
 	action := fs.Arg(0)
 	switch action {
-	case "log", "devices":
+	case "devices":
+		return printDevices(stdout, abs)
+	case "log":
 		lf := flag.NewFlagSet(action, flag.ContinueOnError)
 		n := lf.Int("n", 200, "the last lines")
 		if err := lf.Parse(fs.Args()[1:]); err != nil {
 			return err
 		}
-		log, err := serviceLog(*name, abs, max(*n, 20000))
+		log, err := serviceLog(*name, abs, *n)
 		if err != nil {
 			return err
-		}
-		if action == "devices" {
-			return printDevices(stdout, log)
 		}
 		_, err = stdout.Write(lastLines(log, *n))
 		return err

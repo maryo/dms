@@ -325,6 +325,10 @@ other inits (as root), or with your session as a systemd user service
 `uninstall`; `dms service log` prints the service's last log lines (`-n`
 how many), `dms service devices` the devices it has seen, as JSON.
 
+dms keeps the devices it has seen in `devices.json` beside the config file:
+what they are, the profiles they got, and when they were last seen on the
+network and last connected. A device not seen for 90 days is left out.
+
 On Windows its log is in `dms.log` beside the config file (10 MB at most).
 On Linux dms logs to its output, as services do: systemd keeps it
 (`journalctl --user -u dms`); with OpenRC or SysV it is in

@@ -331,9 +331,18 @@ func mainErr() error {
 		logger.Info("bookmarks", "path", bookmarksPath, "min_seconds", config.BookmarkMinSeconds)
 	}
 
+	var knownDevices *dms.KnownDevices
+	if path := knownDevicesPath(*configFilePath); path != "" {
+		var err error
+		if knownDevices, err = dms.LoadKnownDevices(path); err != nil {
+			logger.Error("devices file: not kept", "error", err)
+		}
+	}
+
 	dmsServer := &dms.Server{
-		Bookmarks: bookmarks,
-		Logger:    logger,
+		Bookmarks:    bookmarks,
+		KnownDevices: knownDevices,
+		Logger:       logger,
 		Interfaces: func(ifName string) (ifs []net.Interface) {
 			var err error
 			if ifName == "" {
