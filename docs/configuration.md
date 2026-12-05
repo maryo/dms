@@ -321,7 +321,9 @@ Thumbnails of videos and pictures are made by ffmpeg and kept in
 with the computer on Windows (install it as an administrator) and with
 other inits (as root), or with your session as a systemd user service
 (`loginctl enable-linger` starts it with the computer too). Then `dms service start`, `stop`,
-`restart`, `status` (running, stopped, not installed) and `uninstall`.
+`restart`, `status` (running, stopped, not installed, unsupported) and
+`uninstall`; `dms service log` prints the service's last log lines (`-n`
+how many), `dms service devices` the devices it has seen, as JSON.
 
 On Windows its log is in `dms.log` beside the config file (10 MB at most).
 On Linux dms logs to its output, as services do: systemd keeps it

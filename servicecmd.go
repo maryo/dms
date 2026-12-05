@@ -20,10 +20,14 @@ import (
 // root) or with the user's session (systemd's user services), without a
 // wrapper:
 //
-//	dms service [-name dms] [-config file] install | uninstall | start | stop | restart | status
+//	dms service [-name dms] [-config file] install | uninstall | start | stop | restart | status | log [-n lines] | devices
 //
 // install registers dms with -config (default: config.json beside dms) as
 // its arguments; on Windows it needs to run as an administrator.
+
+// errUnsupported is the error where kardianos/service knows no service
+// manager (runit, s6…).
+var errUnsupported = errors.New("installing as a service isn't supported here (supported: Windows, systemd, OpenRC, SysV, upstart, rc.d); start dms from the init's run script: dms -config …")
 
 // stopServer is closed when the service is stopped: mainErr then closes
 // the server, as on a signal.
@@ -132,18 +136,42 @@ func serviceCommand(args []string, stdout io.Writer) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if fs.NArg() != 1 {
-		return errors.New("install | uninstall | start | stop | restart | status")
+	if fs.NArg() < 1 {
+		return errors.New("install | uninstall | start | stop | restart | status | log [-n lines] | devices")
 	}
 	abs, err := filepath.Abs(*configPath)
 	if err != nil {
 		return err
 	}
+	action := fs.Arg(0)
+	switch action {
+	case "log", "devices":
+		lf := flag.NewFlagSet(action, flag.ContinueOnError)
+		n := lf.Int("n", 200, "the last lines")
+		if err := lf.Parse(fs.Args()[1:]); err != nil {
+			return err
+		}
+		log, err := serviceLog(*name, abs, max(*n, 20000))
+		if err != nil {
+			return err
+		}
+		if action == "devices" {
+			return printDevices(stdout, log)
+		}
+		_, err = stdout.Write(lastLines(log, *n))
+		return err
+	}
+	if service.ChosenSystem() == nil {
+		if action == "status" {
+			_, err := fmt.Fprintln(stdout, "unsupported")
+			return err
+		}
+		return errUnsupported
+	}
 	s, err := service.New(&program{}, serviceConfig(*name, abs))
 	if err != nil {
 		return err
 	}
-	action := fs.Arg(0)
 	if action == "status" {
 		st, err := s.Status()
 		switch {
