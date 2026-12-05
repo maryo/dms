@@ -34,8 +34,9 @@ var errUnsupported = errors.New("installing as a service isn't supported here (s
 var stopServer = make(chan struct{})
 
 // asService is set by -service, which dms service install gives the
-// service. A Windows service, which has no console, logs to dms.log beside
-// its config file; elsewhere the log goes to the standard error, as
+// service, or when Windows' service manager started dms (services installed
+// before -service have none). A Windows service, which has no console,
+// logs to dms.log beside its config file; elsewhere the log goes to the standard error, as
 // services' logs do: kept by systemd's journal, by runit's or s6's logger,
 // or in /var/log, rotated by logrotate (see logrotateRule).
 var asService bool

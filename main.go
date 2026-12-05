@@ -190,7 +190,7 @@ func mainErr() error {
 	fFprobeCachePath := flag.String("fFprobeCachePath", "", "path to FFprobe cache file (default ffprobe.json in the cache folder)")
 	flag.StringVar(&config.CachePath, "cachePath", "", "folder to keep ffprobe's results, thumbnails and subtitles in once made (default dms in the user's cache folder)")
 	configFilePath := flag.String("config", "", "json configuration file")
-	flag.BoolVar(&asService, "service", false, "run as a service, as dms service install has it (on Windows: logs to dms.log beside the config file)")
+	flag.BoolVar(&asService, "service", asService, "run as a service, as dms service install has it (on Windows: logs to dms.log beside the config file)")
 	flag.StringVar(&config.BookmarksPath, "bookmarksPath", "", "file to keep where renderers stopped playing videos, Samsung TVs resume from there (default dms/bookmarks.json in the user's config folder)")
 	flag.StringVar(&config.ProfilesPath, "profilesPath", "", "folder of supplied or imported renderer profiles (default \"profiles\" beside the config file, else beside dms)")
 	flag.StringVar(&config.SubtitleFallbackCharset, "subtitleFallbackCharset", "", "character set of subtitle files neither UTF-8 nor UTF-16, e.g. windows-1250")
