@@ -1101,17 +1101,20 @@ class Frame : public wxFrame {
       dom->SetValue(offered & service::fwDomain);
       s->Add(dom, 0, wxLEFT | wxRIGHT | wxTOP, 12);
     }
-    // a paragraph: the computer's network, when public (with how to change
-    // it), and always, before public networks are let in on, that a
-    // computer may be on the internet as it is (a public address, no router)
+    // a paragraph: the computer's network, when public, with how to keep dms
+    // at home; always, before public networks are allowed, what that
+    // means (dms lets in local networks' clients only, not the internet's)
     bool onPublic = fw.current & service::fwPublic;
     if (onPublic)
       s->Add(new wxStaticText(&d, wxID_ANY, "This computer is on a public network, as Windows suggests."), 0,
              wxLEFT | wxRIGHT | wxTOP, 12);
     s->AddSpacer(onPublic ? 2 : 12);
-    s->Add(new wxStaticText(&d, wxID_ANY, "Allowed on public networks, dms can in some cases be seen from the internet too."),
-           0, wxLEFT | wxRIGHT, 12);
+    s->Add(new wxStaticText(&d, wxID_ANY, "Allowed on public networks, dms is seen on every one this computer joins."), 0,
+           wxLEFT | wxRIGHT, 12);
     if (onPublic) {
+      s->AddSpacer(2);
+      s->Add(new wxStaticText(&d, wxID_ANY, "To use dms only at home, make your home network private instead."), 0,
+             wxLEFT | wxRIGHT, 12);
       auto *open = button(&d, "Network settings...");
       open->SetToolTip("Open Windows' network settings, where a network is made private or public.");
       open->Bind(wxEVT_BUTTON, [](wxCommandEvent &) {
