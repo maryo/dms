@@ -573,6 +573,12 @@ public:
   }
 };
 
+// A UUID as dms compares them: lower case, without "uuid:".
+static std::string normalizeUUID(std::string u) {
+  for (auto &c : u) c = tolower((unsigned char)c);
+  return u.compare(0, 5, "uuid:") == 0 ? u.substr(5) : u;
+}
+
 // The devices dms has seen (dms service devices).
 class DevicesPage : public LivePage {
   wxListCtrl *list;
@@ -584,12 +590,23 @@ public:
   static std::string key(const Json &d) { return d["udn"].str().empty() ? d["address"].str() : d["udn"].str(); }
   static wxString name(const Json &d) {
     std::string n = d["name"].str();
-    return U(n.empty() ? d["userAgent"].str().c_str() : n.c_str());
+    if (n.empty()) n = d["userAgent"].str();
+    if (n.empty()) n = d["udn"].str();
+    return U(n.c_str());
+  }
+  // Devices with their own settings (profiles by Uuid or Ip), shown too
+  // when dms hasn't seen them: {"udn", "address", "profiles"}.
+  void setOnlyInSettings(const std::vector<Json> &d) {
+    onlyInSettings = d;
+    fill();
   }
   // Told when another device is selected (nullptr: none).
   std::function<void(const Json *)> onSelect;
 
 private:
+
+  std::vector<Json> seen;          // as dms service devices told
+  std::vector<Json> onlyInSettings; // devices with their own settings dms hasn't seen
 
   void show(int status, const std::string &out, const std::string &err) {
     Json all;
@@ -598,23 +615,37 @@ private:
       return;
     }
     complain("");
+    seen = all.items;
+    fill();
+  }
+
+  void fill() {
     std::string selected;
     long sel = list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
     if (sel >= 0 && sel < (long)devices.size()) selected = key(devices[sel]);
-    devices = all.items;
+    devices = seen;
+    for (auto &o : onlyInSettings) {
+      bool known = false;
+      for (auto &d : seen)
+        known = known || (!o["udn"].str().empty() ? normalizeUUID(d["udn"].str()) == normalizeUUID(o["udn"].str())
+                                                  : d["udn"].str().empty() && d["address"].str() == o["address"].str());
+      if (!known) devices.push_back(o);
+    }
     list->Freeze();
     list->DeleteAllItems();
     for (size_t i = 0; i < devices.size(); i++) {
       const Json &d = devices[i];
-      long row = list->InsertItem(i, name(d), activeNow(d["connected"].str()) ? 0 : 1);
+      // one only in the settings: what they say of it (its UUID or address)
+      bool onlySet = d["seen"].type == Json::Null;
+      long row = list->InsertItem(i, name(d), onlySet ? -1 : activeNow(d["connected"].str()) ? 0 : 1);
       list->SetItem(row, 1, U(d["model"].str().c_str()));
       list->SetItem(row, 2, U(d["address"].str().c_str()));
       list->SetItem(row, 3, U(d["profiles"].str().c_str()));
-      list->SetItem(row, 4, lastConnected(d["connected"].str()));
+      list->SetItem(row, 4, onlySet ? wxString() : lastConnected(d["connected"].str()));
       if (key(d) == selected) list->SetItemState(row, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
     }
     static bool preselect = getenv("DMS_GUI_SELECT") != nullptr; // for trying
-    if (preselect && !devices.empty()) {
+    if (preselect && atoi(getenv("DMS_GUI_SELECT")) < (int)devices.size()) {
       preselect = false;
       list->SetItemState(atoi(getenv("DMS_GUI_SELECT")), wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
     }
@@ -717,9 +748,10 @@ struct DeviceSettings {
   std::vector<std::string> languages;
   int transcode = 0; // default, on, off
   int burnIn = 0;    // default, image, all, none
+  bool remove = false; // its own settings removed, all of them
   bool operator==(const DeviceSettings &o) const {
     return ownLanguages == o.ownLanguages && (!ownLanguages || languages == o.languages) &&
-           transcode == o.transcode && burnIn == o.burnIn;
+           transcode == o.transcode && burnIn == o.burnIn && remove == o.remove;
   }
   bool operator!=(const DeviceSettings &o) const { return !(*this == o); }
   bool defaults() const { return *this == DeviceSettings(); }
@@ -731,11 +763,6 @@ struct DeviceRef {
   std::string udn, address, name;
 };
 
-// A UUID as dms compares them: lower case, without "uuid:".
-static std::string normalizeUUID(std::string u) {
-  for (auto &c : u) c = tolower((unsigned char)c);
-  return u.compare(0, 5, "uuid:") == 0 ? u.substr(5) : u;
-}
 
 // A profile's selectors: one with none is for all devices.
 static const char *selectors[] = {"UserAgent", "Manufacturer", "ModelName", "ModelNumber",
@@ -776,6 +803,7 @@ class Frame : public wxFrame {
   wxCheckBox *devUseDefaults;
   LanguageList *devLangs;
   wxChoice *devTranscode, *devBurnIn;
+  wxButton *devRemove;
   std::string devKey; // the device shown; "" none
   std::map<std::string, DeviceRef> devRefs;
   std::map<std::string, DeviceSettings> devEdits; // by device, as changed
@@ -805,8 +833,11 @@ class Frame : public wxFrame {
 
   void showStatus() {
     bool known = !status.empty();
+    // a status dms couldn't tell: its error
+    bool unknown = known && !installed() && status != "not installed" && status != "unsupported";
     if (installed()) state->SetLabel(running() ? "dms is running as a service" : "dms is installed as a service, stopped");
     else if (background == "running") state->SetLabel("dms is running in the background");
+    else if (unknown) state->SetLabel("The service's state is unknown");
     else state->SetLabel(known ? "dms is not running" : "");
     wxString why = status == "not installed" ? "It isn't installed as a service."
                    : status == "unsupported" ? "This system's services aren't supported."
@@ -816,7 +847,7 @@ class Frame : public wxFrame {
                           ? "Started here, it runs until stopped or the computer restarts.\n" + why
                           : why);
     int h = state->GetCharHeight();
-    const wxColour &c = running() ? green : known ? red : grey;
+    const wxColour &c = running() ? green : known && !unknown ? red : grey;
     if (c != lightColour) {
       // the old one's edges stay where a transparent bitmap is put
       // over it (Windows): the background drawn again
@@ -825,7 +856,7 @@ class Frame : public wxFrame {
       light->Refresh();
     }
     startStopB->SetLabel(running() ? "Stop" : "Start");
-    startStopB->Enable(!busy && known);
+    startStopB->Enable(!busy && known && !unknown);
     restartB->Enable(!busy && running());
     installB->SetLabel(installed() ? "Uninstall" : "Install");
     installB->Enable(!busy && (installed() || status == "not installed"));
@@ -1017,6 +1048,7 @@ class Frame : public wxFrame {
     for (wxWindow *w : std::initializer_list<wxWindow *>{devUseDefaults, devTranscode, devBurnIn}) w->Enable(!key.empty());
     devBox->Enable(!key.empty());
     if (!key.empty()) devLangs->Enable2(ds.ownLanguages);
+    devRemove->Enable(!key.empty() && !ds.remove && devRefs.count(key) && ownProfile(devRefs[key]).second);
   }
 
   void deviceChanged() {
@@ -1033,6 +1065,10 @@ class Frame : public wxFrame {
     DeviceSettings s = savedDevice(key);
     auto own = ownProfile(d);
     std::string name = own.first;
+    if (e.remove) {
+      if (own.second) cmds.push_back({"config", "unset", U(("Profiles.\"" + name + "\"").c_str())});
+      return;
+    }
     if (own.second && e.defaults()) {
       // nothing of its own left: the profile goes, unless it has more
       bool more = false;
@@ -1137,6 +1173,22 @@ class Frame : public wxFrame {
       }
       self->config = c;
       self->saved = s;
+      // devices with their own settings, whether or not dms has seen them
+      std::vector<Json> own;
+      for (auto &p : c["Profiles"].members) {
+        std::string uuid = p.second["Uuid"].str(), ip = p.second["Ip"].str();
+        if (uuid.empty() && ip.empty()) continue;
+        Json d;
+        d.type = Json::Object;
+        for (auto kv : {std::make_pair("udn", uuid), std::make_pair("address", ip), std::make_pair("profiles", p.first)}) {
+          Json v;
+          v.type = Json::String;
+          v.s = kv.second;
+          d.members.emplace_back(kv.first, v);
+        }
+        own.push_back(d);
+      }
+      self->devicesPage->setOnlyInSettings(own);
       self->showSettings(s);
       self->showDefaultLanguages();
       self->showDevice(self->devKey);
@@ -1403,6 +1455,17 @@ public:
       field(bp, dg, "Burn in subtitles when transcoding:", devBurnIn,
             burnTip + "\n\nDefault: as its profile and the settings for all devices have it.");
       box->Add(dg, 0, wxEXPAND | wxALL, 8);
+      devRemove = new wxButton(bp, wxID_ANY, "Remove settings");
+      devRemove->SetToolTip("Remove this device's own settings, all of them: it gets the defaults.\n"
+                            "A device only in the settings, not seen by dms, leaves the list.");
+      box->Add(devRemove, 0, wxALIGN_RIGHT | wxRIGHT | wxBOTTOM, 8);
+      devRemove->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
+        DeviceSettings ds;
+        ds.remove = true;
+        devEdits[devKey] = ds;
+        showDevice(devKey);
+        changed();
+      });
       devTranscode->Bind(wxEVT_CHOICE, [this](wxCommandEvent &) { deviceChanged(); });
       devBurnIn->Bind(wxEVT_CHOICE, [this](wxCommandEvent &) { deviceChanged(); });
     });

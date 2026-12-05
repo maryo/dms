@@ -163,6 +163,14 @@ func serviceCommand(args []string, stdout io.Writer) (err error) {
 		_, err = stdout.Write(lastLines(log, *n))
 		return err
 	}
+	if action == "status" {
+		if st, err := serviceStatus(*name); err != nil || st != "" {
+			if err == nil {
+				_, err = fmt.Fprintln(stdout, st)
+			}
+			return err
+		}
+	}
 	if service.ChosenSystem() == nil {
 		if action == "status" {
 			_, err := fmt.Fprintln(stdout, "unsupported")
