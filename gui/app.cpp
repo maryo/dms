@@ -1849,7 +1849,8 @@ public:
     nets->SetMinSize(wxSize(-1, nets->GetCharHeight() * 2 + 3 * (nets->GetCharHeight() + nets->FromDIP(8))));
     ns->Add(nets, 1, wxEXPAND | wxALL, edge(share));
     auto *nb2 = new wxBoxSizer(wxVERTICAL);
-    addNet = button(share, "Allow this network");
+    addNet = button(share, "Add current");
+    addNet->SetToolTip("Add the network this computer is on.");
     removeNet = button(share, "Remove");
     nb2->Add(addNet, 0, wxEXPAND);
     nb2->Add(removeNet, 0, wxEXPAND | wxTOP, 4);
