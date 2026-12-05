@@ -202,7 +202,7 @@ func serviceCommand(args []string, stdout io.Writer) (err error) {
 		}
 		return err
 	}
-	if err := service.Control(s, action); err != nil {
+	if err := control(s, action); err != nil {
 		return err
 	}
 	if action == "install" {
@@ -243,5 +243,29 @@ func logToFile(path string) error {
 	}
 	// slog's default logger writes through log's: the same lines as ever
 	log.SetOutput(&lumberjack.Logger{Filename: path, MaxSize: 5, MaxBackups: 1})
+	return nil
+}
+
+// control is service.Control, its error kept to tell access denied (a GUI
+// then runs it elevated).
+func control(s service.Service, action string) error {
+	var err error
+	switch action {
+	case "start":
+		err = s.Start()
+	case "stop":
+		err = s.Stop()
+	case "restart":
+		err = s.Restart()
+	case "install":
+		err = s.Install()
+	case "uninstall":
+		err = s.Uninstall()
+	default:
+		return fmt.Errorf("unknown action %s", action)
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", action, err)
+	}
 	return nil
 }
