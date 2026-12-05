@@ -1326,7 +1326,10 @@ public:
 
     nb = new wxNotebook(root, wxID_ANY);
 #ifdef __WXMSW__
-    nb->SetPadding(FromDIP(wxSize(10, 3)));
+    // as high as the buttons (the padding's height changes only where the
+    // label is, not the tab's)
+    nb->SetPadding(FromDIP(wxSize(12, 3)));
+    nb->SetTabSize(wxSize(0, FromDIP(24)));
 #endif
     rs->Add(nb, 1, wxEXPAND);
     const wxString langTip = U("Subtitles in these languages are offered first, in this order:\n"
