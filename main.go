@@ -26,8 +26,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/nfnt/resize"
 	"github.com/tailscale/hujson"
+	xdraw "golang.org/x/image/draw"
 
 	"github.com/anacrolix/dms/dlna/dms"
 	"github.com/anacrolix/dms/rrcache"
@@ -596,7 +596,10 @@ func readIconJPEG(path string, size uint) []byte {
 }
 
 func resizeImage(imageData image.Image, size uint) []byte {
-	img := resize.Resize(size, size, imageData, resize.Lanczos3)
+	// x/image/draw clamps what its filter overshoots; nfnt/resize's
+	// Lanczos wrapped it round on light edges (dark and coloured dots)
+	img := image.NewRGBA(image.Rect(0, 0, int(size), int(size)))
+	xdraw.CatmullRom.Scale(img, img.Bounds(), imageData, imageData.Bounds(), xdraw.Src, nil)
 	var buff bytes.Buffer
 	png.Encode(&buff, img)
 	return buff.Bytes()
