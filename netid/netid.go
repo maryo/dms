@@ -54,7 +54,8 @@ type Watch struct {
 	changed func()
 }
 
-// NewWatch tells the networks, asked again when older than maxAge;
+// NewWatch tells the networks, asked again when older than maxAge (0:
+// each time);
 // changed, if set, is called when they change (the first time too).
 func NewWatch(maxAge time.Duration, changed func()) *Watch {
 	return &Watch{maxAge: maxAge, changed: changed}
@@ -62,7 +63,7 @@ func NewWatch(maxAge time.Duration, changed func()) *Watch {
 
 // fresh asks again when what it knows is too old. Called locked.
 func (w *Watch) fresh() {
-	if !w.asked.IsZero() && time.Since(w.asked) < w.maxAge {
+	if w.maxAge > 0 && !w.asked.IsZero() && time.Since(w.asked) < w.maxAge {
 		return
 	}
 	w.asked = time.Now()
