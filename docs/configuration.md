@@ -322,7 +322,7 @@ with the computer on Windows (install it as an administrator) and with
 other inits (as root), or with your session as a systemd user service
 (`loginctl enable-linger` starts it with the computer too). Then `dms service start`, `stop`,
 `restart`, `status` (running, stopped, not installed, unsupported) and
-`uninstall`; `dms service log` prints the service's last log lines (`-n`
+`uninstall` (`dms service -start install` starts it at once too); `dms service log` prints the service's last log lines (`-n`
 how many), `dms service devices` the devices it has seen, as JSON.
 
 dms keeps the devices it has seen in `devices.json` beside the config file:
@@ -335,6 +335,20 @@ On Linux dms logs to its output, as services do: systemd keeps it
 `/var/log/dms.log`, rotated by logrotate (a rule in `/etc/logrotate.d`).
 With runit, s6 or daemontools, which `dms service` doesn't install for, a
 run script with `exec dms -config …` gives the log to their logger.
+
+Without a service, `dms background start` runs dms in the background
+until `dms background stop` or until the computer restarts (`restart`,
+`status` too). It logs to `dms.log` beside the config file and keeps its
+process ID in `dms.pid` there.
+
+## The settings window
+
+`dms-gui`, beside dms in the Linux and Windows releases, changes the most
+used settings (the server's name, folders, subtitle languages, a device's
+own settings) and starts, stops, installs and uninstalls dms as a
+service, or starts it in the background where it isn't one. It shows the
+devices dms has seen and its log. It changes `config.json` beside dms,
+keeping its comments. On Linux it adds itself to the desktop's menu.
 
 ## Windows
 
