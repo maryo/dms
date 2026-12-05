@@ -750,6 +750,7 @@ class Frame : public wxFrame {
 
   // the service bar
   wxStaticBitmap *light;
+  wxColour lightColour = grey;
   wxStaticText *state;
   wxButton *startStopB, *restartB, *installB;
   std::string status;     // as dms service status tells it
@@ -814,7 +815,14 @@ class Frame : public wxFrame {
                           ? "Started here, it runs until stopped or the computer restarts.\n" + why
                           : why);
     int h = state->GetCharHeight();
-    light->SetBitmap(dot(h, running() ? green : known ? red : grey, GetContentScaleFactor()));
+    const wxColour &c = running() ? green : known ? red : grey;
+    if (c != lightColour) {
+      // the old one's edges stay where a transparent bitmap is put
+      // over it (Windows): the background drawn again
+      lightColour = c;
+      light->SetBitmap(dot(h, c, GetContentScaleFactor()));
+      light->Refresh();
+    }
     startStopB->SetLabel(running() ? "Stop" : "Start");
     startStopB->Enable(!busy && known);
     restartB->Enable(!busy && running());
@@ -1228,7 +1236,7 @@ public:
 
     auto *svc = new wxBoxSizer(wxHORIZONTAL);
     state = new wxStaticText(root, wxID_ANY, "");
-    light = new wxStaticBitmap(root, wxID_ANY, dot(state->GetCharHeight(), grey));
+    light = new wxStaticBitmap(root, wxID_ANY, dot(state->GetCharHeight(), grey, GetContentScaleFactor()));
 #ifdef __WXMSW__
     // a pixel higher: centred on the text's letters, not its line
     svc->Add(light, 0, wxALIGN_CENTER_VERTICAL | wxBOTTOM, 2);
