@@ -1093,18 +1093,23 @@ class Frame : public wxFrame {
       dom->SetValue(offered & service::fwDomain);
       s->Add(dom, 0, wxLEFT | wxRIGHT | wxTOP, 12);
     }
-    if (fw.current & service::fwPublic) {
-      s->Add(new wxStaticText(&d, wxID_ANY,
-                              "This computer is on a public network, as Windows suggests.\n"
-                              "Let in on public networks, dms is seen by the devices on each one this computer\n"
-                              "joins, not from the internet."),
-             0, wxALL, 12);
+    // a paragraph: the computer's network, when public (with how to change
+    // it), and always, before public networks are let in on, that a
+    // computer may be on the internet as it is (a public address, no router)
+    bool onPublic = fw.current & service::fwPublic;
+    if (onPublic)
+      s->Add(new wxStaticText(&d, wxID_ANY, "This computer is on a public network, as Windows suggests."), 0,
+             wxLEFT | wxRIGHT | wxTOP, 12);
+    s->AddSpacer(onPublic ? 2 : 12);
+    s->Add(new wxStaticText(&d, wxID_ANY, "Let in on public networks, dms can in some cases be seen from the internet too."),
+           0, wxLEFT | wxRIGHT, 12);
+    if (onPublic) {
       auto *open = button(&d, "Network settings...");
       open->SetToolTip("Open Windows' network settings, where a network is made private or public.");
       open->Bind(wxEVT_BUTTON, [](wxCommandEvent &) {
         ShellExecuteW(nullptr, L"open", L"ms-settings:network-status", nullptr, nullptr, SW_SHOWNORMAL);
       });
-      s->Add(open, 0, wxLEFT | wxRIGHT, 12);
+      s->Add(open, 0, wxLEFT | wxRIGHT | wxTOP, 12);
     }
     auto *buttons = new wxStdDialogButtonSizer;
     buttons->AddButton(button(&d, "", wxID_OK));
@@ -1120,7 +1125,7 @@ class Frame : public wxFrame {
 
   void firewallDialog() {
     long p;
-    if (!pickFirewall(p, "Let dms in on these networks, so that devices on them see it.") ||
+    if (!pickFirewall(p, "Let dms in on these networks, so that devices on them can see it.") ||
         p == fw.allowed)
       return;
     busy = true;
@@ -1201,7 +1206,7 @@ class Frame : public wxFrame {
     // on a public network the user decides, else that one and private ones
     long profiles = fw.current | service::fwPrivate;
     if ((fw.current & service::fwPublic) &&
-        !pickFirewall(profiles, "The firewall will let dms in on these networks, so that devices on them see it."))
+        !pickFirewall(profiles, "The firewall will let dms in on these networks, so that devices on them can see it."))
       return;
     service::installFirewall = profiles;
 #endif
