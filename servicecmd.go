@@ -12,6 +12,7 @@ import (
 	"runtime"
 
 	"github.com/kardianos/service"
+	"gopkg.in/natefinch/lumberjack.v2"
 )
 
 // dms as a service, started with the computer (Windows) or with the user's
@@ -123,26 +124,17 @@ func serviceCommand(args []string, stdout io.Writer) error {
 	return service.Control(s, action)
 }
 
-// logToFile writes the log to the file as well as to the standard error.
+// logToFile writes the log to the file, rotated at 10 MB (3 older ones
+// kept), and to the standard error, which a Windows service hasn't.
 func logToFile(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
+	var w io.Writer = &lumberjack.Logger{Filename: path, MaxSize: 10, MaxBackups: 3}
+	if serviceLogPath == "" {
+		w = io.MultiWriter(os.Stderr, w)
 	}
 	// slog's default logger writes through log's: the same lines as ever
-	log.SetOutput(fileAndStderr{f})
+	log.SetOutput(w)
 	return nil
-}
-
-// fileAndStderr writes to the file, then to the standard error, which a
-// Windows service hasn't: its errors are left out.
-type fileAndStderr struct{ f *os.File }
-
-func (w fileAndStderr) Write(p []byte) (int, error) {
-	n, err := w.f.Write(p)
-	os.Stderr.Write(p)
-	return n, err
 }
