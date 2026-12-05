@@ -15,6 +15,7 @@
 #include <wx/stdpaths.h>
 #include <wx/filename.h>
 #include <wx/weakref.h>
+#include <wx/file.h>
 #include <algorithm>
 #include <ctime>
 #include <functional>
@@ -38,6 +39,45 @@ EMBED(dms_icon_16, "icons/dms-16.png")
 EMBED(dms_icon_32, "icons/dms-32.png")
 EMBED(dms_icon_48, "icons/dms-48.png")
 EMBED(dms_icon_64, "icons/dms-64.png")
+#endif
+
+#ifndef __WXMSW__
+// dms in the desktop's menu, with its icon (panels show programs' icons
+// by their .desktop files): the user's own, written when missing or when
+// this program has moved.
+static void desktopEntry() {
+  wxString data;
+  if (!wxGetEnv("XDG_DATA_HOME", &data) || data.empty()) data = wxGetHomeDir() + "/.local/share";
+  wxString exe = wxStandardPaths::Get().GetExecutablePath();
+  wxString entry = "[Desktop Entry]\n"
+                   "Type=Application\n"
+                   "Name=dms\n"
+                   "GenericName=Media server\n"
+                   "Comment=Share videos and music with TVs on the network\n"
+                   "Exec=\"" + exe + "\"\n"
+                   "Icon=dms\n"
+                   "StartupWMClass=dms\n"
+                   "Categories=AudioVideo;Video;Network;\n";
+  wxString path = data + "/applications/dms.desktop";
+  wxFile f;
+  wxString old;
+  if (wxFileExists(path) && f.Open(path) && f.ReadAll(&old) && old == entry) return;
+  f.Close();
+  struct {
+    int size;
+    const unsigned char *start, *end;
+  } icons[] = {{16, dms_icon_16_start, dms_icon_16_end}, {32, dms_icon_32_start, dms_icon_32_end},
+               {48, dms_icon_48_start, dms_icon_48_end}, {64, dms_icon_64_start, dms_icon_64_end}};
+  for (auto &i : icons) {
+    wxString dir = wxString::Format("%s/icons/hicolor/%dx%d/apps", data, i.size, i.size);
+    if (!wxFileName::Mkdir(dir, 0755, wxPATH_MKDIR_FULL)) return;
+    wxFile png(dir + "/dms.png", wxFile::write);
+    if (!png.IsOpened() || !png.Write(i.start, i.end - i.start)) return;
+  }
+  if (!wxFileName::Mkdir(data + "/applications", 0755, wxPATH_MKDIR_FULL)) return;
+  wxFile out(path, wxFile::write);
+  if (out.IsOpened()) out.Write(entry, wxConvUTF8);
+}
 #endif
 
 static wxIconBundle appIcons() {
@@ -655,7 +695,8 @@ class Frame : public wxFrame {
   wxStaticBitmap *light;
   wxStaticText *state;
   wxButton *startStopB, *restartB, *installB;
-  std::string status; // as dms service status tells it
+  std::string status;     // as dms service status tells it
+  std::string background; // as dms background status tells it
   bool busy = false;  // a service command running
   wxPanel *restartBar;
 
@@ -712,37 +753,40 @@ class Frame : public wxFrame {
     if (nb->GetCurrentPage() == logPage) logPage->refresh();
   }
 
-  // ---- the service
+  // ---- dms: a service, or in the background (dms background) where it
+  // isn't installed as one
 
   bool installed() const { return status == "running" || status == "stopped"; }
+  bool running() const { return installed() ? status == "running" : background == "running"; }
 
   void showStatus() {
-    bool running = status == "running";
-    if (running) state->SetLabel("dms is running as a service");
-    else if (status == "stopped") state->SetLabel("dms is installed as a service, stopped");
-    else if (status == "not installed") state->SetLabel("dms is not installed as a service");
-    else if (status == "unsupported") state->SetLabel("This system's services aren't supported");
-    else state->SetLabel(status.empty() ? "" : "The service's state is unknown");
-    state->SetToolTip(running || installed() || status == "not installed" || status == "unsupported"
-                          ? wxString()
-                          : U(("dms service status: " + status).c_str()));
+    bool known = !status.empty();
+    if (installed()) state->SetLabel(running() ? "dms is running as a service" : "dms is installed as a service, stopped");
+    else if (background == "running") state->SetLabel("dms is running in the background");
+    else state->SetLabel(known ? "dms is not running" : "");
+    wxString why = status == "not installed" ? "It isn't installed as a service."
+                   : status == "unsupported" ? "This system's services aren't supported."
+                                             : U(("dms service status: " + status).c_str());
+    state->SetToolTip(installed() ? wxString()
+                      : background == "running"
+                          ? "Started here, it runs until stopped or the computer restarts.\n" + why
+                          : why);
     int h = state->GetCharHeight();
-    light->SetBitmap(dot(h, running ? green : status == "stopped" ? red : grey, GetContentScaleFactor()));
-    startStopB->SetLabel(running ? "Stop" : "Start");
-    startStopB->Enable(!busy && installed());
-    restartB->Enable(!busy && running);
+    light->SetBitmap(dot(h, running() ? green : known ? red : grey, GetContentScaleFactor()));
+    startStopB->SetLabel(running() ? "Stop" : "Start");
+    startStopB->Enable(!busy && known);
+    restartB->Enable(!busy && running());
     installB->SetLabel(installed() ? "Uninstall" : "Install");
     installB->Enable(!busy && (installed() || status == "not installed"));
-    wxString first = "Install dms as a service first.";
-    startStopB->SetToolTip(!installed() ? first
-                           : running  ? wxString("Stop the dms service: devices no longer see dms.")
-                                      : "Start the dms service.");
-    restartB->SetToolTip(installed() ? "Restart the dms service: saved settings apply. Playing stops." : first);
+    wxString what = installed() ? "the dms service" : "dms in the background, until stopped or the computer restarts";
+    startStopB->SetToolTip(running() ? "Stop " + what + ": devices no longer see dms." : "Start " + what + ".");
+    restartB->SetToolTip("Restart " + wxString(installed() ? "the dms service" : "dms") +
+                         ": saved settings apply. Playing stops.");
     installB->SetToolTip(status == "unsupported"
                              ? "This system's service manager isn't supported:\nstart dms with the computer some other way."
                          : installed() ? "Remove the dms service."
-                                       : "Install dms as a service, started with the computer.");
-    if (status != "running") restartBar->Hide();
+                                       : "Install dms as a service, started with the computer, and start it.");
+    if (!running()) restartBar->Hide();
     Layout();
   }
 
@@ -751,40 +795,84 @@ class Frame : public wxFrame {
     runDms({"service", "status"}, [self](int code, const std::string &out, const std::string &err) {
       if (!self) return;
       std::string s = utf8(firstLine(code == 0 ? out : err));
-      if (s != self->status) {
-        self->status = s;
-        self->showStatus();
-      }
+      runDms({"background", "status"}, [self, s](int code, const std::string &out, const std::string &) {
+        if (!self) return;
+        std::string b = code == 0 ? utf8(firstLine(out)) : "";
+        if (s != self->status || b != self->background) {
+          self->status = s;
+          self->background = b;
+          self->showStatus();
+        }
+      });
     });
   }
 
-  // Runs dms service <action>, as an administrator where services need it.
-  void serviceAction(const wxString &action) {
+  // Starts, stops or restarts dms: the service, else in the background.
+  void control(const wxString &action) {
+    if (installed()) serviceAction(action);
+    else run({"background", action}, false);
+  }
+
+  // Runs dms service <action> (or another command), as an administrator
+  // where services need it.
+  void serviceAction(const wxString &action) { run({"service", action}, true); }
+
+  void run(const std::vector<wxString> &args, bool elevate) {
     busy = true;
     showStatus();
     wxWeakRef<Frame> self(this);
-    Done done = [self, action](int code, const std::string &, const std::string &err) {
+    wxString what = "dms";
+    for (auto &a : args)
+      if (!a.StartsWith("-")) what += " " + a;
+    wxString action = args.back();
+    Done done = [self, what, action](int code, const std::string &, const std::string &err) {
       if (!self) return;
       self->busy = false;
       if (code != 0 && err != "cancelled")
-        wxMessageBox("dms service " + action + ": " + (err.empty() ? wxString("failed") : firstLine(err)), "dms",
-                     wxOK | wxICON_ERROR, self);
-      if (code == 0 && (action == "restart" || action == "start")) self->restartBar->Hide();
+        wxMessageBox(what + ": " + (err.empty() ? wxString("failed") : firstLine(err)), "dms", wxOK | wxICON_ERROR, self);
+      if (code == 0 && (action == "restart" || action == "start" || action == "install")) self->restartBar->Hide();
       self->showStatus();
       self->askStatus();
     };
+    if (!elevate) {
+      runDms(args, done);
+      return;
+    }
 #ifdef __WXMSW__
-    runDmsElevated({"service", action}, done);
+    runDmsElevated(args, done);
 #else
     // a systemd user service is the user's; others are root's
-    runDms({"service", action}, [self, action, done](int code, const std::string &out, const std::string &err) {
+    runDms(args, [self, args, done](int code, const std::string &out, const std::string &err) {
       if (!self) return;
       wxString e = U(err.c_str()).Lower();
       if (code != 0 && (e.Contains("permission") || e.Contains("denied") || e.Contains("root")))
-        runDmsElevated({"service", action}, done);
+        runDmsElevated(args, done);
       else done(code, out, err);
     });
 #endif
+  }
+
+  // Installs the service and starts it, dms in the background stopped
+  // first (it would hold the port).
+  void install() {
+    if (background != "running") {
+      run({"service", "-start", "install"}, true);
+      return;
+    }
+    busy = true;
+    showStatus();
+    wxWeakRef<Frame> self(this);
+    runDms({"background", "stop"}, [self](int code, const std::string &, const std::string &err) {
+      if (!self) return;
+      self->busy = false;
+      if (code != 0) {
+        wxMessageBox("dms background stop: " + firstLine(err), "dms", wxOK | wxICON_ERROR, self);
+        self->askStatus();
+        return;
+      }
+      self->background = "stopped";
+      self->run({"service", "-start", "install"}, true);
+    });
   }
 
   // ---- a device's settings
@@ -828,9 +916,36 @@ class Frame : public wxFrame {
   }
 
   // "Use defaults (Czech, English)": the languages for all devices.
+  // What the shown device gets without its own settings (dms config
+  // defaults <device>), as the Default choices; until told, the languages
+  // for all devices.
+  Json devDefaults;
+
+  void askDeviceDefaults() {
+    devDefaults = Json();
+    showDefaultLanguages();
+    if (devKey.empty()) return;
+    wxWeakRef<Frame> self(this);
+    std::string key = devKey;
+    runDms({"config", "defaults", U(key.c_str())}, [self, key](int code, const std::string &out, const std::string &) {
+      Json d;
+      if (!self || self->devKey != key || code != 0 || !Json::parse(out, d)) return;
+      self->devDefaults = d;
+      self->devTranscode->SetString(0, d["Transcode"].b ? "Default (on)" : "Default (off)");
+      std::string b = d["BurnInSubtitles"].str();
+      self->devBurnIn->SetString(0, b == "all" ? "Default (all)" : b == "none" ? "Default (none)" : "Default (image only)");
+      self->showDefaultLanguages();
+    });
+  }
+
   void showDefaultLanguages() {
+    std::vector<std::string> codes = langs->codes();
+    if (devDefaults.type == Json::Object) {
+      codes.clear();
+      for (auto &c : devDefaults["PreferredSubtitleLanguages"].items) codes.push_back(c.str());
+    }
     wxString l;
-    for (auto &c : langs->codes()) {
+    for (auto &c : codes) {
       wxString n = languageName(c);
       l += (l.empty() ? "" : ", ") + n.BeforeFirst(' ');
     }
@@ -840,6 +955,7 @@ class Frame : public wxFrame {
 
   void showDevice(const std::string &key) {
     devKey = key;
+    askDeviceDefaults();
     DeviceSettings ds = devEdits.count(key) ? devEdits[key] : savedDevice(key);
     devUseDefaults->SetValue(!ds.ownLanguages);
     // own languages start from the defaults
@@ -1041,7 +1157,7 @@ class Frame : public wxFrame {
           return;
         }
         self->load(); // as dms reads it now
-        if (self->status == "running") {
+        if (self->running()) {
           self->restartBar->Show();
           self->Layout();
         }
@@ -1086,13 +1202,14 @@ public:
     installB = new wxButton(root, wxID_ANY, "Uninstall"); // the longer label sizes it
     for (auto *b : {startStopB, restartB, installB}) svc->Add(b, 0, wxLEFT, 6);
     rs->Add(svc, 0, wxEXPAND | wxALL, 8);
-    startStopB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { serviceAction(status == "running" ? "stop" : "start"); });
-    restartB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { serviceAction("restart"); });
+    startStopB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { control(running() ? "stop" : "start"); });
+    restartB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { control("restart"); });
     installB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
       if (installed() && wxMessageBox("Remove the dms service? Devices will no longer see dms.", "dms",
                                       wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) != wxYES)
         return;
-      serviceAction(installed() ? "uninstall" : "install");
+      if (installed()) serviceAction("uninstall");
+      else install();
     });
 
     restartBar = new wxPanel(root);
@@ -1104,7 +1221,7 @@ public:
     restartBar->SetSizer(rb);
     restartBar->Hide();
     rs->Add(restartBar, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
-    restartNow->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { serviceAction("restart"); });
+    restartNow->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { control("restart"); });
 
     nb = new wxNotebook(root, wxID_ANY);
 #ifdef __WXMSW__
@@ -1312,6 +1429,10 @@ class App : public wxApp {
 public:
   bool OnInit() override {
     wxImage::AddHandler(new wxPNGHandler);
+    SetAppName("dms"); // the window's class: the .desktop file's StartupWMClass
+#ifndef __WXMSW__
+    desktopEntry();
+#endif
     (new Frame())->Show();
     return true;
   }

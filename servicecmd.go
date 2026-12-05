@@ -20,7 +20,7 @@ import (
 // root) or with the user's session (systemd's user services), without a
 // wrapper:
 //
-//	dms service [-name dms] [-config file] install | uninstall | start | stop | restart | status | log [-n lines] | devices
+//	dms service [-name dms] [-config file] [-start] install | uninstall | start | stop | restart | status | log [-n lines] | devices
 //
 // install registers dms with -config (default: config.json beside dms) as
 // its arguments; on Windows it needs to run as an administrator.
@@ -131,10 +131,11 @@ func runAsService() bool {
 	return true
 }
 
-func serviceCommand(args []string, stdout io.Writer) error {
+func serviceCommand(args []string, stdout io.Writer) (err error) {
 	fs := flag.NewFlagSet("service", flag.ContinueOnError)
 	name := fs.String("name", "dms", "the service's name")
 	configPath := fs.String("config", defaultConfigPath(), "the config file the service runs with")
+	start := fs.Bool("start", false, "install: start the service too")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -190,6 +191,14 @@ func serviceCommand(args []string, stdout io.Writer) error {
 	}
 	if err := service.Control(s, action); err != nil {
 		return err
+	}
+	if action == "install" && *start {
+		// at once too, as a GUI's Install has it: one elevation
+		defer func() {
+			if err == nil {
+				err = s.Start()
+			}
+		}()
 	}
 	if sys := service.ChosenSystem(); sys != nil && withLogrotate(sys) {
 		rule := filepath.Join("/etc/logrotate.d", *name)
