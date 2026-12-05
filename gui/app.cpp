@@ -333,6 +333,11 @@ static wxButton *arrowButton(wxWindow *parent, bool isUp) {
   // bitmap button may be drawn flat)
   auto *b = new wxButton(parent, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
   b->SetBitmap(wxArtProvider::GetBitmapBundle(isUp ? wxART_GO_UP : wxART_GO_DOWN, wxART_BUTTON));
+  // square, as high as the theme's buttons with text beside it
+  auto *text = new wxButton(parent, wxID_ANY, "Add...");
+  int h = text->GetBestSize().y;
+  text->Destroy();
+  b->SetMinSize(wxSize(h, h));
   return b;
 #endif
 }
