@@ -651,12 +651,14 @@ class Frame : public wxFrame {
 
 #ifdef __WXMSW__
   // Buttons as high as today's Windows apps have them (classic ones are 23
-  // pixels high, at 100 %), but the arrows.
+  // pixels high, at 100 %); the arrows as high, square.
   void largerButtons(wxWindow *w) {
     for (wxWindow *c : w->GetChildren()) {
-      if (auto *b = wxDynamicCast(c, wxButton); b && !b->HasFlag(wxBU_EXACTFIT)) {
+      if (auto *b = wxDynamicCast(c, wxButton)) {
+        int h = FromDIP(26); // as Notepad's dialogs have them
         wxSize best = b->GetBestSize();
-        b->SetMinSize(wxSize(std::max(best.x + FromDIP(12), FromDIP(80)), FromDIP(28)));
+        // the arrows square, beside buttons of the same height
+        b->SetMinSize(b->HasFlag(wxBU_EXACTFIT) ? wxSize(h, h) : wxSize(std::max(best.x + FromDIP(12), FromDIP(80)), h));
       }
       largerButtons(c);
     }
