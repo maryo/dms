@@ -979,6 +979,7 @@ class Frame : public wxFrame {
   std::string status; // as service::status tells it
   bool busy = false;  // a service action running
   wxPanel *restartBar;
+  wxButton *restartNow;
   wxStaticText *fwState; // what the firewall does to dms
   wxButton *fwB;
   wxSizer *fwRow;
@@ -997,12 +998,13 @@ class Frame : public wxFrame {
   // the networks served on
   wxCheckBox *anyNet; // not only on those listed
   wxDataViewListCtrl *nets; // name, router
-  wxButton *addNet, *removeNet;
-  wxStaticText *netState; // dms not served on the computer's network
+  wxButton *removeNet;
+  wxSizer *netRow;        // dms not served on the computer's network:
+  wxStaticText *netState; // saying so,
+  wxButton *allowNetB;    // and allowing it
   std::vector<NetInfo> nowNets; // the computer's, as last asked
   wxButton *saveB;
   std::vector<wxButton *> sideButtons; // beside the lists of the Sharing page
-  std::vector<wxButton *> netButtons;  // the networks' two, and an arrow (sizing them)
   Settings saved;
   std::string allProfile; // the config's profile for all devices; "" none yet
   bool loaded = false, saving = false, closeAfterSave = false;
@@ -1044,6 +1046,10 @@ class Frame : public wxFrame {
   // The window's controls laid out again (a row shown or hidden), the
   // tabs drawn again: they weren't after (Windows).
   void relayout() {
+    // as big as all it holds: a row shown makes it taller
+    wxSize best = root->GetBestSize(), now = GetClientSize();
+    SetMinClientSize(best);
+    if (now.y < best.y || now.x < best.x) SetClientSize(wxSize(std::max(now.x, best.x), std::max(now.y, best.y)));
     root->Layout();
     nb->Refresh();
   }
@@ -1512,15 +1518,48 @@ class Frame : public wxFrame {
   void showNetworks() {
     bool on = !anyNet->GetValue();
     nets->Enable(on);
-    bool unlisted = false;
-    for (auto &n : nowNets) unlisted = unlisted || !listedNetwork(n.router);
-    addNet->Enable(on && unlisted);
     removeNet->Enable(on && nets->GetSelectedRow() != wxNOT_FOUND);
     bool served = !saved.onlyOnNetworks || nowNets.empty();
     for (auto &n : nowNets)
       for (auto &k : saved.networks) served = served || k.first == n.router;
+    allowNetB->Enable(!busy && !saving);
     if (netState->IsShown() == served) {
-      netState->Show(!served);
+      root->GetSizer()->Show(netRow, !served);
+      relayout();
+    }
+  }
+
+  // Allow: the networks the computer is on added to those saved, saved at
+  // once (the rest as it is shown); dms takes it when restarted.
+  void allowCurrentNetworks() {
+    std::vector<std::pair<std::string, std::string>> networks = saved.networks;
+    for (auto &n : nowNets) {
+      bool listed = false;
+      for (auto &k : networks) listed = listed || k.first == n.router;
+      if (listed) continue;
+      wxString name = service::networkName(U(n.id.c_str()));
+      networks.emplace_back(n.router, utf8(name.empty() ? U(n.gateway.c_str()) : name));
+    }
+    std::string v;
+    for (auto &n : networks) v += (v.empty() ? "{" : ", ") + jsonString(n.first) + ": " + jsonString(n.second);
+    LibResult r = applyToConfig("[{\"path\": \"Networks\", \"value\": " + v + "}}]");
+    if (!r.ok) {
+      wxMessageBox("The network couldn't be allowed. " + firstLine(r.err), "dms", wxOK | wxICON_ERROR, this);
+      return;
+    }
+    // the list as shown, the network added
+    saved.networks = networks;
+    for (auto &n : networks)
+      if (!listedNetwork(n.first)) {
+        wxVector<wxVariant> row;
+        row.push_back(wxVariant(U(n.second.c_str())));
+        row.push_back(wxVariant(U(n.first.c_str())));
+        nets->AppendItem(row);
+      }
+    showNetworks();
+    changed();
+    if (running()) {
+      restartBar->Show();
       relayout();
     }
   }
@@ -1764,10 +1803,16 @@ public:
     fwRow->Add(fwB);
     rs->Add(fwRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
     fwB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { firewallDialog(); });
-    netState = new wxStaticText(root, wxID_ANY, "dms isn't served on this network. It can be added on the Sharing page.");
+    netRow = new wxBoxSizer(wxHORIZONTAL);
+    netState = new wxStaticText(root, wxID_ANY, "dms isn't served on this network.");
     netState->SetForegroundColour(*wxRED);
-    netState->Hide();
-    rs->Add(netState, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+    allowNetB = button(root, "Allow");
+    allowNetB->SetToolTip("Allow the network this computer is on: dms serves on it too.");
+    netRow->Add(netState, 1, wxALIGN_CENTER_VERTICAL);
+    netRow->Add(allowNetB);
+    rs->Add(netRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+    rs->Show(netRow, false);
+    allowNetB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { allowCurrentNetworks(); });
 #ifndef __WXMSW__
     rs->Show(fwRow, false); // until firewalld is found running
 #endif
@@ -1776,7 +1821,7 @@ public:
     auto *rb = new wxBoxSizer(wxHORIZONTAL);
     rb->Add(new wxStaticText(restartBar, wxID_ANY, "Saved. The changes apply when dms restarts; playing stops then."),
             1, wxALIGN_CENTER_VERTICAL);
-    auto *restartNow = button(restartBar, "Restart now");
+    restartNow = button(restartBar, "Restart now");
     rb->Add(restartNow);
     restartBar->SetSizer(rb);
     restartBar->Hide();
@@ -1838,7 +1883,7 @@ public:
     s->Add(fs, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
 
     // the networks served on: a laptop at home, not in a café
-    s->Add(new wxStaticText(share, wxID_ANY, "Networks:"), 0, wxLEFT | wxRIGHT | wxTOP, 10);
+    s->Add(new wxStaticText(share, wxID_ANY, "Allowed networks:"), 0, wxLEFT | wxRIGHT | wxTOP, 10);
     auto *ns = new wxBoxSizer(wxHORIZONTAL);
     nets = table(share, wxDV_SINGLE, wxSize(-1, -1));
     nets->AppendTextColumn("Network", wxDATAVIEW_CELL_EDITABLE, 280);
@@ -1848,18 +1893,15 @@ public:
                      "to rename one, Delete to remove it.");
     nets->SetMinSize(wxSize(-1, nets->GetCharHeight() * 2 + 3 * (nets->GetCharHeight() + nets->FromDIP(8))));
     ns->Add(nets, 1, wxEXPAND | wxALL, edge(share));
-    auto *nb2 = new wxBoxSizer(wxVERTICAL);
-    addNet = button(share, "Add current");
-    addNet->SetToolTip("Add the network this computer is on.");
     removeNet = button(share, "Remove");
-    nb2->Add(addNet, 0, wxEXPAND);
-    nb2->Add(removeNet, 0, wxEXPAND | wxTOP, 4);
-    ns->Add(nb2, 0, wxLEFT, 8 - edge(share));
+    ns->Add(removeNet, 0, wxLEFT, 8 - edge(share));
+    // where the arrows are beside the other lists: the buttons a column
+    ns->AddSpacer(4 + std::max(upF->GetBestSize().x, upF->GetMinSize().x));
     s->Add(ns, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
     anyNet = new wxCheckBox(share, wxID_ANY, "Serve on any network");
     anyNet->SetToolTip("Not only on the networks above: elsewhere too, as in a café, devices see dms.");
     s->Add(anyNet, 0, wxALL, 10);
-    netButtons = {addNet, removeNet, upF};
+    sideButtons.push_back(removeNet);
     share->SetSizer(s);
     anyNet->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent &) {
       // only on those listed again: the network the computer is on, at
@@ -1868,7 +1910,6 @@ public:
       showNetworks();
       changed();
     });
-    addNet->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { addCurrentNetworks(); });
     auto removeNetwork = [this] {
       int row = nets->GetSelectedRow();
       if (row == wxNOT_FOUND || anyNet->GetValue()) return;
@@ -2019,15 +2060,10 @@ public:
       int w = 0;
       for (auto *b : sideButtons) w = std::max({w, b->GetBestSize().x, b->GetMinSize().x});
       for (auto *b : sideButtons) b->SetMinSize(wxSize(w, b->GetMinSize().y));
-      // the networks' buttons, without arrows beside them, as wide as the
-      // others and their arrows together
-      wxButton *arrow = netButtons[2];
-      int arrows = 4 + std::max(arrow->GetBestSize().x, arrow->GetMinSize().x);
-      for (size_t i = 0; i < 2; i++) netButtons[i]->SetMinSize(wxSize(w + arrows, netButtons[i]->GetMinSize().y));
     }
     {
       // the service bar's buttons and the firewall's alike wide: a column
-      std::vector<wxButton *> bar{startStopB, restartB, installB, fwB};
+      std::vector<wxButton *> bar{startStopB, restartB, installB, fwB, allowNetB, restartNow};
       int w = 0;
       for (auto *b : bar) w = std::max({w, b->GetBestSize().x, b->GetMinSize().x});
       for (auto *b : bar) b->SetMinSize(wxSize(w, b->GetMinSize().y));
