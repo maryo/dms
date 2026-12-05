@@ -15,6 +15,7 @@
 #include <sddl.h>
 #else
 #include <unistd.h>
+#include <wx/tokenzr.h>
 #endif
 
 namespace service {
@@ -578,6 +579,93 @@ static void status(Done done) {
                });
 #endif
 }
+
+#ifndef __WXMSW__
+// ---- firewalld, the firewall of the distributions with one on by default
+// (Fedora, openSUSE, RHEL and its kin): the zones of the computer's
+// networks, and whether they let in dms's port (TCP) and SSDP (UDP 1900,
+// firewalld's service ssdp), devices finding dms by it.
+
+struct Firewalld {
+  bool running = false;
+  std::vector<wxString> zones, blocking; // active; those not letting dms in
+};
+
+// Whether the ports ("1025-65535/udp 1338/tcp") have the port.
+static bool portIn(const std::string &ports, long port, const char *proto) {
+  wxStringTokenizer t(U(ports.c_str()), " \n");
+  while (t.HasMoreTokens()) {
+    wxString p = t.GetNextToken(), range = p.BeforeFirst('/');
+    long from, to;
+    if (p.AfterFirst('/') != proto || !range.BeforeFirst('-').ToLong(&from)) continue;
+    if (!range.AfterFirst('-').ToLong(&to)) to = from;
+    if (port >= from && port <= to) return true;
+  }
+  return false;
+}
+
+// firewalld's state for dms on the port (none running: not running).
+static void firewalld(long port, std::function<void(const Firewalld &)> done) {
+  auto f = std::make_shared<Firewalld>();
+  // the zones one after another: their ports and services
+  auto check = std::make_shared<std::function<void(size_t)>>();
+  *check = [f, port, done, check](size_t i) {
+    if (i == f->zones.size()) {
+      done(*f);
+      return;
+    }
+    wxString zone = f->zones[i];
+    Command::run("firewall-cmd", {"--zone=" + zone, "--list-ports"},
+                 [f, port, done, check, i, zone](int, const std::string &ports, const std::string &) {
+                   Command::run("firewall-cmd", {"--zone=" + zone, "--list-services"},
+                                [f, port, check, i, zone, ports](int, const std::string &services, const std::string &) {
+                                  bool ssdp = (" " + services + " ").find(" ssdp ") != std::string::npos ||
+                                              (" " + services + "\n").find(" ssdp\n") != std::string::npos ||
+                                              portIn(ports, 1900, "udp");
+                                  if (!portIn(ports, port, "tcp") || !ssdp) f->blocking.push_back(zone);
+                                  (*check)(i + 1);
+                                });
+                 });
+  };
+  Command::run("firewall-cmd", {"--state"}, [f, done, check](int code, const std::string &, const std::string &) {
+    if (code != 0) {
+      done(*f); // none, or not running
+      return;
+    }
+    f->running = true;
+    Command::run("firewall-cmd", {"--get-active-zones"}, [f, done, check](int, const std::string &out, const std::string &) {
+      wxStringTokenizer lines(U(out.c_str()), "\n");
+      while (lines.HasMoreTokens()) {
+        wxString l = lines.GetNextToken();
+        if (!l.empty() && l[0] != ' ' && l[0] != '\t') f->zones.push_back(l.BeforeFirst(' '));
+      }
+      if (!f->zones.empty()) {
+        (*check)(0);
+        return;
+      }
+      // no network in a zone of its own: the default one
+      Command::run("firewall-cmd", {"--get-default-zone"}, [f, check](int, const std::string &out, const std::string &) {
+        wxString z = U(out.c_str()).Trim();
+        if (!z.empty()) f->zones.push_back(z);
+        (*check)(0);
+      });
+    });
+  });
+}
+
+// Lets dms in on the zones: its port and ssdp, for good; one password
+// (pkexec).
+static void allowFirewalld(long port, const std::vector<wxString> &zones, Done done) {
+  std::vector<wxString> args{"sh", "-c",
+                             "p=$1; shift; for z; do firewall-cmd --permanent --zone=\"$z\" --add-port=\"$p\"/tcp "
+                             "--add-service=ssdp || exit 1; done; firewall-cmd --reload",
+                             "sh", wxString::Format("%ld", port)};
+  args.insert(args.end(), zones.begin(), zones.end());
+  Command::run("pkexec", args, [done](int code, const std::string &, const std::string &err) {
+    done(code == 0 ? "" : code == 126 ? "cancelled" : err.empty() ? std::string("failed") : utf8(firstLine(err)));
+  });
+}
+#endif
 
 #ifndef __WXMSW__
 // Runs the commands one after another, as long as they succeed.

@@ -953,10 +953,14 @@ class Frame : public wxFrame {
   std::string status; // as service::status tells it
   bool busy = false;  // a service action running
   wxPanel *restartBar;
-#ifdef __WXMSW__
   wxStaticText *fwState; // what the firewall does to dms
   wxButton *fwB;
+  wxSizer *fwRow;
+#ifdef __WXMSW__
   service::Firewall fw;
+#else
+  service::Firewalld fwd; // as last asked
+  bool fwdAsking = false;
 #endif
 
   // the settings
@@ -1158,12 +1162,61 @@ class Frame : public wxFrame {
       });
     });
   }
+#else
+  // dms's port, as the config has it (Http: [address]:port)
+  long dmsPort() const {
+    long p;
+    return U(config["Http"].str().c_str()).AfterLast(':').ToLong(&p) && p > 0 ? p : 1338;
+  }
+
+  // firewalld's zones, as words: "public zone", "home and public zones".
+  static wxString zones(const std::vector<wxString> &z) {
+    wxString s;
+    for (size_t i = 0; i < z.size(); i++) s += (i == 0 ? "" : i + 1 == z.size() ? " and " : ", ") + z[i];
+    return s + (z.size() == 1 ? " zone" : " zones");
+  }
+
+  // firewalld, where it runs (the row hidden elsewhere).
+  void showFirewall() {
+    if (fwdAsking) return;
+    fwdAsking = true;
+    wxWeakRef<Frame> self(this);
+    service::firewalld(dmsPort(), [self](const service::Firewalld &f) {
+      if (!self) return;
+      self->fwdAsking = false;
+      self->fwd = f;
+      bool bad = !f.blocking.empty();
+      self->fwState->SetLabel(bad ? "firewalld blocks dms in the " + zones(f.blocking) + ", so devices don't see it."
+                                  : "firewalld allows dms in the " + zones(f.zones) + ".");
+      self->fwState->SetForegroundColour(bad ? *wxRED : wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT));
+      self->fwState->SetToolTip(wxString::Format("dms's port, %ld (TCP), and SSDP (UDP 1900), devices finding dms by it.",
+                                                 self->dmsPort()));
+      self->fwB->Show(bad);
+      self->fwB->Enable(!self->busy);
+      self->root->GetSizer()->Show(self->fwRow, f.running && !f.zones.empty());
+      if (!bad) self->fwRow->Show(self->fwB, false);
+      self->root->Layout();
+    });
+  }
+
+  // Allow access: dms's port and SSDP let in on the blocking zones.
+  void firewallDialog() {
+    busy = true;
+    showStatus();
+    wxWeakRef<Frame> self(this);
+    service::allowFirewalld(dmsPort(), fwd.blocking, [self](const std::string &err) {
+      if (!self) return;
+      self->busy = false;
+      if (!err.empty() && err != "cancelled")
+        wxMessageBox("firewalld couldn't be changed. " + firstLine(err), "dms", wxOK | wxICON_ERROR, self);
+      self->showStatus();
+      self->showFirewall();
+    });
+  }
 #endif
 
   void askStatus() {
-#ifdef __WXMSW__
     showFirewall();
-#endif
     wxWeakRef<Frame> self(this);
     service::status([self](const std::string &s) {
       if (!self || s == self->status) return;
@@ -1190,9 +1243,7 @@ class Frame : public wxFrame {
       }
       if (err.empty() && action != "stop" && action != "uninstall") self->restartBar->Hide();
       if (action == "install") self->load(); // as installing made it
-#ifdef __WXMSW__
       self->showFirewall();
-#endif
       self->showStatus();
       self->askStatus();
     });
@@ -1573,14 +1624,15 @@ public:
       if (d.ShowModal() != wxID_YES) return;
       serviceAction(d.IsCheckBoxChecked() ? "uninstall+firewall" : "uninstall");
     });
-#ifdef __WXMSW__
-    auto *fwRow = new wxBoxSizer(wxHORIZONTAL);
+    fwRow = new wxBoxSizer(wxHORIZONTAL);
     fwState = new wxStaticText(root, wxID_ANY, "");
     fwB = button(root, "Allow access"); // the longer label sizes it
     fwRow->Add(fwState, 1, wxALIGN_CENTER_VERTICAL);
     fwRow->Add(fwB);
     rs->Add(fwRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
     fwB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { firewallDialog(); });
+#ifndef __WXMSW__
+    rs->Show(fwRow, false); // until firewalld is found running
 #endif
 
     restartBar = new wxPanel(root);
@@ -1783,12 +1835,9 @@ public:
     }
     {
       // the service bar's buttons and the firewall's alike wide: a column
-      std::vector<wxButton *> bar{startStopB, restartB, installB};
-#ifdef __WXMSW__
-      bar.push_back(fwB);
-#endif
+      std::vector<wxButton *> bar{startStopB, restartB, installB, fwB};
       int w = 0;
-      for (auto *b : bar) w = std::max(w, b->GetMinSize().x);
+      for (auto *b : bar) w = std::max({w, b->GetBestSize().x, b->GetMinSize().x});
       for (auto *b : bar) b->SetMinSize(wxSize(w, b->GetMinSize().y));
     }
 

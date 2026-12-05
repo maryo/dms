@@ -333,6 +333,12 @@ The settings window installs it so:
   (`loginctl enable-linger`); its log in the journal (`journalctl --user
   -u dms`). Its config is `~/.dms/config.json` by default.
 
+On Linux, where firewalld runs (Fedora, openSUSE, RHEL and its kin; the
+others have no firewall on by default), the settings window tells whether
+the zones of the computer's networks let in dms's port (TCP) and SSDP (UDP
+1900, by which devices find dms), and lets them in (Allow access, asking
+for the password).
+
 ## The settings window
 
 `dms-gui`, beside dms in the Linux and Windows releases, changes the most
