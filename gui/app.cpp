@@ -3,13 +3,11 @@
 // this program.
 #include <wx/wx.h>
 #include <wx/notebook.h>
-#include <wx/listctrl.h>
 #include <wx/dataview.h>
 #include <wx/choicdlg.h>
 #include <wx/dirdlg.h>
 #include <wx/artprov.h>
 #include <wx/fontenum.h>
-#include <wx/imaglist.h>
 #include <wx/dcmemory.h>
 #include <wx/process.h>
 #include <wx/stdpaths.h>
@@ -157,6 +155,15 @@ static wxTextCtrl *textField(wxWindow *parent, long style = 0) {
   auto *t = new wxTextCtrl(parent, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, style);
 #ifdef __WXMSW__
   t->SetMinSize(wxSize(-1, t->FromDIP(fieldHeight)));
+#endif
+  return t;
+}
+
+// A table (one column: a list); on Windows rows as high as text fields.
+static wxDataViewListCtrl *table(wxWindow *parent, long style = 0, const wxSize &size = wxDefaultSize) {
+  auto *t = new wxDataViewListCtrl(parent, wxID_ANY, wxDefaultPosition, size, style);
+#ifdef __WXMSW__
+  t->SetRowHeight(t->FromDIP(fieldHeight));
 #endif
   return t;
 }
@@ -311,7 +318,7 @@ public:
   std::function<void()> onChange;
 
   LanguageList(wxWindow *parent, bool below = false) : wxPanel(parent) {
-    list = new wxDataViewListCtrl(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxDV_SINGLE | wxDV_NO_HEADER);
+    list = table(this, wxDV_SINGLE | wxDV_NO_HEADER);
     list->AppendTextColumn("", wxDATAVIEW_CELL_INERT);
     // the column as wide as the list
     list->Bind(wxEVT_SIZE, [this](wxSizeEvent &e) {
@@ -371,8 +378,7 @@ public:
   // first language's (on Windows; the theme's rows elsewhere).
   int labelTop() const {
 #ifdef __WXMSW__
-    // wx's rows there: as Explorer's
-    int ch = list->GetCharHeight(), row = std::max(FromDIP(16), ch) + FromDIP(6);
+    int ch = list->GetCharHeight(), row = FromDIP(fieldHeight);
     return edge(list) + list->GetWindowBorderSize().y / 2 + (row - ch) / 2;
 #else
     return 0;
@@ -663,10 +669,11 @@ static std::string normalizeUUID(std::string u) {
 
 // The devices dms has seen (dms service devices).
 class DevicesPage : public LivePage {
-  wxListCtrl *list;
+  wxDataViewListCtrl *list;
   wxStaticBoxSizer *box;
   std::vector<Json> devices;
   std::string selectedKey;
+  wxBitmap greenDot, greyDot; // now browsing or playing, or not
 
 public:
   static std::string key(const Json &d) { return d["udn"].str().empty() ? d["address"].str() : d["udn"].str(); }
@@ -703,8 +710,8 @@ private:
 
   void fill() {
     std::string selected;
-    long sel = list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
-    if (sel >= 0 && sel < (long)devices.size()) selected = key(devices[sel]);
+    int sel = list->GetSelectedRow();
+    if (sel >= 0 && sel < (int)devices.size()) selected = key(devices[sel]);
     devices = seen;
     for (auto &o : onlyInSettings) {
       bool known = false;
@@ -719,25 +726,28 @@ private:
       const Json &d = devices[i];
       // one only in the settings: what they say of it (its UUID or address)
       bool onlySet = d["seen"].type == Json::Null;
-      long row = list->InsertItem(i, name(d), onlySet ? -1 : activeNow(d["connected"].str()) ? 0 : 1);
-      list->SetItem(row, 1, U(d["model"].str().c_str()));
-      list->SetItem(row, 2, U(d["address"].str().c_str()));
-      list->SetItem(row, 3, U(d["profiles"].str().c_str()));
-      list->SetItem(row, 4, onlySet ? wxString() : lastConnected(d["connected"].str()));
-      if (key(d) == selected) list->SetItemState(row, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
+      wxBitmapBundle icon = onlySet ? wxBitmapBundle() : activeNow(d["connected"].str()) ? greenDot : greyDot;
+      wxVector<wxVariant> row;
+      row.push_back(wxVariant(wxDataViewIconText(name(d), icon)));
+      row.push_back(wxVariant(U(d["model"].str().c_str())));
+      row.push_back(wxVariant(U(d["address"].str().c_str())));
+      row.push_back(wxVariant(U(d["profiles"].str().c_str())));
+      row.push_back(wxVariant(onlySet ? wxString() : lastConnected(d["connected"].str())));
+      list->AppendItem(row);
+      if (key(d) == selected) list->SelectRow(i);
     }
     static bool preselect = getenv("DMS_GUI_SELECT") != nullptr; // for trying
     if (preselect && atoi(getenv("DMS_GUI_SELECT")) < (int)devices.size()) {
       preselect = false;
-      list->SetItemState(atoi(getenv("DMS_GUI_SELECT")), wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
+      list->SelectRow(atoi(getenv("DMS_GUI_SELECT")));
     }
     list->Thaw();
     selectionChanged();
   }
 
   void selectionChanged() {
-    long sel = list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
-    const Json *d = sel >= 0 && sel < (long)devices.size() ? &devices[sel] : nullptr;
+    int sel = list->GetSelectedRow();
+    const Json *d = sel >= 0 && sel < (int)devices.size() ? &devices[sel] : nullptr;
     box->GetStaticBox()->SetLabel(d ? name(*d) : wxString("No device selected"));
     std::string k = d ? key(*d) : "";
     if (k != selectedKey) {
@@ -758,17 +768,15 @@ protected:
 
 public:
   DevicesPage(wxWindow *parent, std::function<void(wxStaticBoxSizer *)> settings) : LivePage(parent, 30) {
-    list = new wxListCtrl(this, wxID_ANY, wxDefaultPosition, wxSize(-1, 130), wxLC_REPORT | wxLC_SINGLE_SEL);
+    list = table(this, wxDV_SINGLE, wxSize(-1, 130));
     int h = list->GetCharHeight();
-    auto *images = new wxImageList(h, h);
-    images->Add(dot(h, green));
-    images->Add(dot(h, grey));
-    list->AssignImageList(images, wxIMAGE_LIST_SMALL);
-    list->AppendColumn("Name", wxLIST_FORMAT_LEFT, 180);
-    list->AppendColumn("Model", wxLIST_FORMAT_LEFT, 100);
-    list->AppendColumn("Address", wxLIST_FORMAT_LEFT, 100);
-    list->AppendColumn("Profiles", wxLIST_FORMAT_LEFT, 150);
-    list->AppendColumn("Last connected", wxLIST_FORMAT_LEFT, 110);
+    greenDot = dot(h, green);
+    greyDot = dot(h, grey);
+    list->AppendIconTextColumn("Name", wxDATAVIEW_CELL_INERT, 180);
+    list->AppendTextColumn("Model", wxDATAVIEW_CELL_INERT, 100);
+    list->AppendTextColumn("Address", wxDATAVIEW_CELL_INERT, 100);
+    list->AppendTextColumn("Profiles", wxDATAVIEW_CELL_INERT, 150);
+    list->AppendTextColumn("Last connected", wxDATAVIEW_CELL_INERT, 110);
     list->SetToolTip("Devices dms has seen on the network; green: browsing or playing now, grey: not.\n"
                      "Last connected: when the device last browsed or played; Never: only seen.\n"
                      "Profiles: the settings it got, in their order.");
@@ -776,8 +784,7 @@ public:
     box = new wxStaticBoxSizer(wxVERTICAL, this, "No device selected");
     settings(box);
     sizer->Add(box, 0, wxEXPAND | wxLEFT | wxRIGHT, 10);
-    list->Bind(wxEVT_LIST_ITEM_SELECTED, [this](wxListEvent &) { selectionChanged(); });
-    list->Bind(wxEVT_LIST_ITEM_DESELECTED, [this](wxListEvent &) { selectionChanged(); });
+    list->Bind(wxEVT_DATAVIEW_SELECTION_CHANGED, [this](wxDataViewEvent &) { selectionChanged(); });
   }
 };
 
@@ -1443,7 +1450,7 @@ public:
 
     s->Add(new wxStaticText(share, wxID_ANY, "Folders:"), 0, wxLEFT | wxRIGHT, 10);
     auto *fs = new wxBoxSizer(wxHORIZONTAL);
-    folders = new wxDataViewListCtrl(share, wxID_ANY);
+    folders = table(share);
     folders->AppendTextColumn("Folder", wxDATAVIEW_CELL_INERT, 280);
     folders->AppendTextColumn("Display name", wxDATAVIEW_CELL_EDITABLE, 180);
     folders->SetToolTip("Folders served side by side, in this order. The display name is what devices\n"
