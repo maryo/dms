@@ -273,7 +273,8 @@ static void netsh(const wxString &args) {
 
 enum { fwDomain = 1, fwPrivate = 2, fwPublic = 4 };
 
-// The networks installing lets dms in on (see act); none: no rule.
+// The networks installing allows dms on (see act): private ones, safe
+// anywhere; others by the firewall's window.
 static long installFirewall = fwPrivate;
 
 // The installed service's dms (its wrapper's settings' executable), else

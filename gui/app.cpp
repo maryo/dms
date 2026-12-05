@@ -1060,25 +1060,29 @@ class Frame : public wxFrame {
     bool bad = fw.error.empty() && guarded && !fw.letsIn();
     fwState->SetLabel(!fw.error.empty() ? wxString("The firewall's settings can't be read.")
                       : !guarded        ? "The firewall is off on this " + networks(fw.current, false) + "."
-                      : bad ? "The firewall keeps dms out of this " + networks(fw.current, false) +
+                      : bad ? "The firewall blocks dms on this " + networks(fw.current, false) +
                                   ", so devices don't see it."
-                            : "The firewall lets dms in on this " + networks(fw.current, false) + ".");
+                            : "The firewall allows dms on this " + networks(fw.current, false) + ".");
     fwState->SetForegroundColour(bad ? *wxRED : wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT));
     fwState->SetToolTip(!fw.error.empty() ? U(fw.error.c_str())
-                                          : "dms is let in on " + networks(fw.allowed) + "; this computer is on " +
+                                          : "dms is allowed on " + networks(fw.allowed) + "; this computer is on " +
                                                 networks(fw.current) + ".");
+    // no rule yet: one made for private networks at once; else changed
+    fwB->SetLabel(fw.allowed ? "Firewall..." : "Allow");
+    fwB->SetToolTip(fw.allowed ? wxString("Choose the networks Windows' firewall allows dms on.")
+                               : "Allow dms on private networks in Windows' firewall.");
     fwB->Enable(fw.error.empty() && !busy);
     root->Layout();
   }
 
-  // The networks the firewall is to let dms in on, as the user picks them
-  // (false: cancelled): those it does, else those the computer is on and
-  // private ones offered.
-  bool pickFirewall(long &picked, const wxString &intro) {
+  // The networks the firewall is to allow dms on, as the user picks them
+  // from those it does (false: cancelled).
+  bool pickFirewall(long &picked) {
     wxDialog d(this, wxID_ANY, "Firewall");
     auto *s = new wxBoxSizer(wxVERTICAL);
-    s->Add(new wxStaticText(&d, wxID_ANY, intro), 0, wxALL, 12);
-    long offered = fw.allowed ? fw.allowed : fw.current | service::fwPrivate;
+    s->Add(new wxStaticText(&d, wxID_ANY, "Allow dms on these networks, so that devices on them can see it."), 0,
+           wxALL, 12);
+    long offered = fw.allowed;
     auto *priv = new wxCheckBox(&d, wxID_ANY, "Private networks, such as at home");
     auto *pub = new wxCheckBox(&d, wxID_ANY, U("Public networks, such as in a café"));
     priv->SetValue(offered & service::fwPrivate);
@@ -1101,7 +1105,7 @@ class Frame : public wxFrame {
       s->Add(new wxStaticText(&d, wxID_ANY, "This computer is on a public network, as Windows suggests."), 0,
              wxLEFT | wxRIGHT | wxTOP, 12);
     s->AddSpacer(onPublic ? 2 : 12);
-    s->Add(new wxStaticText(&d, wxID_ANY, "Let in on public networks, dms can in some cases be seen from the internet too."),
+    s->Add(new wxStaticText(&d, wxID_ANY, "Allowed on public networks, dms can in some cases be seen from the internet too."),
            0, wxLEFT | wxRIGHT, 12);
     if (onPublic) {
       auto *open = button(&d, "Network settings...");
@@ -1112,7 +1116,7 @@ class Frame : public wxFrame {
       s->Add(open, 0, wxLEFT | wxRIGHT | wxTOP, 12);
     }
     auto *buttons = new wxStdDialogButtonSizer;
-    buttons->AddButton(button(&d, "", wxID_OK));
+    buttons->AddButton(button(&d, "Save", wxID_OK));
     buttons->AddButton(button(&d, "", wxID_CANCEL));
     buttons->Realize();
     s->Add(buttons, 0, wxEXPAND | wxALL, 12);
@@ -1123,11 +1127,11 @@ class Frame : public wxFrame {
     return true;
   }
 
+  // No rule yet: one for private networks, safe anywhere; else the
+  // networks picked.
   void firewallDialog() {
-    long p;
-    if (!pickFirewall(p, "Let dms in on these networks, so that devices on them can see it.") ||
-        p == fw.allowed)
-      return;
+    long p = service::fwPrivate;
+    if (fw.allowed && (!pickFirewall(p) || p == fw.allowed)) return;
     busy = true;
     showStatus();
     wxWeakRef<Frame> self(this);
@@ -1202,15 +1206,7 @@ class Frame : public wxFrame {
         return;
       }
     }
-#ifdef __WXMSW__
-    // on a public network the user decides, else that one and private ones
-    long profiles = fw.current | service::fwPrivate;
-    if ((fw.current & service::fwPublic) &&
-        !pickFirewall(profiles, "The firewall will let dms in on these networks, so that devices on them can see it."))
-      return;
-    service::installFirewall = profiles;
-#endif
-    serviceAction("install");
+    serviceAction("install"); // dms allowed on private networks
   }
 
   // ---- a device's settings
@@ -1567,7 +1563,6 @@ public:
     auto *fwRow = new wxBoxSizer(wxHORIZONTAL);
     fwState = new wxStaticText(root, wxID_ANY, "");
     fwB = button(root, "Firewall...");
-    fwB->SetToolTip("Choose the networks Windows' firewall lets dms in on.");
     fwRow->Add(fwState, 1, wxALIGN_CENTER_VERTICAL);
     fwRow->Add(fwB);
     rs->Add(fwRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);

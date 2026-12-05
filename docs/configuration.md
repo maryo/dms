@@ -350,8 +350,11 @@ the desktop's menu.
 
 - The firewall must let `dms.exe` in on the network's profile (Private or
   Public); a service gets no prompt. The settings window tells whether it
-  does on the network the computer is on and sets it (Firewall…);
-  installing the service lets dms in on that network and on private ones.
+  does on the network the computer is on and sets it: Allow makes a rule
+  for private networks (as installing the service does), Firewall… changes
+  it. Allowed on public networks, dms can in some cases be seen from the
+  internet too: a computer with a public address and no router, or one
+  whose router lets IPv6 connections in.
 - Programs on the same computer (Windows Explorer's network view, Windows
   Media Player) find dms too.
 - ffmpeg and ffprobe must be on the `PATH` of the service.
