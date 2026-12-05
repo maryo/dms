@@ -37,8 +37,18 @@ if [[ -n ${WX_GTK:-} && -n ${WX_QT:-} ]]; then
 fi
 
 if [[ -n ${WX_MSW:-} ]]; then
+  # WinSW for .NET Framework 4.6.2 (in Windows 10 and 11), pinned, checked,
+  # kept in .winsw
+  winsw=.winsw/WinSW-2.14.2.NET462.exe
+  if [[ ! -f $winsw ]]; then
+    mkdir -p .winsw
+    curl -fsSL -o "$winsw.tmp" https://github.com/winsw/winsw/releases/download/v2.14.2/WinSW.NET462.exe
+    mv "$winsw.tmp" "$winsw"
+  fi
+  echo "362b15af2f8914e56f79b47f464b3ed3b51e11c7aba13a3d33cb536e7e0cdb69  $winsw" | sha256sum -c --quiet
+  cp "$winsw" "$tmp/winsw.exe"
   # shellcheck disable=SC2046
-  x86_64-w64-mingw32-windres $("$WX_MSW/bin/wx-config" --cppflags) app.rc -O coff -o "$tmp/app.res.o"
+  x86_64-w64-mingw32-windres $("$WX_MSW/bin/wx-config" --cppflags) --include-dir "$tmp" app.rc -O coff -o "$tmp/app.res.o"
   # shellcheck disable=SC2046
   golib windows x86_64-w64-mingw32-gcc
   x86_64-w64-mingw32-g++ "${flags[@]}" app.cpp "$tmp/app.res.o" "$tmp/dmscfg-windows.a" -o "$out/dms-gui.exe" \

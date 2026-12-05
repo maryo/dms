@@ -1,6 +1,6 @@
 // The dms service, the system's way (included by app.cpp, after Command):
-//   Windows: a service run by WinSW (dms-service.exe, shipped beside this
-//   program) as LocalService, one for the computer; its wrapper, the
+//   Windows: a service run by WinSW (in this program, written out as
+//   dms-service.exe) as LocalService, one for the computer; its wrapper, the
 //   wrapper's settings and logs and, by default, dms's config and data in
 //   %ProgramData%\dms. Whoever installed it may start and stop it without
 //   being an administrator.
@@ -274,10 +274,14 @@ static std::string install(const wxString &config, const wxString &sid) {
   wxString dir = folder();
   if (!wxFileName::Mkdir(dir, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL)) return utf8("can't make " + dir);
   if (DWORD e = secureFolder(dir, sid)) return winError(e);
-  wxFileName shipped(wxStandardPaths::Get().GetExecutablePath());
-  shipped.SetFullName("dms-service.exe");
-  if (!wxFileExists(shipped.GetFullPath())) return utf8(shipped.GetFullPath() + " (WinSW) isn't there");
-  if (!CopyFileW(shipped.GetFullPath().wc_str(), wrapperPath().wc_str(), FALSE)) return winError(GetLastError());
+  // the wrapper: WinSW, in this program
+  HRSRC res = FindResourceW(GetModuleHandleW(nullptr), L"DMS_WINSW", MAKEINTRESOURCEW(10)); // RT_RCDATA
+  HGLOBAL loaded = res ? LoadResource(GetModuleHandleW(nullptr), res) : nullptr;
+  if (!loaded) return "WinSW isn't in this program";
+  wxFile w;
+  if (!w.Create(wrapperPath(), true) || !w.Write(LockResource(loaded), SizeofResource(GetModuleHandleW(nullptr), res)))
+    return utf8("can't write " + wrapperPath());
+  w.Close();
   wxString xml = "<service>\r\n"
                  "  <id>" + xmlText(serviceName()) + "</id>\r\n"
                  "  <name>" + xmlText(serviceName()) + "</name>\r\n"

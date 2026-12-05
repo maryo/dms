@@ -44,6 +44,9 @@ archives:
         dst: config.json
       - src: "gui/dist/{{ .Os }}/*"
         strip_parent: true
+      # the licences of what dms-gui holds (WinSW on Windows)
+      - src: gui/licenses/*
+        dst: licenses
   - id: dms
     ids: [dms]
     formats: [tar.gz]

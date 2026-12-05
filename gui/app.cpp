@@ -987,6 +987,7 @@ class Frame : public wxFrame {
                                      : "Install dms as a service, started with the computer, and start it.");
     if (!running()) restartBar->Hide();
     root->Layout(); // the bar is the panel's
+    nb->Refresh();  // its tabs weren't drawn after (Windows)
   }
 
   void askStatus() {
