@@ -11,6 +11,8 @@ package tracklimit
 import (
 	"fmt"
 	"strings"
+
+	"github.com/anacrolix/dms/languages"
 )
 
 // Rules say what a renderer can take and what the user prefers.
@@ -91,37 +93,7 @@ func MakePlan(tracks []Track, r Rules) (p Plan, needed bool) {
 	return p, true
 }
 
-// ISO 639-2 has two codes for some languages (bibliographic and
-// terminology), files use either; newer files may have BCP 47 tags, whose
-// language is mostly an ISO 639-1 code.
-var canonical = map[string]string{
-	// bibliographic -> terminology
-	"alb": "sqi", "arm": "hye", "baq": "eus", "bur": "mya", "chi": "zho",
-	"cze": "ces", "dut": "nld", "fre": "fra", "geo": "kat", "ger": "deu",
-	"gre": "ell", "ice": "isl", "mac": "mkd", "mao": "mri", "may": "msa",
-	"per": "fas", "rum": "ron", "slo": "slk", "tib": "bod", "wel": "cym",
-	// ISO 639-1 -> terminology
-	"ar": "ara", "bg": "bul", "ca": "cat", "cs": "ces", "da": "dan",
-	"de": "deu", "el": "ell", "en": "eng", "es": "spa", "et": "est",
-	"eu": "eus", "fa": "fas", "fi": "fin", "fr": "fra", "gl": "glg",
-	"he": "heb", "hi": "hin", "hr": "hrv", "hu": "hun", "id": "ind",
-	"is": "isl", "it": "ita", "ja": "jpn", "ko": "kor", "lt": "lit",
-	"lv": "lav", "ms": "msa", "nb": "nob", "nl": "nld", "nn": "nno",
-	"no": "nor", "pl": "pol", "pt": "por", "ro": "ron", "ru": "rus",
-	"sk": "slk", "sl": "slv", "sq": "sqi", "sr": "srp", "sv": "swe",
-	"th": "tha", "tr": "tur", "uk": "ukr", "vi": "vie", "zh": "zho",
-}
-
-func canonicalLanguage(l string) string {
-	l = strings.ToLower(strings.TrimSpace(l))
-	if i := strings.IndexAny(l, "-_"); i > 0 {
-		l = l[:i] // BCP 47: the language subtag
-	}
-	if c, ok := canonical[l]; ok {
-		return c
-	}
-	return l
-}
+func canonicalLanguage(l string) string { return languages.Canonical(l) }
 
 // Key identifies the rules, e.g. for caching plans.
 func (r Rules) Key() string {

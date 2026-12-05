@@ -20,6 +20,8 @@ import (
 	"golang.org/x/text/encoding/htmlindex"
 	"golang.org/x/text/encoding/unicode"
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/anacrolix/dms/languages"
 )
 
 // A caption is a subtitle file next to a video: named as the video, then
@@ -400,65 +402,6 @@ func (me *Server) setCaptionInfoHeader(w http.ResponseWriter, r *http.Request, v
 
 // languageTag is the canonical language of a file name tag: an ISO 639
 // code or an English name of a language; ok is false for other tags.
-func languageTag(tag string) (lang string, ok bool) {
-	if l, ok := languageNames[tag]; ok {
-		return l, true
-	}
-	if c, ok := canonical[tag]; ok {
-		return c, true
-	}
-	if tag == "und" {
-		return tag, true
-	}
-	for _, c := range canonical {
-		if c == tag {
-			return tag, true
-		}
-	}
-	for _, c := range languageNames {
-		if c == tag {
-			return tag, true
-		}
-	}
-	return "", false
-}
+func languageTag(tag string) (lang string, ok bool) { return languages.FromTag(tag) }
 
-var languageNames = map[string]string{
-	"czech": "ces", "english": "eng", "slovak": "slk", "german": "deu",
-	"french": "fra", "spanish": "spa", "italian": "ita", "polish": "pol",
-	"russian": "rus", "ukrainian": "ukr", "hungarian": "hun", "portuguese": "por",
-	"dutch": "nld", "swedish": "swe", "norwegian": "nor", "danish": "dan",
-	"finnish": "fin", "greek": "ell", "turkish": "tur", "japanese": "jpn",
-	"korean": "kor", "chinese": "zho",
-}
-
-// ISO 639-2 has two codes for some languages (bibliographic and
-// terminology), files use either; ISO 639-1 codes are common too.
-var canonical = map[string]string{
-	// bibliographic -> terminology
-	"alb": "sqi", "arm": "hye", "baq": "eus", "bur": "mya", "chi": "zho",
-	"cze": "ces", "dut": "nld", "fre": "fra", "geo": "kat", "ger": "deu",
-	"gre": "ell", "ice": "isl", "mac": "mkd", "mao": "mri", "may": "msa",
-	"per": "fas", "rum": "ron", "slo": "slk", "tib": "bod", "wel": "cym",
-	// ISO 639-1 -> terminology
-	"ar": "ara", "bg": "bul", "ca": "cat", "cs": "ces", "da": "dan",
-	"de": "deu", "el": "ell", "en": "eng", "es": "spa", "et": "est",
-	"eu": "eus", "fa": "fas", "fi": "fin", "fr": "fra", "gl": "glg",
-	"he": "heb", "hi": "hin", "hr": "hrv", "hu": "hun", "id": "ind",
-	"is": "isl", "it": "ita", "ja": "jpn", "ko": "kor", "lt": "lit",
-	"lv": "lav", "ms": "msa", "nb": "nob", "nl": "nld", "nn": "nno",
-	"no": "nor", "pl": "pol", "pt": "por", "ro": "ron", "ru": "rus",
-	"sk": "slk", "sl": "slv", "sq": "sqi", "sr": "srp", "sv": "swe",
-	"th": "tha", "tr": "tur", "uk": "ukr", "vi": "vie", "zh": "zho",
-}
-
-func canonicalLanguage(l string) string {
-	l = strings.ToLower(strings.TrimSpace(l))
-	if i := strings.IndexAny(l, "-_"); i > 0 {
-		l = l[:i] // BCP 47: the language subtag
-	}
-	if c, ok := canonical[l]; ok {
-		return c
-	}
-	return l
-}
+func canonicalLanguage(l string) string { return languages.Canonical(l) }

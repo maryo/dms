@@ -116,14 +116,7 @@ static std::string jsonString(const std::string &s) {
   return out + "\"";
 }
 
-// Languages to pick from, by ISO 639-2 code: dms takes these.
-static const char *languages[][2] = {
-  {"cze", "Czech"}, {"slo", "Slovak"}, {"eng", "English"}, {"ger", "German"},
-  {"fre", "French"}, {"spa", "Spanish"}, {"ita", "Italian"}, {"pol", "Polish"},
-  {"hun", "Hungarian"}, {"rus", "Russian"}, {"ukr", "Ukrainian"}, {"por", "Portuguese"},
-  {"dut", "Dutch"}, {"swe", "Swedish"}, {"nor", "Norwegian"}, {"dan", "Danish"},
-  {"fin", "Finnish"}, {"jpn", "Japanese"}, {"chi", "Chinese"}, {"kor", "Korean"},
-};
+#include "languages.h"
 
 static wxString languageName(const std::string &code) {
   for (auto &l : languages)
@@ -164,6 +157,73 @@ static wxBoxSizer *arrowButtons(wxWindow *parent, wxButton *&up, wxButton *&down
   s->Add(up);
   s->Add(down, 0, wxTOP, 4);
   return s;
+}
+
+#ifdef __WXMSW__
+// Buttons as high as today's Windows apps have them (classic ones are 23
+// pixels high, at 100 %); the arrows as high, square.
+static void largerButtons(wxWindow *w) {
+  for (wxWindow *c : w->GetChildren()) {
+    if (auto *b = wxDynamicCast(c, wxButton)) {
+      int h = w->FromDIP(26); // as Notepad's dialogs have them
+      wxSize best = b->GetBestSize();
+      // the arrows square, beside buttons of the same height
+      b->SetMinSize(b->HasFlag(wxBU_EXACTFIT) ? wxSize(h, h) : wxSize(std::max(best.x + w->FromDIP(12), w->FromDIP(80)), h));
+    }
+    largerButtons(c);
+  }
+}
+#endif
+
+// A language picked from all, by typing a part of its name or its code;
+// "" when none.
+static std::string pickLanguage(wxWindow *parent) {
+  wxDialog d(parent, wxID_ANY, "Add a subtitle language", wxDefaultPosition, wxDefaultSize,
+             wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+  auto *s = new wxBoxSizer(wxVERTICAL);
+  auto *search = new wxTextCtrl(&d, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER);
+  search->SetHint("Search");
+  auto *list = new wxListBox(&d, wxID_ANY, wxDefaultPosition, d.FromDIP(wxSize(300, 320)));
+  std::vector<int> shown; // indexes into languages
+  auto fill = [&] {
+    wxString q = search->GetValue().Lower().Trim().Trim(false);
+    list->Clear();
+    shown.clear();
+    // those starting so first, then those having it
+    for (int pass = 0; pass < 2; pass++)
+      for (int i = 0; i < (int)WXSIZEOF(languages); i++) {
+        wxString name = languageName(languages[i][0]).Lower();
+        bool starts = name.StartsWith(q);
+        if (pass == 0 ? starts : !starts && name.Contains(q)) {
+          list->Append(languageName(languages[i][0]));
+          shown.push_back(i);
+        }
+      }
+    if (!shown.empty()) list->SetSelection(0);
+  };
+  fill();
+  search->Bind(wxEVT_TEXT, [&](wxCommandEvent &) { fill(); });
+  search->Bind(wxEVT_TEXT_ENTER, [&](wxCommandEvent &) {
+    if (list->GetSelection() != wxNOT_FOUND) d.EndModal(wxID_OK);
+  });
+  // the arrows move in the list while typing
+  search->Bind(wxEVT_KEY_DOWN, [&](wxKeyEvent &e) {
+    int i = list->GetSelection(), n = list->GetCount();
+    if (e.GetKeyCode() == WXK_DOWN && i + 1 < n) list->SetSelection(i + 1);
+    else if (e.GetKeyCode() == WXK_UP && i > 0) list->SetSelection(i - 1);
+    else e.Skip();
+  });
+  list->Bind(wxEVT_LISTBOX_DCLICK, [&](wxCommandEvent &) { d.EndModal(wxID_OK); });
+  s->Add(search, 0, wxEXPAND | wxALL, 10);
+  s->Add(list, 1, wxEXPAND | wxLEFT | wxRIGHT, 10);
+  s->Add(d.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, 10);
+#ifdef __WXMSW__
+  largerButtons(&d);
+#endif
+  d.SetSizerAndFit(s);
+  search->SetFocus();
+  if (d.ShowModal() != wxID_OK || list->GetSelection() == wxNOT_FOUND) return "";
+  return languages[shown[list->GetSelection()]][0];
 }
 
 // A list of languages in order: add from the list, remove, move up and down
@@ -214,11 +274,8 @@ public:
       list->SetMinSize(wxSize(-1, b->CalcMin().y));
     }
     add->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
-      wxArrayString names;
-      for (auto &l : languages) names.Add(languageName(l[0]));
-      wxSingleChoiceDialog d(this, "Language:", "Add a subtitle language", names);
-      if (d.ShowModal() != wxID_OK) return;
-      std::string code = languages[d.GetSelection()][0];
+      std::string code = pickLanguage(this);
+      if (code.empty()) return;
       if (std::find(codes_.begin(), codes_.end(), code) != codes_.end()) return;
       codes_.push_back(code);
       changed(codes_.size() - 1);
@@ -730,21 +787,6 @@ class Frame : public wxFrame {
     g->Add(ctrl, 1, wxEXPAND);
   }
 
-#ifdef __WXMSW__
-  // Buttons as high as today's Windows apps have them (classic ones are 23
-  // pixels high, at 100 %); the arrows as high, square.
-  void largerButtons(wxWindow *w) {
-    for (wxWindow *c : w->GetChildren()) {
-      if (auto *b = wxDynamicCast(c, wxButton)) {
-        int h = FromDIP(26); // as Notepad's dialogs have them
-        wxSize best = b->GetBestSize();
-        // the arrows square, beside buttons of the same height
-        b->SetMinSize(b->HasFlag(wxBU_EXACTFIT) ? wxSize(h, h) : wxSize(std::max(best.x + FromDIP(12), FromDIP(80)), h));
-      }
-      largerButtons(c);
-    }
-  }
-#endif
 
   // Pages showing what dms tells are asked only while shown.
   void maybeRefresh() {
