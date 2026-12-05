@@ -1,0 +1,580 @@
+// The dms service, the system's way (included by app.cpp, after Command):
+//   Windows: a service run by WinSW (dms-service.exe, shipped beside this
+//   program) as LocalService, one for the computer; its wrapper, the
+//   wrapper's settings and logs and, by default, dms's config and data in
+//   %ProgramData%\dms. Whoever installed it may start and stop it without
+//   being an administrator.
+//   Linux: a systemd user service, kept running without a session
+//   (loginctl enable-linger); its log in the journal.
+// Callbacks are called on the GUI's thread.
+#pragma once
+
+#ifdef __WXMSW__
+#include <aclapi.h>
+#include <sddl.h>
+#else
+#include <unistd.h>
+#endif
+
+namespace service {
+
+typedef std::function<void(const std::string &error)> Done; // "": done
+
+// dms, beside this program.
+static wxString dmsExe() {
+  wxFileName f(wxStandardPaths::Get().GetExecutablePath());
+#ifdef __WXMSW__
+  f.SetFullName("dms.exe");
+#else
+  f.SetFullName("dms");
+#endif
+  return f.GetFullPath();
+}
+
+// The value of -config in a command line's arguments, "" none.
+static wxString configArgument(const wxString &args) {
+  int i = args.Find("-config");
+  if (i == wxNOT_FOUND) return "";
+  wxString rest = args.Mid(i + 7).Trim(false);
+  if (rest.StartsWith("\"")) return rest.Mid(1).BeforeFirst('"');
+  return rest.BeforeFirst(' ');
+}
+
+#ifdef __WXMSW__
+
+// The service's name: dms; another for trying (DMS_GUI_SERVICE), given to
+// the elevated instance too.
+static wxString &serviceName() {
+  static wxString n = [] {
+    wxString v;
+    return wxGetEnv("DMS_GUI_SERVICE", &v) && !v.empty() ? v : wxString("dms");
+  }();
+  return n;
+}
+
+// Runs f on a thread of its own (MinGW's std::thread is missing).
+static void inBackground(std::function<void()> f) {
+  auto *p = new std::function<void()>(std::move(f));
+  HANDLE t = CreateThread(nullptr, 0, [](void *arg) -> DWORD {
+    auto *f = (std::function<void()> *)arg;
+    (*f)();
+    delete f;
+    return 0;
+  }, p, 0, nullptr);
+  if (t) CloseHandle(t);
+  else {
+    (*p)();
+    delete p;
+  }
+}
+
+// %ProgramData%\dms: the wrapper, its settings and logs.
+static wxString folder() {
+  wxString data;
+  if (!wxGetEnv("ProgramData", &data)) data = "C:\\ProgramData";
+  return data + "\\" + serviceName();
+}
+static wxString wrapperPath() { return folder() + "\\dms-service.exe"; }
+
+// Where the config is by default: in the service's folder.
+static wxString defaultConfig() { return folder() + "\\config.json"; }
+
+static std::string winError(DWORD e) {
+  wchar_t *msg = nullptr;
+  FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, e,
+                 0, (wchar_t *)&msg, 0, nullptr);
+  wxString s = msg ? wxString(msg) : wxString::Format("error %lu", e);
+  LocalFree(msg);
+  return utf8(s.Trim());
+}
+
+// The installed service's wrapper (its binary path), "" none.
+static wxString installedWrapper() {
+  SC_HANDLE m = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+  if (!m) return "";
+  wxString path;
+  if (SC_HANDLE s = OpenServiceW(m, serviceName().wc_str(), SERVICE_QUERY_CONFIG)) {
+    DWORD n = 0;
+    QueryServiceConfigW(s, nullptr, 0, &n);
+    std::vector<char> buf(n);
+    auto *c = (QUERY_SERVICE_CONFIGW *)buf.data();
+    if (n && QueryServiceConfigW(s, c, n, &n)) {
+      path = c->lpBinaryPathName;
+      path.Trim().Trim(false);
+      if (path.StartsWith("\"")) path = path.Mid(1).BeforeFirst('"');
+    }
+    CloseServiceHandle(s);
+  }
+  CloseServiceHandle(m);
+  return path;
+}
+
+// The config the installed service runs dms with (its wrapper's settings'
+// -config), "" none.
+static wxString installedConfig() {
+  wxString w = installedWrapper();
+  if (w.empty()) return "";
+  wxFileName xml(w);
+  xml.SetExt("xml");
+  wxFile f;
+  wxString text;
+  if (!wxFileExists(xml.GetFullPath()) || !f.Open(xml.GetFullPath()) || !f.ReadAll(&text, wxConvUTF8)) return "";
+  int a = text.Find("<arguments>");
+  if (a == wxNOT_FOUND) return "";
+  wxString args = text.Mid(a + 11).BeforeFirst('<');
+  args.Replace("&quot;", "\"");
+  args.Replace("&amp;", "&");
+  wxString c = configArgument(args);
+  if (c.empty()) return "";
+  wxFileName cf(c);
+  if (cf.IsRelative()) cf.MakeAbsolute(wxFileName(w).GetPath());
+  return cf.GetFullPath();
+}
+
+static std::string status() {
+  SC_HANDLE m = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+  if (!m) return winError(GetLastError());
+  SC_HANDLE s = OpenServiceW(m, serviceName().wc_str(), SERVICE_QUERY_STATUS);
+  if (!s) {
+    DWORD e = GetLastError();
+    CloseServiceHandle(m);
+    return e == ERROR_SERVICE_DOES_NOT_EXIST ? "not installed" : winError(e);
+  }
+  SERVICE_STATUS st;
+  std::string r = !QueryServiceStatus(s, &st)                ? winError(GetLastError())
+                  : st.dwCurrentState == SERVICE_RUNNING ||
+                            st.dwCurrentState == SERVICE_START_PENDING
+                      ? "running"
+                      : "stopped";
+  CloseServiceHandle(s);
+  CloseServiceHandle(m);
+  return r;
+}
+
+// Waits up to 30 seconds for the service to be in the state.
+static bool waitFor(SC_HANDLE s, DWORD state) {
+  for (int i = 0; i < 300; i++) {
+    SERVICE_STATUS st;
+    if (!QueryServiceStatus(s, &st)) return false;
+    if (st.dwCurrentState == state) return true;
+    Sleep(100);
+  }
+  return false;
+}
+
+// Starts, stops or restarts the service; ERROR_ACCESS_DENIED when this
+// user may not.
+static DWORD control(const std::string &action, std::string &err) {
+  SC_HANDLE m = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+  if (!m) return GetLastError();
+  SC_HANDLE s = OpenServiceW(m, serviceName().wc_str(), SERVICE_QUERY_STATUS | SERVICE_START | SERVICE_STOP);
+  DWORD e = s ? 0 : GetLastError();
+  if (s && action != "start") {
+    SERVICE_STATUS st;
+    if (QueryServiceStatus(s, &st) && st.dwCurrentState != SERVICE_STOPPED) {
+      if (!ControlService(s, SERVICE_CONTROL_STOP, &st)) e = GetLastError();
+      else if (!waitFor(s, SERVICE_STOPPED)) err = "it didn't stop in 30 seconds";
+    }
+  }
+  if (s && !e && err.empty() && action != "stop") {
+    if (!StartServiceW(s, 0, nullptr)) e = GetLastError();
+    else if (!waitFor(s, SERVICE_RUNNING)) err = "it didn't start in 30 seconds";
+  }
+  if (e && e != ERROR_ACCESS_DENIED) err = winError(e);
+  if (s) CloseServiceHandle(s);
+  CloseServiceHandle(m);
+  return e;
+}
+
+// The user's SID, as a string.
+static wxString userSid() {
+  HANDLE token;
+  wxString sid;
+  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return sid;
+  DWORD n = 0;
+  GetTokenInformation(token, TokenUser, nullptr, 0, &n);
+  std::vector<char> buf(n);
+  wchar_t *s = nullptr;
+  if (n && GetTokenInformation(token, TokenUser, buf.data(), n, &n) &&
+      ConvertSidToStringSidW(((TOKEN_USER *)buf.data())->User.Sid, &s)) {
+    sid = s;
+    LocalFree(s);
+  }
+  CloseHandle(token);
+  return sid;
+}
+
+static wxString xmlText(wxString s) {
+  s.Replace("&", "&amp;");
+  s.Replace("<", "&lt;");
+  s.Replace(">", "&gt;");
+  s.Replace("\"", "&quot;");
+  return s;
+}
+
+// The folder's access: the system and administrators full, LocalService
+// and the user (sid) changing (dms's data, the user's settings), others
+// none; its files and folders inheriting it.
+static DWORD secureFolder(const wxString &dir, const wxString &sid) {
+  wxString sddl = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;LS)(A;OICI;0x1301bf;;;" + sid + ")";
+  PSECURITY_DESCRIPTOR sd = nullptr;
+  if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.wc_str(), SDDL_REVISION_1, &sd, nullptr))
+    return GetLastError();
+  BOOL present, defaulted;
+  PACL dacl = nullptr;
+  GetSecurityDescriptorDacl(sd, &present, &dacl, &defaulted);
+  DWORD e = SetNamedSecurityInfoW((wchar_t *)dir.wc_str(), SE_FILE_OBJECT,
+                                  DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, nullptr, nullptr,
+                                  dacl, nullptr);
+  LocalFree(sd);
+  return e;
+}
+
+// Lets the user (sid) query, start and stop the service.
+static DWORD allowControl(SC_HANDLE s, const wxString &sid) {
+  PSID psid = nullptr;
+  if (!ConvertStringSidToSidW(sid.wc_str(), &psid)) return GetLastError();
+  PACL dacl = nullptr, newDacl = nullptr;
+  PSECURITY_DESCRIPTOR sd = nullptr;
+  DWORD e = GetSecurityInfo(s, SE_SERVICE, DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl, nullptr, &sd);
+  if (!e) {
+    EXPLICIT_ACCESSW ea = {};
+    ea.grfAccessPermissions = SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG | SERVICE_START | SERVICE_STOP |
+                              SERVICE_INTERROGATE | READ_CONTROL;
+    ea.grfAccessMode = GRANT_ACCESS;
+    ea.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+    ea.Trustee.TrusteeType = TRUSTEE_IS_USER;
+    ea.Trustee.ptstrName = (wchar_t *)psid;
+    e = SetEntriesInAclW(1, &ea, dacl, &newDacl);
+  }
+  if (!e) e = SetSecurityInfo(s, SE_SERVICE, DACL_SECURITY_INFORMATION, nullptr, nullptr, newDacl, nullptr);
+  LocalFree(newDacl);
+  LocalFree(sd);
+  LocalFree(psid);
+  return e;
+}
+
+static void netsh(const wxString &args) {
+  wxString cmd = "netsh advfirewall firewall " + args;
+  STARTUPINFOW si = {sizeof si};
+  PROCESS_INFORMATION pi;
+  std::vector<wchar_t> line(cmd.wc_str(), cmd.wc_str() + cmd.length() + 1);
+  if (CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+    WaitForSingleObject(pi.hProcess, 30000);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+  }
+}
+
+// Installs the service, as an administrator: the folder secured, the
+// wrapper and its settings in it, the service made (LocalService, started
+// with the computer, restarted when it fails), the user (sid) let control
+// it, dms let in by the firewall on private networks, then started.
+static std::string install(const wxString &config, const wxString &sid) {
+  wxString dir = folder();
+  if (!wxFileName::Mkdir(dir, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL)) return utf8("can't make " + dir);
+  if (DWORD e = secureFolder(dir, sid)) return winError(e);
+  wxFileName shipped(wxStandardPaths::Get().GetExecutablePath());
+  shipped.SetFullName("dms-service.exe");
+  if (!wxFileExists(shipped.GetFullPath())) return utf8(shipped.GetFullPath() + " (WinSW) isn't there");
+  if (!CopyFileW(shipped.GetFullPath().wc_str(), wrapperPath().wc_str(), FALSE)) return winError(GetLastError());
+  wxString xml = "<service>\r\n"
+                 "  <id>" + xmlText(serviceName()) + "</id>\r\n"
+                 "  <name>" + xmlText(serviceName()) + "</name>\r\n"
+                 "  <description>dms, a DLNA media server</description>\r\n"
+                 "  <executable>" + xmlText(dmsExe()) + "</executable>\r\n"
+                 "  <arguments>-config " + xmlText("\"" + config + "\"") + "</arguments>\r\n"
+                 "  <workingdirectory>%BASE%</workingdirectory>\r\n"
+                 "  <stoptimeout>15 sec</stoptimeout>\r\n"
+                 "  <logpath>%BASE%\\logs</logpath>\r\n"
+                 "  <log mode=\"roll-by-size\">\r\n"
+                 "    <sizeThreshold>5120</sizeThreshold>\r\n"
+                 "    <keepFiles>2</keepFiles>\r\n"
+                 "  </log>\r\n"
+                 "</service>\r\n";
+  wxFile f;
+  wxString xmlPath = folder() + "\\dms-service.xml";
+  if (!f.Create(xmlPath, true) || !f.Write(xml, wxConvUTF8)) return utf8("can't write " + xmlPath);
+  f.Close();
+  SC_HANDLE m = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CREATE_SERVICE);
+  if (!m) return winError(GetLastError());
+  wxString bin = "\"" + wrapperPath() + "\"";
+  SC_HANDLE s = CreateServiceW(m, serviceName().wc_str(), serviceName().wc_str(), SERVICE_ALL_ACCESS, SERVICE_WIN32_OWN_PROCESS, SERVICE_AUTO_START,
+                               SERVICE_ERROR_NORMAL, bin.wc_str(), nullptr, nullptr, nullptr,
+                               L"NT AUTHORITY\\LocalService", L"");
+  if (!s) {
+    DWORD e = GetLastError();
+    CloseServiceHandle(m);
+    return winError(e);
+  }
+  SERVICE_DESCRIPTIONW d = {(wchar_t *)L"dms, a DLNA media server: shares videos, music and pictures with TVs."};
+  ChangeServiceConfig2W(s, SERVICE_CONFIG_DESCRIPTION, &d);
+  SC_ACTION restart[] = {{SC_ACTION_RESTART, 10000}, {SC_ACTION_RESTART, 10000}, {SC_ACTION_NONE, 0}};
+  SERVICE_FAILURE_ACTIONSW fa = {3600, nullptr, nullptr, 3, restart};
+  ChangeServiceConfig2W(s, SERVICE_CONFIG_FAILURE_ACTIONS, &fa);
+  std::string err;
+  if (DWORD e = allowControl(s, sid)) err = winError(e);
+  netsh("delete rule name=" + quoteArg(serviceName()));
+  netsh("add rule name=" + quoteArg(serviceName()) + " dir=in action=allow profile=private,domain program=\"" + dmsExe() +
+        "\"");
+  if (err.empty() && !StartServiceW(s, 0, nullptr)) err = winError(GetLastError());
+  else if (err.empty() && !waitFor(s, SERVICE_RUNNING)) err = "it didn't start in 30 seconds";
+  CloseServiceHandle(s);
+  CloseServiceHandle(m);
+  return err;
+}
+
+// Stops and removes the service, as an administrator; its folder stays.
+static std::string uninstall() {
+  SC_HANDLE m = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+  if (!m) return winError(GetLastError());
+  SC_HANDLE s = OpenServiceW(m, serviceName().wc_str(), SERVICE_QUERY_STATUS | SERVICE_STOP | DELETE);
+  if (!s) {
+    DWORD e = GetLastError();
+    CloseServiceHandle(m);
+    return winError(e);
+  }
+  SERVICE_STATUS st;
+  if (QueryServiceStatus(s, &st) && st.dwCurrentState != SERVICE_STOPPED && ControlService(s, SERVICE_CONTROL_STOP, &st))
+    waitFor(s, SERVICE_STOPPED);
+  std::string err = DeleteService(s) ? "" : winError(GetLastError());
+  CloseServiceHandle(s);
+  CloseServiceHandle(m);
+  netsh("delete rule name=" + quoteArg(serviceName()));
+  return err;
+}
+
+// The elevated instance: dms-gui --service <name> <action> <error file>
+// [config sid]; its exit code 0 when done, else the error in the file.
+static int elevated(int argc, wxChar **argv) {
+  if (argc < 5) return 1;
+  serviceName() = argv[2];
+  wxString action = argv[3], errFile = argv[4];
+  std::string err;
+  if (action == "install" && argc > 6) err = install(argv[5], argv[6]);
+  else if (action == "uninstall") err = uninstall();
+  else if (control(utf8(action), err) && err.empty()) err = "access denied";
+  if (!err.empty() && !errFile.empty()) {
+    wxFile f;
+    if (f.Create(errFile, true)) f.Write(U(err.c_str()), wxConvUTF8);
+  }
+  return err.empty() ? 0 : 1;
+}
+
+// Runs this program as an administrator (asking by UAC) for the action.
+static void runElevated(const std::vector<wxString> &args, Done done) {
+  wxString errFile = wxFileName::CreateTempFileName("dms-gui");
+  wxString params = "--service " + quoteArg(serviceName()) + " " + quoteArg(args[0]) + " " + quoteArg(errFile);
+  for (size_t i = 1; i < args.size(); i++) params += " " + quoteArg(args[i]);
+  wxString exe = wxStandardPaths::Get().GetExecutablePath();
+  SHELLEXECUTEINFOW info = {sizeof info};
+  info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+  info.lpVerb = L"runas";
+  info.lpFile = exe.wc_str();
+  info.lpParameters = params.wc_str();
+  info.nShow = SW_HIDE;
+  if (!ShellExecuteExW(&info) || !info.hProcess) {
+    wxRemoveFile(errFile);
+    done(GetLastError() == ERROR_CANCELLED ? "cancelled" : "can't run as an administrator");
+    return;
+  }
+  HANDLE h = info.hProcess;
+  inBackground([h, errFile, done] {
+    WaitForSingleObject(h, INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(h, &code);
+    CloseHandle(h);
+    wxTheApp->CallAfter([code, errFile, done] {
+      wxString err;
+      wxFile f;
+      if (code && f.Open(errFile)) f.ReadAll(&err, wxConvUTF8);
+      f.Close();
+      wxRemoveFile(errFile);
+      done(code == 0 ? "" : err.empty() ? std::string("failed") : utf8(err));
+    });
+  });
+}
+
+#else // systemd user service
+
+static wxString unitPath() { return wxGetHomeDir() + "/.config/systemd/user/dms.service"; }
+
+// Where the config is by default: in dms's data folder, ~/.dms.
+static wxString defaultConfig() { return wxGetHomeDir() + "/.dms/config.json"; }
+
+static std::string systemdQuote(const wxString &s) {
+  wxString q = s;
+  q.Replace("\\", "\\\\");
+  q.Replace("\"", "\\\"");
+  return utf8("\"" + q + "\"");
+}
+
+// The config the installed service runs dms with (its unit's ExecStart's
+// -config), "" none.
+static wxString installedConfig() {
+  wxFile f;
+  wxString text;
+  if (!wxFileExists(unitPath()) || !f.Open(unitPath()) || !f.ReadAll(&text, wxConvUTF8)) return "";
+  int i = text.Find("ExecStart=");
+  if (i == wxNOT_FOUND) return "";
+  wxString c = configArgument(text.Mid(i).BeforeFirst('\n'));
+  c.Replace("\\\"", "\"");
+  c.Replace("\\\\", "\\");
+  return c;
+}
+
+#endif
+
+// The service's state: "running", "stopped", "not installed",
+// "unsupported" (why after ": "), else an error.
+static void status(Done done) {
+#ifdef __WXMSW__
+  done(status());
+#else
+  if (geteuid() == 0) {
+    done("unsupported: as root; run dms-gui as your user, the service runs as you");
+    return;
+  }
+  Command::run("systemctl", {"--user", "show", "dms", "-p", "LoadState", "-p", "ActiveState", "--value"},
+               [done](int code, const std::string &out, const std::string &err) {
+                 if (code != 0) {
+                   done("unsupported: " + (err.empty() ? std::string("no systemd") : utf8(firstLine(err))));
+                   return;
+                 }
+                 bool loaded = out.compare(0, 7, "loaded\n") == 0;
+                 bool active = out.find("\nactive") != std::string::npos ||
+                               out.find("\nactivating") != std::string::npos;
+                 done(!loaded ? "not installed" : active ? "running" : "stopped");
+               });
+#endif
+}
+
+#ifndef __WXMSW__
+// Runs the commands one after another, as long as they succeed.
+static void chain(std::shared_ptr<std::vector<std::vector<wxString>>> cmds, size_t i, Done done) {
+  if (i == cmds->size()) {
+    done("");
+    return;
+  }
+  std::vector<wxString> args((*cmds)[i].begin() + 1, (*cmds)[i].end());
+  Command::run((*cmds)[i][0], args, [cmds, i, done](int code, const std::string &, const std::string &err) {
+    if (code != 0) done(err.empty() ? std::string("failed") : utf8(firstLine(err)));
+    else chain(cmds, i + 1, done);
+  });
+}
+#endif
+
+// Starts, stops, restarts, installs (with the config file) or uninstalls
+// the service, as an administrator where it needs one.
+static void act(const std::string &action, const wxString &config, Done done) {
+#ifdef __WXMSW__
+  if (action == "install") {
+    runElevated({"install", config, userSid()}, done);
+    return;
+  }
+  if (action == "uninstall") {
+    runElevated({"uninstall"}, done);
+    return;
+  }
+  inBackground([action, done] {
+    std::string err;
+    DWORD e = control(action, err);
+    wxTheApp->CallAfter([action, e, err, done] {
+      // the user who installed it may; others asked to be administrators
+      if (e == ERROR_ACCESS_DENIED) runElevated({U(action.c_str())}, done);
+      else done(err);
+    });
+  });
+#else
+  auto cmds = std::make_shared<std::vector<std::vector<wxString>>>();
+  if (action == "install") {
+    wxString unit = "[Unit]\n"
+                    "Description=dms, a DLNA media server\n"
+                    "Wants=network-online.target\n"
+                    "After=network-online.target\n"
+                    "\n"
+                    "[Service]\n"
+                    "ExecStart=" + U(systemdQuote(dmsExe()).c_str()) + " -config " + U(systemdQuote(config).c_str()) + "\n"
+                    "Restart=on-failure\n"
+                    "RestartSec=10\n"
+                    "\n"
+                    "[Install]\n"
+                    "WantedBy=default.target\n";
+    wxFileName::Mkdir(wxFileName(unitPath()).GetPath(), wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
+    wxFile f;
+    if (!f.Create(unitPath(), true) || !f.Write(unit, wxConvUTF8)) {
+      done(utf8("can't write " + unitPath()));
+      return;
+    }
+    f.Close();
+    *cmds = {{"systemctl", "--user", "daemon-reload"}, {"systemctl", "--user", "enable", "--now", "dms"}};
+    chain(cmds, 0, [done](const std::string &err) {
+      if (!err.empty()) {
+        done(err);
+        return;
+      }
+      // running without a session too: by itself where the user may, else
+      // asking (pkexec)
+      wxString user = wxGetUserId();
+      Command::run("loginctl", {"enable-linger"}, [done, user](int code, const std::string &, const std::string &) {
+        if (code == 0) done("");
+        else
+          Command::run("pkexec", {"loginctl", "enable-linger", user},
+                       [done](int code, const std::string &, const std::string &) {
+                         done(code == 0 ? "" : "installed, but it runs only while you're logged in "
+                                               "(loginctl enable-linger failed)");
+                       });
+      });
+    });
+    return;
+  }
+  if (action == "uninstall") {
+    *cmds = {{"systemctl", "--user", "disable", "--now", "dms"}};
+    chain(cmds, 0, [done](const std::string &err) {
+      if (!err.empty()) {
+        done(err);
+        return;
+      }
+      wxRemoveFile(unitPath());
+      Command::run("systemctl", {"--user", "daemon-reload"},
+                   [done](int, const std::string &, const std::string &) { done(""); });
+    });
+    return;
+  }
+  *cmds = {{"systemctl", "--user", U(action.c_str()), "dms"}};
+  chain(cmds, 0, done);
+#endif
+}
+
+// The service's last log lines: done(ok, the lines or why not).
+static void log(int lines, std::function<void(bool, const std::string &)> done) {
+#ifdef __WXMSW__
+  // dms logs to its error output, WinSW keeps it
+  wxString path = folder() + "\\logs\\dms-service.err.log";
+  wxFile f;
+  if (!wxFileExists(path)) {
+    done(true, "");
+    return;
+  }
+  if (!f.Open(path)) {
+    done(false, utf8("can't read " + path));
+    return;
+  }
+  wxFileOffset len = f.Length(), from = std::max<wxFileOffset>(0, len - 512 * 1024);
+  f.Seek(from);
+  std::string text(len - from, '\0');
+  f.Read(&text[0], text.size());
+  if (from > 0) text.erase(0, text.find('\n') + 1);
+  size_t at = text.size();
+  for (int n = 0; n <= lines && at != std::string::npos && at > 0; n++) at = text.rfind('\n', at - 1);
+  if (at != std::string::npos && at > 0) text.erase(0, at + 1);
+  done(true, text);
+#else
+  Command::run("journalctl", {"--user", "-u", "dms", "-n", wxString::Format("%d", lines), "-o", "cat", "--no-pager"},
+               [done](int code, const std::string &out, const std::string &err) {
+                 done(code == 0, code == 0 ? out : utf8(firstLine(err)));
+               });
+#endif
+}
+
+} // namespace service

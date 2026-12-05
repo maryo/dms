@@ -128,22 +128,14 @@ char *dmscfg_default_name();
 void dmscfg_free(char *s);
 }
 
-// The config file this window changes (see configFilePath).
+// The config file this window changes (see App::OnInit).
 static wxString configFile;
 
-// The config file: -config's, else where dms keeps it by default:
-// %ProgramData%\dms\config.json for the Windows service,
-// ~/.dms/config.json elsewhere.
-static wxString configFilePath(int argc, wxChar **argv) {
+// The config file given by -config, "" none.
+static wxString configArg(int argc, wxChar **argv) {
   for (int i = 1; i + 1 < argc; i++)
     if (wxString(argv[i]) == "-config") return wxFileName(argv[i + 1]).GetAbsolutePath();
-#ifdef __WXMSW__
-  wxString data;
-  if (!wxGetEnv("ProgramData", &data)) data = "C:\\ProgramData";
-  return wxFileName(data + "\\dms", "config.json").GetFullPath();
-#else
-  return wxFileName(wxGetHomeDir() + "/.dms", "config.json").GetFullPath();
-#endif
+  return "";
 }
 
 // What a library call gave: its result, else its error.
@@ -491,17 +483,6 @@ public:
   }
 };
 
-// dms, beside this program.
-static wxString dmsPath() {
-  wxFileName f(wxStandardPaths::Get().GetExecutablePath());
-#ifdef __WXMSW__
-  f.SetFullName("dms.exe");
-#else
-  f.SetFullName("dms");
-#endif
-  return f.GetFullPath();
-}
-
 #ifdef __WXMSW__
 // An argument as Windows programs split their command line
 // (CommandLineToArgvW): quoted, backslashes before a quote doubled.
@@ -583,52 +564,14 @@ public:
   }
 };
 
-// Runs dms with the arguments.
-static void runDms(const std::vector<wxString> &args, Done done) { Command::run(dmsPath(), args, std::move(done)); }
-
-// Runs dms with the arguments as an administrator (Windows: asking by UAC;
-// elsewhere by pkexec, for services root keeps); on Windows its output
-// isn't kept.
-static void runDmsElevated(const std::vector<wxString> &args, Done done) {
-#ifdef __WXMSW__
-  wxString params;
-  for (auto &a : args) params += (params.empty() ? "" : " ") + quoteArg(a);
-  wxString exe = dmsPath();
-  SHELLEXECUTEINFOW info = {sizeof info};
-  info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
-  info.lpVerb = L"runas";
-  info.lpFile = exe.wc_str();
-  info.lpParameters = params.wc_str();
-  info.nShow = SW_HIDE;
-  if (!ShellExecuteExW(&info) || !info.hProcess) {
-    done(-1, "", GetLastError() == ERROR_CANCELLED ? "cancelled" : "can't run dms as an administrator");
-    return;
-  }
-  auto *t = new wxTimer();
-  HANDLE h = info.hProcess;
-  t->Bind(wxEVT_TIMER, [t, h, done](wxTimerEvent &) {
-    if (WaitForSingleObject(h, 0) != WAIT_OBJECT_0) return;
-    DWORD code = 1;
-    GetExitCodeProcess(h, &code);
-    CloseHandle(h);
-    t->Stop();
-    done(code, "", code ? "dms failed" : "");
-    wxTheApp->CallAfter([t] { delete t; });
-  });
-  t->Start(200);
-#else
-  std::vector<wxString> all{dmsPath()};
-  all.insert(all.end(), args.begin(), args.end());
-  Command::run("pkexec", all, std::move(done));
-#endif
-}
-
 // The first line of what a command said, for a message.
 static wxString firstLine(const std::string &s) {
   wxString t = U(s.c_str());
   t.Trim().Trim(false);
   return t.BeforeFirst('\n');
 }
+
+#include "service.h"
 
 // Seconds since 1970 of an RFC 3339 time, as dms writes them
 // ("2026-12-05T03:04:38.759+01:00"); 0 if it isn't one.
@@ -889,9 +832,9 @@ class LogPage : public LivePage {
 protected:
   void ask(std::function<void()> answered) override {
     wxWeakRef<LogPage> self(this);
-    runDms({"service", "log", "-n", "500"}, [self, answered](int status, const std::string &out, const std::string &err) {
+    service::log(500, [self, answered](bool ok, const std::string &out) {
       if (!self) return;
-      if (status != 0) self->complain(err.empty() ? wxString("dms didn't tell its log.") : firstLine(err));
+      if (!ok) self->complain("The service's log can't be read: " + firstLine(out));
       else {
         self->complain("");
         if (out != self->shown) {
@@ -963,9 +906,8 @@ class Frame : public wxFrame {
   wxColour lightColour = grey;
   wxStaticText *state;
   wxButton *startStopB, *restartB, *installB;
-  std::string status;     // as dms service status tells it
-  std::string background; // as dms background status tells it
-  bool busy = false;  // a service command running
+  std::string status; // as service::status tells it
+  bool busy = false;  // a service action running
   wxPanel *restartBar;
 
   // the settings
@@ -1008,29 +950,25 @@ class Frame : public wxFrame {
     if (nb->GetCurrentPage() == logPage) logPage->refresh();
   }
 
-  // ---- dms: a service, or in the background (dms background) where it
-  // isn't installed as one
+  // ---- the dms service
 
   bool installed() const { return status == "running" || status == "stopped"; }
-  bool running() const { return installed() ? status == "running" : background == "running"; }
+  bool running() const { return status == "running"; }
 
   void showStatus() {
     bool known = !status.empty();
-    // a status dms couldn't tell: its error
-    bool unknown = known && !installed() && status != "not installed" && status != "unsupported";
+    bool unsupported = status.compare(0, 11, "unsupported") == 0;
+    bool unknown = known && !installed() && status != "not installed" && !unsupported;
     if (installed()) state->SetLabel(running() ? "dms is running as a service" : "dms is installed as a service, stopped");
-    else if (background == "running") state->SetLabel("dms is running in the background");
     else if (unknown) state->SetLabel("The service's state is unknown");
-    else state->SetLabel(known ? "dms is not running" : "");
-    wxString why = status == "not installed" ? "It isn't installed as a service."
-                   : status == "unsupported" ? "This system's services aren't supported."
-                                             : U(("dms service status: " + status).c_str());
-    state->SetToolTip(installed() ? wxString()
-                      : background == "running"
-                          ? "Started here, it runs until stopped or the computer restarts.\n" + why
-                          : why);
+    else if (unsupported) state->SetLabel("dms can't be installed as a service here");
+    else state->SetLabel(known ? "dms is not installed as a service" : "");
+    state->SetToolTip(installed()       ? "Its settings: " + configFile
+                      : unknown         ? U(("The service's state: " + status).c_str())
+                      : unsupported     ? U(status.substr(status.find(':') + 1).c_str()).Trim(false)
+                      : wxString("Install it to have dms started with the computer."));
     int h = state->GetCharHeight();
-    const wxColour &c = running() ? green : known && !unknown ? red : grey;
+    const wxColour &c = running() ? green : known && !unknown && !unsupported ? red : grey;
     if (c != lightColour) {
       // the old one's edges stay where a transparent bitmap is put
       // over it (Windows): the background drawn again
@@ -1039,103 +977,68 @@ class Frame : public wxFrame {
       light->Refresh();
     }
     startStopB->SetLabel(running() ? "Stop" : "Start");
-    startStopB->Enable(!busy && known && !unknown);
+    startStopB->Enable(!busy && installed());
     restartB->Enable(!busy && running());
     installB->SetLabel(installed() ? "Uninstall" : "Install");
     installB->Enable(!busy && (installed() || status == "not installed"));
-    wxString what = installed() ? "the dms service" : "dms in the background, until stopped or the computer restarts";
-    startStopB->SetToolTip(running() ? "Stop " + what + ": devices no longer see dms." : "Start " + what + ".");
-    restartB->SetToolTip("Restart " + wxString(installed() ? "the dms service" : "dms") +
-                         ": saved settings apply. Playing stops.");
-    installB->SetToolTip(status == "unsupported"
-                             ? "This system's service manager isn't supported:\nstart dms with the computer some other way."
-                         : installed() ? "Remove the dms service."
-                                       : "Install dms as a service, started with the computer, and start it.");
+    startStopB->SetToolTip(running() ? "Stop the dms service: devices no longer see dms." : "Start the dms service.");
+    restartB->SetToolTip("Restart the dms service: saved settings apply. Playing stops.");
+    installB->SetToolTip(installed() ? wxString("Remove the dms service; its settings and data stay.")
+                                     : "Install dms as a service, started with the computer, and start it.");
     if (!running()) restartBar->Hide();
     root->Layout(); // the bar is the panel's
   }
 
   void askStatus() {
     wxWeakRef<Frame> self(this);
-    runDms({"service", "status"}, [self](int code, const std::string &out, const std::string &err) {
-      if (!self) return;
-      std::string s = utf8(firstLine(code == 0 ? out : err));
-      runDms({"background", "status"}, [self, s](int code, const std::string &out, const std::string &) {
-        if (!self) return;
-        std::string b = code == 0 ? utf8(firstLine(out)) : "";
-        if (s != self->status || b != self->background) {
-          self->status = s;
-          self->background = b;
-          self->showStatus();
-        }
-      });
+    service::status([self](const std::string &s) {
+      if (!self || s == self->status) return;
+      self->status = s;
+      self->showStatus();
     });
   }
 
-  // Starts, stops or restarts dms: the service, else in the background.
-  void control(const wxString &action) {
-    if (installed()) serviceAction(action);
-    else run({"background", action}, false);
-  }
+  // Starts, stops or restarts the service.
+  void control(const wxString &action) { serviceAction(utf8(action)); }
 
-  // Runs dms service <action> (or another command), as an administrator
-  // where services need it.
-  void serviceAction(const wxString &action) { run({"service", action}, true); }
-
-  void run(const std::vector<wxString> &args, bool elevate) {
+  void serviceAction(const std::string &action) {
     busy = true;
     showStatus();
     wxWeakRef<Frame> self(this);
-    wxString what = "dms";
-    for (auto &a : args)
-      if (!a.StartsWith("-")) what += " " + a;
-    wxString action = args.back();
-    Done done = [self, what, action](int code, const std::string &, const std::string &err) {
+    service::act(action, configFile, [self, action](const std::string &err) {
       if (!self) return;
       self->busy = false;
-      if (code != 0 && err != "cancelled")
-        wxMessageBox(what + ": " + (err.empty() ? wxString("failed") : firstLine(err)), "dms", wxOK | wxICON_ERROR, self);
-      if (code == 0 && (action == "restart" || action == "start" || action == "install")) self->restartBar->Hide();
+      if (!err.empty() && err != "cancelled")
+        wxMessageBox("The service: " + firstLine(err), "dms", wxOK | wxICON_ERROR, self);
+      if (err.empty() && action != "stop" && action != "uninstall") self->restartBar->Hide();
+      if (action == "install") self->load(); // as installing made it
       self->showStatus();
       self->askStatus();
-    };
-    if (!elevate) {
-      runDms(args, done);
-      return;
-    }
-    // as the user first: the user who installed the service may start and
-    // stop it (Windows), a systemd user service is the user's; elevated
-    // when refused (dms exits with 5)
-    runDms(args, [self, args, done](int code, const std::string &out, const std::string &err) {
-      if (!self) return;
-      wxString e = U(err.c_str()).Lower();
-      if (code == 5 || (code != 0 && (e.Contains("permission") || e.Contains("root"))))
-        runDmsElevated(args, done);
-      else done(code, out, err);
     });
   }
 
-  // Installs the service and starts it, dms in the background stopped
-  // first (it would hold the port).
+  // Installs the service and starts it: the config made first, as this
+  // user, with no folder shared yet (and on Windows dms's data beside it,
+  // where this user can read it too).
   void install() {
-    if (background != "running") {
-      run({"service", "-start", "install"}, true);
-      return;
+    std::string changes;
+    if (!wxFileExists(configFile)) changes = "{\"path\": \"Path\", \"value\": []}";
+#ifdef __WXMSW__
+    if (config["DataPath"].type == Json::Null) {
+      wxString dataPath = wxFileName(configFile).GetPath().IsSameAs(service::folder(), false) ? wxString(".")
+                                                                                               : service::folder();
+      changes += (changes.empty() ? "" : ", ") + std::string("{\"path\": \"DataPath\", \"value\": ") +
+                 jsonString(utf8(dataPath)) + "}";
     }
-    busy = true;
-    showStatus();
-    wxWeakRef<Frame> self(this);
-    runDms({"background", "stop"}, [self](int code, const std::string &, const std::string &err) {
-      if (!self) return;
-      self->busy = false;
-      if (code != 0) {
-        wxMessageBox("dms background stop: " + firstLine(err), "dms", wxOK | wxICON_ERROR, self);
-        self->askStatus();
+#endif
+    if (!changes.empty()) {
+      LibResult r = applyToConfig("[" + changes + "]");
+      if (!r.ok) {
+        wxMessageBox("Not installed: " + firstLine(r.err), "dms", wxOK | wxICON_ERROR, this);
         return;
       }
-      self->background = "stopped";
-      self->run({"service", "-start", "install"}, true);
-    });
+    }
+    serviceAction("install");
   }
 
   // ---- a device's settings
@@ -1719,7 +1622,13 @@ public:
 #ifndef __WXMSW__
     desktopEntry();
 #endif
-    configFile = configFilePath(argc, argv);
+#ifdef __WXMSW__
+    if (argc > 2 && wxString(argv[1]) == "--service") ExitProcess(service::elevated(argc, argv));
+#endif
+    // -config's, else the installed service's, else the default
+    configFile = configArg(argc, argv);
+    if (configFile.empty()) configFile = service::installedConfig();
+    if (configFile.empty()) configFile = service::defaultConfig();
     (new Frame())->Show();
     return true;
   }
