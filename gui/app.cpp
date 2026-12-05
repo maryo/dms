@@ -163,6 +163,31 @@ static wxBoxSizer *arrowButtons(wxWindow *parent, wxButton *&up, wxButton *&down
 }
 
 #ifdef __WXMSW__
+// Windows draws a label shorter than a tab's minimum width on the left of
+// the tab: such labels get spaces on both sides, the tab about as wide.
+static void centreShortTabLabels(wxNotebook *nb, int padding) {
+  RECT r;
+  for (size_t i = 0; i < nb->GetPageCount(); i++) {
+    if (!TabCtrl_GetItemRect(GetHwndOf(nb), int(i), &r)) continue;
+    int width = r.right - r.left - 2 * padding; // the label's room
+    wxString label = nb->GetPageText(i);
+    if (nb->GetTextExtent(label).x >= width) continue;
+    // the most spaces that don't make the tab wider, or one pair more
+    // when that's closer
+    wxString padded = label;
+    for (;;) {
+      wxString more = " " + padded + " ";
+      int over = nb->GetTextExtent(more).x - width;
+      if (over > 0) {
+        if (over < width - nb->GetTextExtent(padded).x) padded = more;
+        break;
+      }
+      padded = more;
+    }
+    nb->SetPageText(i, padded);
+  }
+}
+
 // Buttons as high as today's Windows apps have them (classic ones are 23
 // pixels high, at 100 %); the arrows as high, square.
 static void largerButtons(wxWindow *w) {
@@ -1334,8 +1359,6 @@ public:
     // tab's)
     nb->SetPadding(FromDIP(wxSize(12, 3)));
     nb->SetTabSize(wxSize(0, FromDIP(23)));
-    // no minimum width: a short label was drawn on the left of a wider tab
-    ::SendMessage(GetHwndOf(nb), TCM_SETMINTABWIDTH, 0, 0);
 #endif
     rs->Add(nb, 1, wxEXPAND);
     const wxString langTip = U("Subtitles in these languages are offered first, in this order:\n"
@@ -1489,6 +1512,9 @@ public:
 
     logPage = new LogPage(nb);
     nb->AddPage(logPage, "Log");
+#ifdef __WXMSW__
+    centreShortTabLabels(nb, FromDIP(12));
+#endif
 
     auto *bottom = new wxBoxSizer(wxHORIZONTAL);
     bottom->AddStretchSpacer();
