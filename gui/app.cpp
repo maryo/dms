@@ -161,9 +161,30 @@ static wxBoxSizer *arrowButtons(wxWindow *parent, wxButton *&up, wxButton *&down
 
 #ifdef __WXMSW__
 // Buttons as high as today's Windows apps have them (classic ones are 23
-// pixels high, at 100 %); the arrows as high, square.
+// pixels high, at 100 %); the arrows as high, square. Text fields and
+// choices then as high as the buttons look (their 26 pixels hold a margin
+// of 1 around what's drawn).
 static void largerButtons(wxWindow *w) {
   for (wxWindow *c : w->GetChildren()) {
+    int field = w->FromDIP(24);
+    if (auto *t = wxDynamicCast(c, wxTextCtrl); t && !t->IsMultiLine())
+      t->SetMinSize(wxSize(t->GetMinSize().x, field));
+    if (auto *ch = wxDynamicCast(c, wxChoice)) {
+      // set natively (wx takes 24 pixels for its default and leaves the
+      // system's 23), again when the font changes with the DPI
+      auto high = [ch] {
+        HWND h = GetHwndOf(ch);
+        RECT r;
+        ::GetWindowRect(h, &r);
+        LRESULT field = ::SendMessage(h, CB_GETITEMHEIGHT, WPARAM(-1), 0);
+        ::SendMessage(h, CB_SETITEMHEIGHT, WPARAM(-1), field + ch->FromDIP(24) - (r.bottom - r.top));
+      };
+      ch->CallAfter(high);
+      ch->Bind(wxEVT_DPI_CHANGED, [ch, high](wxDPIChangedEvent &e) {
+        e.Skip();
+        ch->CallAfter(high);
+      });
+    }
     if (auto *b = wxDynamicCast(c, wxButton)) {
       int h = w->FromDIP(26); // as Notepad's dialogs have them
       wxSize best = b->GetBestSize();
