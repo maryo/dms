@@ -50,6 +50,14 @@ type Config struct {
 	// nor UTF-16 (with a byte order mark or without), e.g. "windows-1250":
 	// it can't be told reliably which 8-bit one it is.
 	SubtitleFallbackCharset string
+	// Serve only on the networks of Networks: elsewhere (a café's) dms is
+	// quiet and refuses requests. Networks without a router (VPNs, virtual
+	// ones) are served still.
+	OnlyOnNetworks bool
+	// Networks by their routers' MAC addresses (netid.Network.Router): the
+	// name the user knows them by ("aa:bb:cc:dd:ee:ff": "Home"). Kept when
+	// OnlyOnNetworks is off.
+	Networks map[string]string
 	// The folder dms keeps its data in (see Locations), relative to the
 	// config file's. Default: .dms in the user's home folder.
 	DataPath string

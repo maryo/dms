@@ -116,6 +116,10 @@ type Server struct {
 	// OnNotify, if set, is given the NOTIFY messages of other devices
 	// announcing themselves (or leaving) on the network.
 	OnNotify func(req *http.Request, sender *net.UDPAddr)
+	// Serving, if set, says whether to announce and answer on the
+	// interface now: not, the server is quiet there (having said byebye).
+	Serving func() bool
+	quiet   bool
 }
 
 func makeConn(ifi net.Interface, netAddr *net.UDPAddr) (ret *net.UDPConn, err error) {
@@ -201,6 +205,15 @@ func (me *Server) Serve() (err error) {
 		default:
 		}
 
+		if me.Serving != nil && !me.Serving() {
+			if !me.quiet {
+				me.quiet = true
+				me.sendByeBye()
+			}
+			time.Sleep(me.NotifyInterval)
+			continue
+		}
+		me.quiet = false
 		addrs, err := me.interfaceAddrs()
 		if err != nil {
 			return err
@@ -336,6 +349,9 @@ func (me *Server) handle(buf []byte, sender *net.UDPAddr) {
 	}
 	if req.Method != "M-SEARCH" || req.Header.Get("man") != `"ssdp:discover"` {
 		return
+	}
+	if me.Serving != nil && !me.Serving() {
+		return // quiet here
 	}
 	var mx int64
 	if req.Header.Get("Host") == me.AddrString {

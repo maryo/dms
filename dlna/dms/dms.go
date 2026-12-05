@@ -154,8 +154,9 @@ func (me *Server) serveHTTP() error {
 			}
 			w.Header().Set("Ext", "")
 			w.Header().Set("Server", serverField)
-			// every request (files too), not only browsing
-			if !me.allowedClient(r) {
+			// every request (files too), not only browsing; on networks
+			// served only
+			if !me.allowedClient(r) || !me.servingRequest(r) {
 				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}
@@ -214,6 +215,9 @@ func (me *Server) ssdpInterface(if_ net.Interface, addrString string) {
 		InterfaceAddrs: me.InterfaceAddrs,
 		Logger:         logger,
 		OnNotify:       me.renderers.onNotify,
+		Serving: func() bool {
+			return me.ServingInterface == nil || me.ServingInterface(if_.Index)
+		},
 	}
 	if err := s.Init(); err != nil {
 		if if_.Flags&ssdpInterfaceFlags != ssdpInterfaceFlags {
@@ -323,6 +327,11 @@ type Server struct {
 	// nor UTF-16 (with a byte order mark or without), e.g. "windows-1250":
 	// it can't be told reliably which 8-bit one it is. Empty: sent as they are.
 	SubtitleFallbackCharset string
+	// ServingInterface, if set, says whether dms serves on the interface
+	// (by its index) now, ServingAddr on the local address a request came
+	// to: false keeps dms quiet there (SSDP) and refuses requests.
+	ServingInterface func(index int) bool
+	ServingAddr      func(ip net.IP) bool
 	// Folders served side by side as top level folders, in this order,
 	// instead of RootObjectPath's content; empty (not nil): none.
 	Roots []Root
@@ -663,6 +672,23 @@ func (me *Server) soapActionResponse(sa upnp.SoapAction, actionRequestXML []byte
 		return nil, upnp.Errorf(upnp.InvalidActionErrorCode, "Invalid service: %s", sa.Type)
 	}
 	return service.Handle(sa.Action, actionRequestXML, r)
+}
+
+// servingRequest says whether dms serves on the local address the request
+// came to (see ServingAddr).
+func (me *Server) servingRequest(r *http.Request) bool {
+	if me.ServingAddr == nil {
+		return true
+	}
+	addr, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	if !ok {
+		return true
+	}
+	host, _, _ := net.SplitHostPort(addr.String())
+	if i := strings.Index(host, "%"); i >= 0 {
+		host = host[:i]
+	}
+	return me.ServingAddr(net.ParseIP(host))
 }
 
 // allowedClient says whether the request's client is in AllowedIpNets

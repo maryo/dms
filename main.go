@@ -30,6 +30,7 @@ import (
 
 	"github.com/anacrolix/dms/dlna/dms"
 	"github.com/anacrolix/dms/dmsconfig"
+	"github.com/anacrolix/dms/netid"
 	"github.com/anacrolix/dms/rrcache"
 )
 
@@ -250,10 +251,13 @@ func mainErr() error {
 		}
 	}
 
+	servingInterface, servingAddr := networksServed(config, logger)
 	dmsServer := &dms.Server{
-		Bookmarks:    bookmarks,
-		KnownDevices: knownDevices,
-		Logger:       logger,
+		ServingInterface: servingInterface,
+		ServingAddr:      servingAddr,
+		Bookmarks:        bookmarks,
+		KnownDevices:     knownDevices,
+		Logger:           logger,
 		Interfaces: func(ifName string) (ifs []net.Interface) {
 			var err error
 			if ifName == "" {
@@ -553,4 +557,46 @@ func servedRoots(roots []dmsconfig.Root) []dms.Root {
 		served = append(served, dms.Root{Label: r.Label, Path: r.Path})
 	}
 	return served
+}
+
+// networksServed are dms.Server's ServingInterface and ServingAddr by the
+// config: nil for all networks; with OnlyOnNetworks, those of its Networks
+// (by their routers) and those without a router (VPNs, virtual ones).
+func networksServed(config *dmsConfig, logger *slog.Logger) (func(int) bool, func(net.IP) bool) {
+	if !config.OnlyOnNetworks {
+		return nil, nil
+	}
+	known := map[string]string{}
+	for mac, name := range config.Networks {
+		if m := netid.NormalMAC(mac); m != "" {
+			known[m] = name
+		}
+	}
+	var w *netid.Watch
+	serving := func(index int) bool {
+		n, ok := w.Network(index)
+		if !ok {
+			return true // no router
+		}
+		_, ok = known[n.Router]
+		return ok
+	}
+	logNetworks := func() {
+		networks, _ := netid.Current()
+		for _, n := range networks {
+			if name, ok := known[n.Router]; ok {
+				logger.Info("serving on network", "interface", n.Interface, "name", name, "router", n.Router)
+			} else {
+				logger.Info("not serving on network", "interface", n.Interface, "router", n.Router, "gateway", n.Gateway)
+			}
+		}
+	}
+	w = netid.NewWatch(30*time.Second, logNetworks) // logged at once too
+	return serving, func(ip net.IP) bool {
+		if ip == nil || ip.IsLoopback() {
+			return true
+		}
+		index, ok := w.Index(ip)
+		return ok && serving(index)
+	}
 }

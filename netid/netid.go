@@ -1,0 +1,107 @@
+// Package netid tells the networks a computer is on by their routers: the
+// MAC address of each interface's default gateway, the same wherever the
+// computer has its address. dms serves only on networks the user named
+// so (Config.OnlyOnNetworks), a laptop's home, not a café's.
+package netid
+
+import (
+	"net"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Network is the network an interface is on.
+type Network struct {
+	Index     int    // the interface's
+	Interface string // its name
+	Gateway   net.IP // its default gateway (IPv4)
+	// The gateway's MAC address, "aa:bb:cc:dd:ee:ff"; "" when not known.
+	Router string
+}
+
+// Current are the networks of the interfaces with a default gateway; an
+// interface without one (a VPN's, a virtual one) has none.
+func Current() ([]Network, error) { return current() }
+
+// NormalMAC is the MAC address as Network.Router has it: lower case,
+// colons; "" for none.
+func NormalMAC(mac string) string {
+	hw, err := net.ParseMAC(strings.TrimSpace(mac))
+	if err != nil || len(hw) == 0 {
+		return ""
+	}
+	for _, b := range hw {
+		if b != 0 {
+			return hw.String()
+		}
+	}
+	return "" // 00:00:00:00:00:00: not resolved
+}
+
+// Watch keeps the networks of the interfaces, asked every so often, and
+// which interface has an address.
+type Watch struct {
+	mu      sync.Mutex
+	byIndex map[int]Network
+	byIP    map[string]int
+	changed func()
+}
+
+// NewWatch watches the networks, asking every interval; changed, if set,
+// is called when they change.
+func NewWatch(every time.Duration, changed func()) *Watch {
+	w := &Watch{changed: changed}
+	w.refresh()
+	go func() {
+		for range time.Tick(every) {
+			w.refresh()
+		}
+	}()
+	return w
+}
+
+func (w *Watch) refresh() {
+	networks, _ := current()
+	byIndex := map[int]Network{}
+	for _, n := range networks {
+		byIndex[n.Index] = n
+	}
+	byIP := map[string]int{}
+	if ifs, err := net.Interfaces(); err == nil {
+		for _, i := range ifs {
+			addrs, _ := i.Addrs()
+			for _, a := range addrs {
+				if ipn, ok := a.(*net.IPNet); ok {
+					byIP[ipn.IP.String()] = i.Index
+				}
+			}
+		}
+	}
+	w.mu.Lock()
+	differ := len(byIndex) != len(w.byIndex)
+	for i, n := range byIndex {
+		differ = differ || w.byIndex[i].Router != n.Router
+	}
+	w.byIndex, w.byIP = byIndex, byIP
+	w.mu.Unlock()
+	if differ && w.changed != nil {
+		w.changed()
+	}
+}
+
+// Network is the network of the interface; false: none (no gateway).
+func (w *Watch) Network(index int) (Network, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	n, ok := w.byIndex[index]
+	return n, ok
+}
+
+// Index is the interface with the address; false: none known.
+func (w *Watch) Index(ip net.IP) (int, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	i, ok := w.byIP[ip.String()]
+	return i, ok
+}
