@@ -749,6 +749,7 @@ class Frame : public wxFrame {
   int ticks = 0;
 
   // the service bar
+  wxPanel *root; // the window's controls
   wxStaticBitmap *light;
   wxColour lightColour = grey;
   wxStaticText *state;
@@ -837,7 +838,7 @@ class Frame : public wxFrame {
                          : installed() ? "Remove the dms service."
                                        : "Install dms as a service, started with the computer, and start it.");
     if (!running()) restartBar->Hide();
-    Layout();
+    root->Layout(); // the bar is the panel's
   }
 
   void askStatus() {
@@ -1209,7 +1210,7 @@ class Frame : public wxFrame {
         self->load(); // as dms reads it now
         if (self->running()) {
           self->restartBar->Show();
-          self->Layout();
+          self->root->Layout();
         }
         return;
       }
@@ -1231,7 +1232,7 @@ class Frame : public wxFrame {
 public:
   Frame() : wxFrame(nullptr, wxID_ANY, "dms", wxDefaultPosition, wxSize(700, 620)) {
     SetIcons(appIcons());
-    auto *root = new wxPanel(this);
+    root = new wxPanel(this);
     auto *rs = new wxBoxSizer(wxVERTICAL);
 
     auto *svc = new wxBoxSizer(wxHORIZONTAL);
