@@ -1,7 +1,7 @@
 // Package netid tells the networks a computer is on by their routers: the
 // MAC address of each interface's default gateway, the same wherever the
 // computer has its address. dms serves only on networks the user named
-// so (Config.OnlyOnNetworks), a laptop's home, not a café's.
+// so (Config.AllowedNetworks), a laptop's home, not a café's.
 package netid
 
 import (

@@ -182,15 +182,30 @@ func dmscfg_device_defaults(config, device *C.char, errOut **C.char) *C.char {
 }
 
 // dmscfg_networks are the networks the computer is on, by their routers,
-// as JSON: a list of {"Index", "Interface", "ID", "Gateway", "Router"}.
+// and whether dms serves on them by the config file, as JSON: a list of
+// {"Index", "Interface", "ID", "Gateway", "Router", "Served"}.
 //
 //export dmscfg_networks
-func dmscfg_networks(errOut **C.char) *C.char {
-	networks, err := netid.Current()
-	if networks == nil {
-		networks = []netid.Network{}
+func dmscfg_networks(config *C.char, errOut **C.char) *C.char {
+	path := C.GoString(config)
+	var c dmsconfig.Config
+	data, err := readConfig(path)
+	if err == nil && data != nil {
+		_, err = dmsconfig.Parse(data, &c)
 	}
-	return retJSON(networks, err, errOut)
+	if err != nil {
+		return ret("", err, errOut)
+	}
+	type served struct {
+		netid.Network
+		Served bool
+	}
+	networks, err := netid.Current()
+	out := []served{}
+	for _, n := range networks {
+		out = append(out, served{n, c.Serves(n.Router)})
+	}
+	return retJSON(out, err, errOut)
 }
 
 // dmscfg_default_name is the name dms has without FriendlyName.

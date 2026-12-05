@@ -127,7 +127,7 @@ char *dmscfg_devices(char *config, char **err);
 char *dmscfg_device_defaults(char *config, char *device, char **err);
 int dmscfg_forget_device(char *config, char *device, char **err);
 char *dmscfg_default_name();
-char *dmscfg_networks(char **err);
+char *dmscfg_networks(char *config, char **err);
 void dmscfg_free(char *s);
 }
 
@@ -202,19 +202,22 @@ static LibResult dataLocations() {
 }
 
 // The networks the computer is on, by their routers (netid.Network).
+// served: whether dms serves on it by the config file (as dms decides).
 struct NetInfo {
   std::string router, gateway, id, iface;
+  bool served;
 };
 
 static std::vector<NetInfo> currentNetworks() {
   std::vector<NetInfo> nets;
   char *err = nullptr;
-  LibResult r = libResult(dmscfg_networks(&err), err);
+  std::string f = utf8(configFile);
+  LibResult r = libResult(dmscfg_networks(f.data(), &err), err);
   Json j;
   if (!r.ok || !Json::parse(r.out, j)) return nets;
   for (auto &n : j.items)
     if (!n["Router"].str().empty())
-      nets.push_back({n["Router"].str(), n["Gateway"].str(), n["ID"].str(), n["Interface"].str()});
+      nets.push_back({n["Router"].str(), n["Gateway"].str(), n["ID"].str(), n["Interface"].str(), n["Served"].b});
   return nets;
 }
 
@@ -928,11 +931,13 @@ struct Settings {
   std::string friendlyName, charset;
   std::vector<std::string> languages; // of the profile for all devices
   std::vector<std::pair<std::string, std::string>> folders; // folder, display name
-  bool onlyOnNetworks = false;
+  // served on any network (no AllowedNetworks, or ServeOnAnyNetwork),
+  // else on those allowed (AllowedNetworks); hasList: the config has it
+  bool anyNetwork = true, hasList = false;
   std::vector<std::pair<std::string, std::string>> networks; // router, name
   bool operator==(const Settings &o) const {
     return friendlyName == o.friendlyName && charset == o.charset && languages == o.languages && folders == o.folders &&
-           onlyOnNetworks == o.onlyOnNetworks && networks == o.networks;
+           anyNetwork == o.anyNetwork && networks == o.networks;
   }
   bool operator!=(const Settings &o) const { return !(*this == o); }
 };
@@ -1485,7 +1490,8 @@ class Frame : public wxFrame {
     s.languages = langs->codes();
     for (unsigned i = 0; i < (unsigned)folders->GetItemCount(); i++)
       s.folders.emplace_back(utf8(folders->GetTextValue(i, 0)), utf8(folders->GetTextValue(i, 1)));
-    s.onlyOnNetworks = !anyNet->GetValue();
+    s.anyNetwork = anyNet->GetValue();
+    s.hasList = saved.hasList;
     for (unsigned i = 0; i < (unsigned)nets->GetItemCount(); i++)
       s.networks.emplace_back(utf8(nets->GetTextValue(i, 1)), utf8(nets->GetTextValue(i, 0)));
     return s;
@@ -1519,9 +1525,14 @@ class Frame : public wxFrame {
     bool on = !anyNet->GetValue();
     nets->Enable(on);
     removeNet->Enable(on && nets->GetSelectedRow() != wxNOT_FOUND);
-    bool served = !saved.onlyOnNetworks || nowNets.empty();
+    // as dms decides, by the config file
+    std::vector<wxString> unserved;
     for (auto &n : nowNets)
-      for (auto &k : saved.networks) served = served || k.first == n.router;
+      if (!n.served) unserved.push_back(U(n.iface.c_str()));
+    bool served = unserved.empty();
+    if (!served)
+      netState->SetLabel(nowNets.size() == 1 ? wxString("dms isn't served on this network.")
+                                             : "dms isn't served on the network of " + unserved[0] + ".");
     allowNetB->Enable(!busy && !saving);
     if (netState->IsShown() == served) {
       root->GetSizer()->Show(netRow, !served);
@@ -1536,19 +1547,21 @@ class Frame : public wxFrame {
     for (auto &n : nowNets) {
       bool listed = false;
       for (auto &k : networks) listed = listed || k.first == n.router;
-      if (listed) continue;
+      if (listed || n.served) continue;
       wxString name = service::networkName(U(n.id.c_str()));
       networks.emplace_back(n.router, utf8(name.empty() ? U(n.gateway.c_str()) : name));
     }
     std::string v;
     for (auto &n : networks) v += (v.empty() ? "{" : ", ") + jsonString(n.first) + ": " + jsonString(n.second);
-    LibResult r = applyToConfig("[{\"path\": \"Networks\", \"value\": " + v + "}}]");
+    LibResult r = applyToConfig("[{\"path\": \"AllowedNetworks\", \"value\": " + v + "}}]");
     if (!r.ok) {
       wxMessageBox("The network couldn't be allowed. " + firstLine(r.err), "dms", wxOK | wxICON_ERROR, this);
       return;
     }
     // the list as shown, the network added
     saved.networks = networks;
+    saved.hasList = true;
+    nowNets = currentNetworks();
     for (auto &n : networks)
       if (!listedNetwork(n.first)) {
         wxVector<wxVariant> row;
@@ -1583,7 +1596,7 @@ class Frame : public wxFrame {
       row.push_back(wxVariant(U(f.second.c_str())));
       folders->AppendItem(row);
     }
-    anyNet->SetValue(!s.onlyOnNetworks);
+    anyNet->SetValue(s.anyNetwork);
     nets->DeleteAllItems();
     for (auto &n : s.networks) {
       wxVector<wxVariant> row;
@@ -1611,8 +1624,9 @@ class Frame : public wxFrame {
       if (path.type == Json::String) s.folders.emplace_back(path.s, "");
       for (auto &f : path.items) s.folders.emplace_back(f.str(), "");
       for (auto &m : path.members) s.folders.emplace_back(m.first, m.second.str());
-      s.onlyOnNetworks = c["OnlyOnNetworks"].b;
-      for (auto &m : c["Networks"].members) s.networks.emplace_back(m.first, m.second.str());
+      s.hasList = c["AllowedNetworks"].type == Json::Object;
+      s.anyNetwork = !s.hasList || c["ServeOnAnyNetwork"].b;
+      for (auto &m : c["AllowedNetworks"].members) s.networks.emplace_back(m.first, m.second.str());
       std::sort(s.networks.begin(), s.networks.end(),
                 [](const std::pair<std::string, std::string> &a, const std::pair<std::string, std::string> &b) {
                   return a.second < b.second;
@@ -1698,15 +1712,18 @@ class Frame : public wxFrame {
         cmds.push_back({"config", "set", path, U((v + "]").c_str())});
       }
     }
-    if (s.onlyOnNetworks != saved.onlyOnNetworks) {
-      if (s.onlyOnNetworks) cmds.push_back({"config", "set", "OnlyOnNetworks", "true"});
-      else cmds.push_back({"config", "unset", "OnlyOnNetworks"});
-    }
-    if (s.networks != saved.networks) {
-      std::string v;
-      for (auto &n : s.networks) v += (v.empty() ? "{" : ", ") + jsonString(n.first) + ": " + jsonString(n.second);
-      if (v.empty()) cmds.push_back({"config", "unset", "Networks"});
-      else cmds.push_back({"config", "set", "Networks", U((v + "}").c_str())});
+    bool listChanged = s.networks != saved.networks;
+    if (s.anyNetwork != saved.anyNetwork || listChanged) {
+      // the list kept once there (any network still: ServeOnAnyNetwork);
+      // none on any network without one
+      bool keep = !s.anyNetwork || !s.networks.empty() || saved.hasList;
+      if (keep && (listChanged || !saved.hasList)) {
+        std::string v;
+        for (auto &n : s.networks) v += (v.empty() ? "" : ", ") + jsonString(n.first) + ": " + jsonString(n.second);
+        cmds.push_back({"config", "set", "AllowedNetworks", U(("{" + v + "}").c_str())});
+      }
+      if (s.anyNetwork && keep) cmds.push_back({"config", "set", "ServeOnAnyNetwork", "true"});
+      if (!s.anyNetwork) cmds.push_back({"config", "unset", "ServeOnAnyNetwork"});
     }
     for (auto &e : devEdits) deviceCommands(e.first, e.second, cmds);
     return cmds;

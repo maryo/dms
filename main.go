@@ -560,32 +560,21 @@ func servedRoots(roots []dmsconfig.Root) []dms.Root {
 }
 
 // networksServed are dms.Server's ServingInterface and ServingAddr by the
-// config: nil for all networks; with OnlyOnNetworks, those of its Networks
-// (by their routers) and those without a router (VPNs, virtual ones).
+// config (see dmsconfig.Config.Serves): nil for all networks.
 func networksServed(config *dmsConfig, logger *slog.Logger) (func(int) bool, func(net.IP) bool) {
-	if !config.OnlyOnNetworks {
+	if config.AllowedNetworks == nil || config.ServeOnAnyNetwork {
 		return nil, nil
-	}
-	known := map[string]string{}
-	for mac, name := range config.Networks {
-		if m := netid.NormalMAC(mac); m != "" {
-			known[m] = name
-		}
 	}
 	var w *netid.Watch
 	serving := func(index int) bool {
 		n, ok := w.Network(index)
-		if !ok {
-			return true // no router
-		}
-		_, ok = known[n.Router]
-		return ok
+		return !ok || config.Serves(n.Router) // !ok: no router
 	}
 	logNetworks := func() {
 		networks, _ := netid.Current()
 		for _, n := range networks {
-			if name, ok := known[n.Router]; ok {
-				logger.Info("serving on network", "interface", n.Interface, "name", name, "router", n.Router)
+			if config.Serves(n.Router) {
+				logger.Info("serving on network", "interface", n.Interface, "router", n.Router)
 			} else {
 				logger.Info("not serving on network", "interface", n.Interface, "router", n.Router, "gateway", n.Gateway)
 			}
