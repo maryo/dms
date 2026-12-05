@@ -248,19 +248,24 @@ static std::string pickLanguage(wxWindow *parent) {
 }
 
 // A list of languages in order: add from the list, remove, move up and down
-// (arrows from the theme). Buttons beside it (tall windows) or below it.
+// (arrows from the theme). Buttons beside it (tall windows) or below it. A
+// table of one column, as the folders' (the same rows).
 class LanguageList : public wxPanel {
-  wxListBox *list;
+  wxDataViewListCtrl *list;
   wxButton *add, *remove, *up, *down;
   std::vector<std::string> codes_;
 
   void fill() {
-    list->Clear();
-    for (auto &c : codes_) list->Append(languageName(c));
+    list->DeleteAllItems();
+    for (auto &c : codes_) {
+      wxVector<wxVariant> row;
+      row.push_back(wxVariant(languageName(c)));
+      list->AppendItem(row);
+    }
   }
   void changed(int select) {
     fill();
-    if (select >= 0 && select < (int)codes_.size()) list->SetSelection(select);
+    if (select >= 0 && select < (int)codes_.size()) list->SelectRow(select);
     if (onChange) onChange();
   }
 
@@ -268,7 +273,13 @@ public:
   std::function<void()> onChange;
 
   LanguageList(wxWindow *parent, bool below = false) : wxPanel(parent) {
-    list = new wxListBox(this, wxID_ANY);
+    list = new wxDataViewListCtrl(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxDV_SINGLE | wxDV_NO_HEADER);
+    list->AppendTextColumn("", wxDATAVIEW_CELL_INERT);
+    // the column as wide as the list
+    list->Bind(wxEVT_SIZE, [this](wxSizeEvent &e) {
+      e.Skip();
+      list->GetColumn(0)->SetWidth(list->GetClientSize().x);
+    });
     add = new wxButton(this, wxID_ANY, "Add...");
     remove = new wxButton(this, wxID_ANY, "Remove");
     auto *arrows = arrowButtons(this, up, down);
@@ -302,13 +313,13 @@ public:
       changed(codes_.size() - 1);
     });
     remove->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
-      int i = list->GetSelection();
+      int i = list->GetSelectedRow();
       if (i == wxNOT_FOUND) return;
       codes_.erase(codes_.begin() + i);
       changed(std::min<int>(i, codes_.size() - 1));
     });
     auto move = [this](int by) {
-      int i = list->GetSelection(), j = i + by;
+      int i = list->GetSelectedRow(), j = i + by;
       if (i == wxNOT_FOUND || j < 0 || j >= (int)codes_.size()) return;
       std::swap(codes_[i], codes_[j]);
       changed(j);
