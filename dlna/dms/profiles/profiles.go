@@ -798,3 +798,31 @@ func None() *Profiles {
 	ps.Default = ps.build(nil)
 	return ps
 }
+
+// ForgetKnownDevice takes the device of the key (its UDN, else its
+// address) out of the devices file: dms, running, forgets it too, until it
+// sees it again.
+func ForgetKnownDevice(path, key string) error {
+	devices, err := ReadKnownDevices(path)
+	if err != nil {
+		return err
+	}
+	kept := []KnownDevice{}
+	for _, d := range devices {
+		if d.UDN != key && !(d.UDN == "" && d.Address == key) {
+			kept = append(kept, d)
+		}
+	}
+	if len(kept) == len(devices) {
+		return nil
+	}
+	data, err := json.MarshalIndent(kept, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}

@@ -26,6 +26,11 @@ type KnownDevices struct {
 	saved   time.Time
 	dirty   bool        // changed since saved
 	timer   *time.Timer // a save pending
+	// what the file had when read or last written, and when: a device
+	// taken out of it since (a GUI forgetting it) is forgotten, unless
+	// seen again since
+	written   map[string]bool
+	writtenAt time.Time
 }
 
 // knownDevicesSaveEvery is how often the file is written at most.
@@ -38,8 +43,13 @@ func LoadKnownDevices(path string) (*KnownDevices, error) {
 	if err != nil {
 		return nil, err
 	}
+	k.written = map[string]bool{}
 	for _, d := range devices {
 		k.devices[knownKey(&d)] = &d
+		k.written[knownKey(&d)] = true
+	}
+	if fi, err := os.Stat(path); err == nil {
+		k.writtenAt = fi.ModTime()
 	}
 	return k, nil
 }
@@ -150,6 +160,7 @@ func (k *KnownDevices) Flush() error {
 // save writes the file. Called locked.
 func (k *KnownDevices) save() error {
 	k.saved, k.dirty = time.Now(), false
+	k.dropForgotten()
 	devices := []KnownDevice{}
 	for key, d := range k.devices {
 		if time.Since(d.Seen) > profiles.ForgetAfter {
@@ -170,7 +181,40 @@ func (k *KnownDevices) save() error {
 	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, k.path)
+	if err := os.Rename(tmp, k.path); err != nil {
+		return err
+	}
+	k.written = map[string]bool{}
+	for _, d := range devices {
+		k.written[knownKey(&d)] = true
+	}
+	if fi, err := os.Stat(k.path); err == nil {
+		k.writtenAt = fi.ModTime()
+	}
+	return nil
+}
+
+// dropForgotten forgets the devices taken out of the file since it was
+// last written (see profiles.ForgetKnownDevice), unless seen again after.
+// Called locked.
+func (k *KnownDevices) dropForgotten() {
+	fi, err := os.Stat(k.path)
+	if err != nil || !fi.ModTime().After(k.writtenAt) {
+		return
+	}
+	devices, err := ReadKnownDevices(k.path)
+	if err != nil {
+		return
+	}
+	in := map[string]bool{}
+	for _, d := range devices {
+		in[knownKey(&d)] = true
+	}
+	for key := range k.written {
+		if d := k.devices[key]; d != nil && !in[key] && !d.Seen.After(fi.ModTime()) {
+			delete(k.devices, key)
+		}
+	}
 }
 
 // noteConnected notes the client of the request as connected.

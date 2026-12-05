@@ -125,6 +125,7 @@ int dmscfg_apply(char *config, char *changes, char **err);
 char *dmscfg_locations(char *config, char **err);
 char *dmscfg_devices(char *config, char **err);
 char *dmscfg_device_defaults(char *config, char *device, char **err);
+int dmscfg_forget_device(char *config, char *device, char **err);
 char *dmscfg_default_name();
 void dmscfg_free(char *s);
 }
@@ -174,6 +175,15 @@ static LibResult knownDevices() {
   std::string f = utf8(configFile);
   char *out = dmscfg_devices(f.data(), &err);
   return libResult(out, err);
+}
+
+// Takes the device out of the devices file: dms forgets it until it sees
+// it again.
+static LibResult forgetDevice(std::string device) {
+  char *err = nullptr;
+  std::string f = utf8(configFile);
+  dmscfg_forget_device(f.data(), device.data(), &err);
+  return libResult(nullptr, err);
 }
 
 static LibResult deviceDefaults(std::string device) {
@@ -785,6 +795,23 @@ private:
     selectionChanged();
   }
 
+  // The selected device, if dms has seen it (not one only in the settings).
+  bool forgettable() const {
+    int sel = list->GetSelectedRow();
+    return sel >= 0 && sel < (int)devices.size() && devices[sel]["seen"].type != Json::Null;
+  }
+
+  void forget() {
+    if (!forgettable()) return;
+    const Json &d = devices[list->GetSelectedRow()];
+    LibResult r = forgetDevice(d["udn"].str().empty() ? d["address"].str() : d["udn"].str());
+    if (!r.ok) {
+      wxMessageBox("Not forgotten: " + firstLine(r.err), "dms", wxOK | wxICON_ERROR, this);
+      return;
+    }
+    refreshNow();
+  }
+
   void selectionChanged() {
     int sel = list->GetSelectedRow();
     const Json *d = sel >= 0 && sel < (int)devices.size() ? &devices[sel] : nullptr;
@@ -816,12 +843,28 @@ public:
     list->AppendTextColumn("Last connected", wxDATAVIEW_CELL_INERT, 110);
     list->SetToolTip("Devices dms has seen on the network; green: browsing or playing now, grey: not.\n"
                      "Last connected: when the device last browsed or played; Never: only seen.\n"
-                     "Profiles: the settings it got, in their order.");
+                     "Profiles: the settings it got, in their order.\n"
+                     "Delete forgets one until dms sees it again; unseen for 90 days, one goes by itself.");
     sizer->Add(list, 0, wxEXPAND | wxALL, 10 + edge(this));
     box = new wxStaticBoxSizer(wxVERTICAL, this, "No device selected");
     settings(box);
     sizer->Add(box, 0, wxEXPAND | wxLEFT | wxRIGHT, 10);
     list->Bind(wxEVT_DATAVIEW_SELECTION_CHANGED, [this](wxDataViewEvent &) { selectionChanged(); });
+    // forgetting a device: Delete, or from its menu
+    Bind(wxEVT_CHAR_HOOK, [this](wxKeyEvent &e) {
+      wxWindow *f = wxWindow::FindFocus();
+      if (e.GetKeyCode() == WXK_DELETE && f && (f == list || f->GetParent() == list)) forget();
+      else e.Skip();
+    });
+    list->Bind(wxEVT_DATAVIEW_ITEM_CONTEXT_MENU, [this](wxDataViewEvent &e) {
+      if (!e.GetItem().IsOk()) return;
+      list->Select(e.GetItem());
+      selectionChanged();
+      wxMenu menu;
+      menu.Append(wxID_DELETE, "Forget\tDel", "Take it out of the list until dms sees it again");
+      menu.Enable(wxID_DELETE, forgettable());
+      if (list->GetPopupMenuSelectionFromUser(menu) == wxID_DELETE) forget();
+    });
   }
 };
 
@@ -1023,17 +1066,17 @@ class Frame : public wxFrame {
     root->Layout();
   }
 
-  // Which networks the firewall lets dms in on: as the user picks, those
-  // the computer is on and private ones offered.
-  void firewallDialog() {
+  // The networks the firewall is to let dms in on, as the user picks them
+  // (false: cancelled): those it does, else those the computer is on and
+  // private ones offered.
+  bool pickFirewall(long &picked, const wxString &intro) {
     wxDialog d(this, wxID_ANY, "Firewall");
     auto *s = new wxBoxSizer(wxVERTICAL);
-    s->Add(new wxStaticText(&d, wxID_ANY, "Windows' firewall lets dms in on these networks, and devices on them see it.\n"
-                                          "This computer is now on: " + networks(fw.current) + "."),
-           0, wxALL, 12);
+    s->Add(new wxStaticText(&d, wxID_ANY, intro + "This computer is now on: " + networks(fw.current) + "."), 0, wxALL,
+           12);
     long offered = fw.allowed ? fw.allowed : fw.current | service::fwPrivate;
-    auto *priv = new wxCheckBox(&d, wxID_ANY, "Private networks: at home, at work");
-    auto *pub = new wxCheckBox(&d, wxID_ANY, U("Public networks: in cafés, hotels, on trains"));
+    auto *priv = new wxCheckBox(&d, wxID_ANY, "Private networks: those Windows has as such, as at home");
+    auto *pub = new wxCheckBox(&d, wxID_ANY, U("Public networks: any other one, as in a café or a hotel"));
     priv->SetValue(offered & service::fwPrivate);
     pub->SetValue(offered & service::fwPublic);
     s->Add(priv, 0, wxLEFT | wxRIGHT, 12);
@@ -1044,23 +1087,31 @@ class Frame : public wxFrame {
       dom->SetValue(offered & service::fwDomain);
       s->Add(dom, 0, wxLEFT | wxRIGHT | wxTOP, 12);
     }
-    if (fw.current & service::fwPublic) {
-      auto *hint = new wxStaticText(&d, wxID_ANY, "Windows takes the network this computer is on for a public one: "
-                                                  "anyone on it sees dms.\nIf it is your home network, making it "
-                                                  "private in Windows' network settings is safer:\nthen let dms in "
-                                                  "on private networks only.");
-      s->Add(hint, 0, wxALL, 12);
-    }
+    if (fw.current & service::fwPublic)
+      s->Add(new wxStaticText(&d, wxID_ANY,
+                              "Windows has this computer's network as a public one, as it suggests for any network.\n"
+                              "Let in on public networks, dms is seen on any public network this computer joins\n"
+                              "too. Of no matter for a computer staying at home; for a laptop, making the home\n"
+                              "network private in Windows' settings and letting dms in on private networks only\n"
+                              "keeps it unseen elsewhere."),
+             0, wxALL, 12);
     auto *buttons = new wxStdDialogButtonSizer;
     buttons->AddButton(button(&d, "", wxID_OK));
     buttons->AddButton(button(&d, "", wxID_CANCEL));
     buttons->Realize();
     s->Add(buttons, 0, wxEXPAND | wxALL, 12);
     d.SetSizerAndFit(s);
-    if (d.ShowModal() != wxID_OK) return;
-    long p = (priv->GetValue() ? service::fwPrivate : 0) | (pub->GetValue() ? service::fwPublic : 0) |
+    if (d.ShowModal() != wxID_OK) return false;
+    picked = (priv->GetValue() ? service::fwPrivate : 0) | (pub->GetValue() ? service::fwPublic : 0) |
              (dom && dom->GetValue() ? service::fwDomain : 0);
-    if (p == fw.allowed) return;
+    return true;
+  }
+
+  void firewallDialog() {
+    long p;
+    if (!pickFirewall(p, "Windows' firewall lets dms in on these networks: devices on them see it.\n") ||
+        p == fw.allowed)
+      return;
     busy = true;
     showStatus();
     wxWeakRef<Frame> self(this);
@@ -1114,7 +1165,8 @@ class Frame : public wxFrame {
   // where this user can read it too).
   void install() {
     std::string changes;
-    if (!wxFileExists(configFile)) changes = "{\"path\": \"Path\", \"value\": []}";
+    if (!wxFileExists(configFile))
+      changes = "{\"path\": \"Path\", \"value\": []}, {\"path\": \"DataPath\", \"value\": \".\"}";
 #ifdef __WXMSW__
     if (config["DataPath"].type == Json::Null) {
       wxString dataPath = wxFileName(configFile).GetPath().IsSameAs(service::folder(), false) ? wxString(".")
@@ -1130,6 +1182,14 @@ class Frame : public wxFrame {
         return;
       }
     }
+#ifdef __WXMSW__
+    // on a public network the user decides, else that one and private ones
+    long profiles = fw.current | service::fwPrivate;
+    if ((fw.current & service::fwPublic) &&
+        !pickFirewall(profiles, "Installed, dms is let in by Windows' firewall on the networks checked.\n"))
+      return;
+    service::installFirewall = profiles;
+#endif
     serviceAction("install");
   }
 
@@ -1420,6 +1480,8 @@ class Frame : public wxFrame {
       if (c[1] == "set") changes += ", \"value\": " + utf8(c[3]);
       changes += "}";
     }
+    // a new config: dms's data beside it
+    if (!wxFileExists(configFile)) changes = "[{\"path\": \"DataPath\", \"value\": \".\"}, " + changes.substr(1);
     LibResult r = applyToConfig(changes + "]");
     if (!r.ok) {
       closeAfterSave = false;
@@ -1679,6 +1741,12 @@ public:
     saveB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { save(); });
     root->SetSizer(rs);
     {
+      // at least as big as all it holds (the largest page's settings)
+      wxSize best = root->GetBestSize(), now = GetClientSize();
+      SetClientSize(wxSize(std::max(now.x, best.x), std::max(now.y, best.y)));
+      SetMinClientSize(best);
+    }
+    {
       int w = 0;
       for (auto *b : sideButtons) w = std::max({w, b->GetBestSize().x, b->GetMinSize().x});
       for (auto *b : sideButtons) b->SetMinSize(wxSize(w, b->GetMinSize().y));
@@ -1733,8 +1801,12 @@ public:
 #ifdef __WXMSW__
     if (argc > 2 && wxString(argv[1]) == "--service") ExitProcess(service::elevated(argc, argv));
 #endif
-    // -config's, else the installed service's, else the default
+    // -config's, else config.json beside this program (portable), else the
+    // installed service's, else the default
     configFile = configArg(argc, argv);
+    wxFileName beside(wxStandardPaths::Get().GetExecutablePath());
+    beside.SetFullName("config.json");
+    if (configFile.empty() && beside.FileExists()) configFile = beside.GetFullPath();
     if (configFile.empty()) configFile = service::installedConfig();
     if (configFile.empty()) configFile = service::defaultConfig();
     (new Frame())->Show();

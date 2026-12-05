@@ -39,9 +39,10 @@ archives:
       # the licence asks for its notice with binaries
       - LICENSE
       - profiles/*
-      # the example config, with comments, as config.json
+      # the example config, with comments: renamed config.json beside the
+      # programs, settings and data stay in their folder (portable)
       - src: config.example.json
-        dst: config.json
+        dst: config.dist.json
       - src: "gui/dist/{{ .Os }}/*"
         strip_parent: true
       # the licences of what dms-gui holds (WinSW on Windows)
@@ -57,4 +58,4 @@ archives:
       - LICENSE
       - profiles/*
       - src: config.example.json
-        dst: config.json
+        dst: config.dist.json

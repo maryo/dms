@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/anacrolix/dms/dlna/dms/profiles"
 )
 
 func TestKnownDevices(t *testing.T) {
@@ -66,5 +68,35 @@ func TestKnownDevices(t *testing.T) {
 	k2, err := LoadKnownDevices(path)
 	if err != nil || len(k2.devices) != 1 {
 		t.Errorf("loaded: %v %v", k2, err)
+	}
+}
+
+func TestForgetKnownDevice(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "devices.json")
+	k, _ := LoadKnownDevices(path)
+	tv := DeviceDescription{UDN: "uuid:tv", DeviceType: "urn:schemas-upnp-org:device:MediaRenderer:1"}
+	k.seen("192.168.1.13", tv)
+	k.connected("192.168.1.20", "VLC/3.0", nil, "")
+	k.Flush()
+	// a GUI forgets VLC: dms, running, doesn't write it back
+	time.Sleep(10 * time.Millisecond)
+	if err := profiles.ForgetKnownDevice(path, "192.168.1.20"); err != nil {
+		t.Fatal(err)
+	}
+	k.mu.Lock()
+	k.changed()
+	k.mu.Unlock()
+	k.Flush()
+	if got, _ := ReadKnownDevices(path); len(got) != 1 || got[0].UDN != "uuid:tv" {
+		t.Errorf("VLC written back: %+v", got)
+	}
+	// the TV forgotten, then seen again: back
+	time.Sleep(10 * time.Millisecond)
+	profiles.ForgetKnownDevice(path, "uuid:tv")
+	time.Sleep(10 * time.Millisecond)
+	k.seen("192.168.1.13", tv)
+	k.Flush()
+	if got, _ := ReadKnownDevices(path); len(got) != 1 || got[0].UDN != "uuid:tv" {
+		t.Errorf("the TV seen again, not back: %+v", got)
 	}
 }

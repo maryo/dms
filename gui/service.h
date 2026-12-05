@@ -271,6 +271,9 @@ static void netsh(const wxString &args) {
 
 enum { fwDomain = 1, fwPrivate = 2, fwPublic = 4 };
 
+// The networks installing lets dms in on (see act); none: no rule.
+static long installFirewall = fwPrivate;
+
 // The installed service's dms (its wrapper's settings' executable), else
 // the one beside this program.
 static wxString serviceDms() {
@@ -593,8 +596,7 @@ static void chain(std::shared_ptr<std::vector<std::vector<wxString>>> cmds, size
 static void act(const std::string &action, const wxString &config, Done done) {
 #ifdef __WXMSW__
   if (action == "install") {
-    // dms let in on the networks the computer is on, and private ones
-    runElevated({"install", config, userSid(), wxString::Format("%ld", firewall().current | fwPrivate)}, done);
+    runElevated({"install", config, userSid(), wxString::Format("%ld", installFirewall)}, done);
     return;
   }
   if (action == "uninstall" || action == "uninstall+firewall") {

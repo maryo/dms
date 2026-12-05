@@ -149,6 +149,27 @@ func dmscfg_devices(config *C.char, errOut **C.char) *C.char {
 	return retJSON(devices, err, errOut)
 }
 
+// dmscfg_forget_device takes the device (its UDN, else its address) out
+// of the devices file: dms forgets it until it sees it again. 0: done.
+//
+//export dmscfg_forget_device
+func dmscfg_forget_device(config, device *C.char, errOut **C.char) C.int {
+	path := C.GoString(config)
+	var c dmsconfig.Config
+	data, err := readConfig(path)
+	if err == nil && data != nil {
+		_, err = dmsconfig.Parse(data, &c)
+	}
+	if err == nil {
+		err = profiles.ForgetKnownDevice(c.Locate(path).Devices, C.GoString(device))
+	}
+	ret("", err, errOut)
+	if err != nil {
+		return 1
+	}
+	return 0
+}
+
 // dmscfg_device_defaults are the settings the device (its UDN, else its
 // address) gets without a profile of its own, as JSON: {"Transcode":
 // true, "BurnInSubtitles": "image", "PreferredSubtitleLanguages": […]}.

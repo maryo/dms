@@ -21,7 +21,8 @@ profiles only in the config file.
 `dms -config config.json`. The file is JSON with comments (`//`, `/* */`) and
 trailing commas allowed (JSONC/HuJSON). Setting names are not case-sensitive.
 An example with the settings commented out is `config.example.json`
-(`config.json` in releases).
+(`config.dist.json` in releases): renamed `config.json`, beside dms-gui,
+the settings and dms's data stay in that folder (portable).
 
 - A setting dms doesn't know is logged as an error and left out; the rest of
   the file still applies.
@@ -339,7 +340,10 @@ used settings (the server's name, folders, subtitle languages, a device's
 own settings), keeping the config file's comments, and installs,
 uninstalls, starts and stops the service. It shows the devices dms has
 seen and the service's log. It changes the installed service's config,
-else the default one; `-config file` another. On Linux it adds itself to
+else the default one: `%ProgramData%\dms\config.json` on Windows,
+`~/.dms/config.json` on Linux, with dms's data beside it. A `config.json`
+beside dms-gui is taken first (portable: settings and data in the
+program's folder); `-config file` before all. On Linux it adds itself to
 the desktop's menu.
 
 ## Windows
