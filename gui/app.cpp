@@ -1068,7 +1068,7 @@ class Frame : public wxFrame {
                                           : "dms is allowed on " + networks(fw.allowed) + "; this computer is on " +
                                                 networks(fw.current) + ".");
     // no rule yet: one made for private networks at once; else changed
-    fwB->SetLabel(fw.allowed ? "Firewall..." : "Allow");
+    fwB->SetLabel(fw.allowed ? "Firewall..." : "Allow access");
     fwB->SetToolTip(fw.allowed ? wxString("Choose the networks Windows' firewall allows dms on.")
                                : "Allow dms on private networks in Windows' firewall, then choose others.");
     fwB->Enable(fw.error.empty() && !busy);
@@ -1127,8 +1127,8 @@ class Frame : public wxFrame {
     return true;
   }
 
-  // No rule yet: one for private networks, the window then shown to
-  // change it; else the window.
+  // No rule yet: one for private networks, the window then shown on a
+  // public network to change it; else the window.
   void firewallDialog() {
     if (fw.allowed) {
       long p;
@@ -1149,7 +1149,11 @@ class Frame : public wxFrame {
         wxMessageBox("The firewall couldn't be changed. " + firstLine(err), "dms", wxOK | wxICON_ERROR, self);
       self->showStatus();
       self->showFirewall();
-      if (err.empty() && thenWindow && self->fw.allowed) self->CallAfter([self] {
+      // on a public network still blocked: the window, to allow it there
+      long current = self->fw.current & self->fw.enabled;
+      if (err.empty() && thenWindow && self->fw.allowed && (current & service::fwPublic) &&
+          !(self->fw.allowed & service::fwPublic))
+        self->CallAfter([self] {
         if (self) self->firewallDialog();
       });
     });
@@ -1572,7 +1576,7 @@ public:
 #ifdef __WXMSW__
     auto *fwRow = new wxBoxSizer(wxHORIZONTAL);
     fwState = new wxStaticText(root, wxID_ANY, "");
-    fwB = button(root, "Firewall...");
+    fwB = button(root, "Allow access"); // the longer label sizes it
     fwRow->Add(fwState, 1, wxALIGN_CENTER_VERTICAL);
     fwRow->Add(fwB);
     rs->Add(fwRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
