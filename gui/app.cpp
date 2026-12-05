@@ -1,23 +1,48 @@
 // dms settings: a window of native controls (wxWidgets) that reads and
-// changes dms through its commands (dms config, dms service).
+// changes dms through its commands (dms config, dms service), dms beside
+// this program.
 #include <wx/wx.h>
 #include <wx/notebook.h>
 #include <wx/listctrl.h>
 #include <wx/dataview.h>
 #include <wx/choicdlg.h>
+#include <wx/dirdlg.h>
 #include <wx/artprov.h>
-#include <wx/bmpbuttn.h>
 #include <wx/fontenum.h>
+#include <wx/imaglist.h>
+#include <wx/dcmemory.h>
 #include <wx/process.h>
 #include <wx/stdpaths.h>
 #include <wx/filename.h>
 #include <wx/weakref.h>
+#include <algorithm>
 #include <ctime>
 #include <functional>
+#include <memory>
+#ifdef __WXMSW__
+#include <wx/msw/wrapwin.h>
+#include <shellapi.h>
+#endif
 
 #include "json.h"
 
 #define U(s) wxString::FromUTF8(s)
+
+static std::string utf8(const wxString &s) { return std::string(s.utf8_str()); }
+
+// JSON of a string.
+static std::string jsonString(const std::string &s) {
+  std::string out = "\"";
+  for (unsigned char c : s) {
+    if (c == '"' || c == '\\') out += '\\', out += c;
+    else if (c < 0x20) {
+      char buf[8];
+      snprintf(buf, sizeof buf, "\\u%04x", c);
+      out += buf;
+    } else out += c;
+  }
+  return out + "\"";
+}
 
 // Languages to pick from, by ISO 639-2 code: dms takes these.
 static const char *languages[][2] = {
@@ -28,10 +53,10 @@ static const char *languages[][2] = {
   {"fin", "Finnish"}, {"jpn", "Japanese"}, {"chi", "Chinese"}, {"kor", "Korean"},
 };
 
-static wxString languageName(const wxString &code) {
+static wxString languageName(const std::string &code) {
   for (auto &l : languages)
     if (code == l[0]) return wxString(l[1]) + " (" + code + ")";
-  return code;
+  return U(code.c_str());
 }
 
 // A list of languages in order: add from the list, remove, move up and down
@@ -39,6 +64,7 @@ static wxString languageName(const wxString &code) {
 class LanguageList : public wxPanel {
   wxListBox *list;
   wxButton *add, *remove, *up, *down;
+  std::vector<std::string> codes_;
 
   // An arrow button: on Windows a glyph of its icon font (Segoe Fluent
   // Icons on 11, Segoe MDL2 Assets on 10), else a plain arrow; elsewhere
@@ -63,10 +89,21 @@ class LanguageList : public wxPanel {
 #endif
   }
 
+  void fill() {
+    list->Clear();
+    for (auto &c : codes_) list->Append(languageName(c));
+  }
+  void changed(int select) {
+    fill();
+    if (select >= 0 && select < (int)codes_.size()) list->SetSelection(select);
+    if (onChange) onChange();
+  }
+
 public:
-  LanguageList(wxWindow *parent, std::initializer_list<const char *> codes, bool below = false) : wxPanel(parent) {
+  std::function<void()> onChange;
+
+  LanguageList(wxWindow *parent, bool below = false) : wxPanel(parent) {
     list = new wxListBox(this, wxID_ANY);
-    for (auto c : codes) list->Append(languageName(c));
     add = new wxButton(this, wxID_ANY, "Add...");
     remove = new wxButton(this, wxID_ANY, "Remove");
     up = arrow(true);
@@ -102,22 +139,31 @@ public:
       wxArrayString names;
       for (auto &l : languages) names.Add(languageName(l[0]));
       wxSingleChoiceDialog d(this, "Language:", "Add a subtitle language", names);
-      if (d.ShowModal() == wxID_OK && list->FindString(d.GetStringSelection()) == wxNOT_FOUND)
-        list->Append(d.GetStringSelection());
+      if (d.ShowModal() != wxID_OK) return;
+      std::string code = languages[d.GetSelection()][0];
+      if (std::find(codes_.begin(), codes_.end(), code) != codes_.end()) return;
+      codes_.push_back(code);
+      changed(codes_.size() - 1);
     });
     remove->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
-      if (list->GetSelection() != wxNOT_FOUND) list->Delete(list->GetSelection());
+      int i = list->GetSelection();
+      if (i == wxNOT_FOUND) return;
+      codes_.erase(codes_.begin() + i);
+      changed(std::min<int>(i, codes_.size() - 1));
     });
     auto move = [this](int by) {
       int i = list->GetSelection(), j = i + by;
-      if (i == wxNOT_FOUND || j < 0 || j >= (int)list->GetCount()) return;
-      wxString s = list->GetString(i);
-      list->Delete(i);
-      list->Insert(s, j);
-      list->SetSelection(j);
+      if (i == wxNOT_FOUND || j < 0 || j >= (int)codes_.size()) return;
+      std::swap(codes_[i], codes_[j]);
+      changed(j);
     };
     up->Bind(wxEVT_BUTTON, [move](wxCommandEvent &) { move(-1); });
     down->Bind(wxEVT_BUTTON, [move](wxCommandEvent &) { move(1); });
+  }
+  const std::vector<std::string> &codes() const { return codes_; }
+  void setCodes(const std::vector<std::string> &c) {
+    codes_ = c;
+    fill();
   }
   void Enable2(bool on) {
     for (wxWindow *w : std::initializer_list<wxWindow *>{list, add, remove, up, down}) w->Enable(on);
@@ -135,11 +181,32 @@ static wxString dmsPath() {
   return f.GetFullPath();
 }
 
-// A dms command run in the background: its output and error read as they
-// come (a full pipe would stop it), done called with its exit code and
-// them, as UTF-8.
-class DmsCommand : public wxProcess {
-  std::function<void(int, const std::string &, const std::string &)> done;
+#ifdef __WXMSW__
+// An argument as Windows programs split their command line
+// (CommandLineToArgvW): quoted, backslashes before a quote doubled.
+static wxString quoteArg(const wxString &arg) {
+  wxString out = "\"";
+  size_t slashes = 0;
+  for (wxUniChar c : arg) {
+    if (c == '\\') {
+      slashes++;
+      continue;
+    }
+    if (c == '"') out += wxString('\\', slashes * 2 + 1) + "\"";
+    else out += wxString('\\', slashes) + c;
+    slashes = 0;
+  }
+  return out + wxString('\\', slashes * 2) + "\"";
+}
+#endif
+
+typedef std::function<void(int status, const std::string &out, const std::string &err)> Done;
+
+// A command run in the background: its output and error read as they come
+// (a full pipe would stop it), done called with its exit code and them, as
+// UTF-8.
+class Command : public wxProcess {
+  Done done;
   std::string out, err;
   wxTimer reader;
 
@@ -153,8 +220,7 @@ class DmsCommand : public wxProcess {
     }
   }
 
-public:
-  DmsCommand(std::function<void(int, const std::string &, const std::string &)> done) : done(std::move(done)) {
+  Command(Done done) : done(std::move(done)) {
     Redirect();
     reader.Bind(wxEVT_TIMER, [this](wxTimerEvent &) {
       drain(GetInputStream(), out);
@@ -162,6 +228,8 @@ public:
     });
     reader.Start(50);
   }
+
+public:
   void OnTerminate(int, int status) override {
     reader.Stop();
     drain(GetInputStream(), out);
@@ -170,19 +238,76 @@ public:
     delete this;
   }
 
-  // Runs dms with the arguments; false when it couldn't be started.
-  static bool run(const wxArrayString &args, std::function<void(int, const std::string &, const std::string &)> done) {
-    wxString cmd = "\"" + dmsPath() + "\"";
-    for (auto &a : args) cmd += " \"" + a + "\"";
-    auto *p = new DmsCommand(std::move(done));
-    if (wxExecute(cmd, wxEXEC_ASYNC | wxEXEC_HIDE_CONSOLE, p) == 0) {
+  // Runs the program with the arguments; done is told when it can't be
+  // started too (status -1).
+  static void run(const wxString &program, const std::vector<wxString> &args, Done done) {
+    auto *p = new Command(done);
+#ifdef __WXMSW__
+    wxString cmd = quoteArg(program);
+    for (auto &a : args) cmd += " " + quoteArg(a);
+    long pid = wxExecute(cmd, wxEXEC_ASYNC | wxEXEC_HIDE_CONSOLE, p);
+#else
+    std::vector<wxString> all{program};
+    all.insert(all.end(), args.begin(), args.end());
+    std::vector<const wchar_t *> argv;
+    for (auto &a : all) argv.push_back(a.wc_str());
+    argv.push_back(nullptr);
+    long pid = wxExecute(argv.data(), wxEXEC_ASYNC, p);
+#endif
+    if (pid == 0) {
       p->reader.Stop();
       delete p;
-      return false;
+      done(-1, "", utf8("can't run " + program));
     }
-    return true;
   }
 };
+
+// Runs dms with the arguments.
+static void runDms(const std::vector<wxString> &args, Done done) { Command::run(dmsPath(), args, std::move(done)); }
+
+// Runs dms with the arguments as an administrator (Windows: asking by UAC;
+// elsewhere by pkexec, for services root keeps); on Windows its output
+// isn't kept.
+static void runDmsElevated(const std::vector<wxString> &args, Done done) {
+#ifdef __WXMSW__
+  wxString params;
+  for (auto &a : args) params += (params.empty() ? "" : " ") + quoteArg(a);
+  wxString exe = dmsPath();
+  SHELLEXECUTEINFOW info = {sizeof info};
+  info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+  info.lpVerb = L"runas";
+  info.lpFile = exe.wc_str();
+  info.lpParameters = params.wc_str();
+  info.nShow = SW_HIDE;
+  if (!ShellExecuteExW(&info) || !info.hProcess) {
+    done(-1, "", GetLastError() == ERROR_CANCELLED ? "cancelled" : "can't run dms as an administrator");
+    return;
+  }
+  auto *t = new wxTimer();
+  HANDLE h = info.hProcess;
+  t->Bind(wxEVT_TIMER, [t, h, done](wxTimerEvent &) {
+    if (WaitForSingleObject(h, 0) != WAIT_OBJECT_0) return;
+    DWORD code = 1;
+    GetExitCodeProcess(h, &code);
+    CloseHandle(h);
+    t->Stop();
+    done(code, "", code ? "dms failed" : "");
+    wxTheApp->CallAfter([t] { delete t; });
+  });
+  t->Start(200);
+#else
+  std::vector<wxString> all{dmsPath()};
+  all.insert(all.end(), args.begin(), args.end());
+  Command::run("pkexec", all, std::move(done));
+#endif
+}
+
+// The first line of what a command said, for a message.
+static wxString firstLine(const std::string &s) {
+  wxString t = U(s.c_str());
+  t.Trim().Trim(false);
+  return t.BeforeFirst('\n');
+}
 
 // Seconds since 1970 of an RFC 3339 time, as dms writes them
 // ("2026-12-05T03:04:38.759+01:00"); 0 if it isn't one.
@@ -206,28 +331,104 @@ static time_t parseTime(const std::string &s) {
   return t;
 }
 
-// When a device last connected, for the list: Now (in the last two
-// minutes: playing or browsing), a time today, Yesterday and a time, a
-// date and a time; Never.
+// Whether a device connected in the last two minutes: playing or browsing.
+static bool activeNow(const std::string &rfc3339) {
+  time_t t = parseTime(rfc3339);
+  return t != 0 && time(nullptr) - t < 120;
+}
+
+// When a device last connected, for the list: Now, a time today,
+// Yesterday and a time, a date and a time; Never.
 static wxString lastConnected(const std::string &rfc3339) {
   time_t t = parseTime(rfc3339);
   if (t == 0) return "Never";
-  if (time(nullptr) - t < 120) return "Now";
+  if (activeNow(rfc3339)) return "Now";
   wxDateTime when(t), today = wxDateTime::Today();
   if (when >= today) return when.Format("%H:%M");
   if (when >= today - wxDateSpan::Day()) return "Yesterday " + when.Format("%H:%M");
   return when.FormatDate() + " " + when.Format("%H:%M");
 }
 
-// The devices dms has seen (dms service devices), asked again while the
-// page is shown, at most every 30 seconds.
-class DevicesPage : public wxPanel {
+// A coloured dot: green running or active, red stopped, grey neither.
+static const wxColour green(40, 180, 75), red(215, 50, 45), grey(150, 150, 150);
+static wxBitmap dot(int size, const wxColour &colour) {
+  wxBitmap b(size, size);
+  {
+    wxMemoryDC dc(b);
+    dc.SetBackground(*wxWHITE_BRUSH);
+    dc.Clear();
+    dc.SetPen(wxPen(colour.ChangeLightness(85)));
+    dc.SetBrush(wxBrush(colour));
+    dc.DrawCircle(size / 2, size / 2, size * 3 / 10);
+  }
+  b.SetMask(new wxMask(b, *wxWHITE));
+  return b;
+}
+
+// A page of what dms tells, asked again while it is shown: every so many
+// seconds, and by its Refresh button. Above it: when it was updated.
+class LivePage : public wxPanel {
+  wxStaticText *updated;
+  wxLongLong asked = 0; // ms
+  int every;
+  bool asking = false;
+
+protected:
+  wxBoxSizer *sizer;
+  wxStaticText *message;
+
+  // Asks dms; answered is called back.
+  virtual void ask(std::function<void()> answered) = 0;
+
+  // Shows dms's complaint; "" hides it.
+  void complain(const wxString &m) {
+    message->SetLabel(m);
+    message->Show(!m.empty());
+    Layout();
+  }
+
+public:
+  LivePage(wxWindow *parent, int everySeconds) : wxPanel(parent), every(everySeconds * 1000) {
+    sizer = new wxBoxSizer(wxVERTICAL);
+    auto *top = new wxBoxSizer(wxHORIZONTAL);
+    message = new wxStaticText(this, wxID_ANY, "");
+    message->SetForegroundColour(*wxRED);
+    message->Hide();
+    top->Add(message, 1, wxALIGN_CENTER_VERTICAL);
+    top->AddStretchSpacer();
+    updated = new wxStaticText(this, wxID_ANY, "");
+    updated->SetToolTip(wxString::Format("Updated automatically every %d seconds while this page is shown.", everySeconds));
+    top->Add(updated, 0, wxALIGN_CENTER_VERTICAL);
+    auto *refresh = new wxButton(this, wxID_ANY, "Refresh");
+    top->Add(refresh, 0, wxLEFT, 8);
+    sizer->Add(top, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
+    SetSizer(sizer);
+    refresh->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { refreshNow(); });
+  }
+
+  // Asks, unless it was asked lately.
+  void refresh() {
+    if (asked == 0 || wxGetLocalTimeMillis() - asked >= every) refreshNow();
+  }
+  void refreshNow() {
+    if (asking) return;
+    asking = true;
+    asked = wxGetLocalTimeMillis();
+    wxWeakRef<LivePage> self(this); // the window may be closed first
+    ask([self] {
+      if (!self) return;
+      self->asking = false;
+      self->updated->SetLabel("Updated " + wxDateTime::Now().Format("%H:%M:%S"));
+      self->Layout();
+    });
+  }
+};
+
+// The devices dms has seen (dms service devices).
+class DevicesPage : public LivePage {
   wxListCtrl *list;
   wxStaticBoxSizer *box;
-  wxStaticText *message;
   std::vector<Json> devices;
-  wxLongLong asked = 0; // ms
-  bool asking = false;
 
   static std::string key(const Json &d) { return d["udn"].str().empty() ? d["address"].str() : d["udn"].str(); }
   static wxString name(const Json &d) {
@@ -235,16 +436,13 @@ class DevicesPage : public wxPanel {
     return U(n.empty() ? d["userAgent"].str().c_str() : n.c_str());
   }
 
-  void show(const std::string &out, const std::string &err, int status) {
+  void show(int status, const std::string &out, const std::string &err) {
     Json all;
     if (status != 0 || !Json::parse(out, all) || all.type != Json::Array) {
-      wxString e = U(err.c_str()).Trim();
-      message->SetLabel(e.empty() ? wxString("dms didn't tell the devices.") : e);
-      message->Show();
-      Layout();
+      complain(err.empty() ? wxString("dms didn't tell the devices.") : firstLine(err));
       return;
     }
-    message->Hide();
+    complain("");
     std::string selected;
     long sel = list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
     if (sel >= 0 && sel < (long)devices.size()) selected = key(devices[sel]);
@@ -253,7 +451,7 @@ class DevicesPage : public wxPanel {
     list->DeleteAllItems();
     for (size_t i = 0; i < devices.size(); i++) {
       const Json &d = devices[i];
-      long row = list->InsertItem(i, name(d));
+      long row = list->InsertItem(i, name(d), activeNow(d["connected"].str()) ? 0 : -1);
       list->SetItem(row, 1, U(d["model"].str().c_str()));
       list->SetItem(row, 2, U(d["address"].str().c_str()));
       list->SetItem(row, 3, U(d["profiles"].str().c_str()));
@@ -261,63 +459,119 @@ class DevicesPage : public wxPanel {
       if (key(d) == selected) list->SetItemState(row, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
     }
     list->Thaw();
-    if (wxFrame *f = wxDynamicCast(wxGetTopLevelParent(this), wxFrame))
-      f->SetStatusText(wxString::Format(devices.size() == 1 ? "%zu device seen" : "%zu devices seen", devices.size()));
     selectionChanged();
   }
 
   void selectionChanged() {
     long sel = list->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
     box->GetStaticBox()->SetLabel(sel >= 0 && sel < (long)devices.size() ? name(devices[sel]) : wxString("No device selected"));
-    box->GetStaticBox()->Enable(sel >= 0);
+  }
+
+protected:
+  void ask(std::function<void()> answered) override {
+    wxWeakRef<DevicesPage> self(this);
+    runDms({"service", "devices"}, [self, answered](int status, const std::string &out, const std::string &err) {
+      if (!self) return;
+      self->show(status, out, err);
+      answered();
+    });
   }
 
 public:
-  // Asks dms, unless it was asked in the last 30 seconds.
-  void refresh() {
-    wxLongLong now = wxGetLocalTimeMillis();
-    if (asking || (asked != 0 && now - asked < 30000)) return;
-    asking = true;
-    asked = now;
-    wxWeakRef<DevicesPage> self(this); // the window may be closed first
-    bool started = DmsCommand::run({"service", "devices"}, [self](int status, const std::string &out, const std::string &err) {
-      if (!self) return;
-      self->asking = false;
-      self->show(out, err, status);
-    });
-    if (!started) {
-      asking = false;
-      show("", "dms not found: " + std::string(dmsPath().utf8_str()), 1);
-    }
-  }
-
-  DevicesPage(wxWindow *parent, std::function<void(wxStaticBoxSizer *)> settings) : wxPanel(parent) {
-    auto *ds = new wxBoxSizer(wxVERTICAL);
-    message = new wxStaticText(this, wxID_ANY, "");
-    message->Hide();
-    ds->Add(message, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
+  DevicesPage(wxWindow *parent, std::function<void(wxStaticBoxSizer *)> settings) : LivePage(parent, 30) {
     list = new wxListCtrl(this, wxID_ANY, wxDefaultPosition, wxSize(-1, 130), wxLC_REPORT | wxLC_SINGLE_SEL);
-    list->AppendColumn("Name", wxLIST_FORMAT_LEFT, 160);
+    int h = list->GetCharHeight();
+    auto *images = new wxImageList(h, h);
+    images->Add(dot(h, green));
+    list->AssignImageList(images, wxIMAGE_LIST_SMALL);
+    list->AppendColumn("Name", wxLIST_FORMAT_LEFT, 180);
     list->AppendColumn("Model", wxLIST_FORMAT_LEFT, 100);
     list->AppendColumn("Address", wxLIST_FORMAT_LEFT, 100);
     list->AppendColumn("Profiles", wxLIST_FORMAT_LEFT, 150);
     list->AppendColumn("Last connected", wxLIST_FORMAT_LEFT, 110);
-    list->SetToolTip("Devices dms has seen on the network. Last connected: when the device last\n"
-                     "browsed or played; Never: only seen. Profiles: the settings it got, in order.");
-    ds->Add(list, 0, wxEXPAND | wxALL, 10);
+    list->SetToolTip("Devices dms has seen on the network; green: browsing or playing now.\n"
+                     "Last connected: when the device last browsed or played; Never: only seen.\n"
+                     "Profiles: the settings it got, in their order.");
+    sizer->Add(list, 0, wxEXPAND | wxALL, 10);
     box = new wxStaticBoxSizer(wxVERTICAL, this, "No device selected");
     settings(box);
-    ds->Add(box, 0, wxEXPAND | wxLEFT | wxRIGHT, 10);
-    SetSizer(ds);
+    sizer->Add(box, 0, wxEXPAND | wxLEFT | wxRIGHT, 10);
     list->Bind(wxEVT_LIST_ITEM_SELECTED, [this](wxListEvent &) { selectionChanged(); });
     list->Bind(wxEVT_LIST_ITEM_DESELECTED, [this](wxListEvent &) { selectionChanged(); });
   }
 };
 
+// The service's last log lines (dms service log).
+class LogPage : public LivePage {
+  wxTextCtrl *text;
+  std::string shown = "\x01"; // none yet
+
+protected:
+  void ask(std::function<void()> answered) override {
+    wxWeakRef<LogPage> self(this);
+    runDms({"service", "log", "-n", "500"}, [self, answered](int status, const std::string &out, const std::string &err) {
+      if (!self) return;
+      if (status != 0) self->complain(err.empty() ? wxString("dms didn't tell its log.") : firstLine(err));
+      else {
+        self->complain("");
+        if (out != self->shown) {
+          self->shown = out;
+          self->text->ChangeValue(out.empty() ? wxString("Empty") : U(out.c_str()));
+          self->text->ShowPosition(self->text->GetLastPosition());
+        }
+      }
+      answered();
+    });
+  }
+
+public:
+  LogPage(wxWindow *parent) : LivePage(parent, 10) {
+    text = new wxTextCtrl(this, wxID_ANY, "", wxDefaultPosition, wxDefaultSize,
+                          wxTE_MULTILINE | wxTE_READONLY | wxHSCROLL | wxTE_DONTWRAP);
+    text->SetFont(wxFont(wxFontInfo(9).Family(wxFONTFAMILY_TELETYPE)));
+    sizer->Add(text, 1, wxEXPAND | wxALL, 10);
+  }
+};
+
+// The settings the window changes, as the config has them.
+struct Settings {
+  std::string friendlyName, charset;
+  std::vector<std::string> languages; // of the profile for all devices
+  std::vector<std::pair<std::string, std::string>> folders; // folder, display name
+  bool operator==(const Settings &o) const {
+    return friendlyName == o.friendlyName && charset == o.charset && languages == o.languages && folders == o.folders;
+  }
+  bool operator!=(const Settings &o) const { return !(*this == o); }
+};
+
+// A profile's selectors: one with none is for all devices.
+static const char *selectors[] = {"UserAgent", "Manufacturer", "ModelName", "ModelNumber",
+                                  "FriendlyName", "Priority", "Uuid", "Ip"};
+
 class Frame : public wxFrame {
   wxNotebook *nb;
   DevicesPage *devicesPage;
+  LogPage *logPage;
   wxTimer ticker;
+  int ticks = 0;
+
+  // the service bar
+  wxStaticBitmap *light;
+  wxStaticText *state;
+  wxButton *startStopB, *restartB, *installB;
+  std::string status; // as dms service status tells it
+  bool busy = false;  // a service command running
+  wxPanel *restartBar;
+
+  // the settings
+  wxTextCtrl *name;
+  LanguageList *langs;
+  wxChoice *charset;
+  wxDataViewListCtrl *folders;
+  wxButton *saveB;
+  Settings saved;
+  std::string allProfile; // the config's profile for all devices; "" none yet
+  bool loaded = false, saving = false, closeAfterSave = false;
 
   void field(wxWindow *parent, wxFlexGridSizer *g, const wxString &label, wxWindow *ctrl, const wxString &tip,
              int flag = wxALIGN_CENTER_VERTICAL) {
@@ -328,35 +582,270 @@ class Frame : public wxFrame {
     g->Add(ctrl, 1, wxEXPAND);
   }
 
-  // The devices are asked for only while their page is shown.
+  // Pages showing what dms tells are asked only while shown.
   void maybeRefresh() {
-    if (IsShown() && !IsIconized() && nb->GetCurrentPage() == devicesPage) devicesPage->refresh();
+    if (!IsShown() || IsIconized()) return;
+    if (nb->GetCurrentPage() == devicesPage) devicesPage->refresh();
+    if (nb->GetCurrentPage() == logPage) logPage->refresh();
+  }
+
+  // ---- the service
+
+  bool installed() const { return status == "running" || status == "stopped"; }
+
+  void showStatus() {
+    bool running = status == "running";
+    if (running) state->SetLabel("dms is running as a service");
+    else if (status == "stopped") state->SetLabel("dms is installed as a service, stopped");
+    else if (status == "not installed") state->SetLabel("dms is not installed as a service");
+    else if (status == "unsupported") state->SetLabel("This system's services aren't supported");
+    else state->SetLabel(U(status.c_str()));
+    int h = state->GetCharHeight();
+    light->SetBitmap(dot(h, running ? green : status == "stopped" ? red : grey));
+    startStopB->SetLabel(running ? "Stop" : "Start");
+    startStopB->Enable(!busy && installed());
+    restartB->Enable(!busy && running);
+    installB->SetLabel(installed() ? "Uninstall" : "Install");
+    installB->Enable(!busy && (installed() || status == "not installed"));
+    wxString first = "Install dms as a service first.";
+    startStopB->SetToolTip(!installed() ? first
+                           : running  ? wxString("Stop the dms service: devices no longer see dms.")
+                                      : "Start the dms service.");
+    restartB->SetToolTip(installed() ? "Restart the dms service: saved settings apply. Playing stops." : first);
+    installB->SetToolTip(status == "unsupported"
+                             ? "This system's service manager isn't supported:\nstart dms with the computer some other way."
+                         : installed() ? "Remove the dms service."
+                                       : "Install dms as a service, started with the computer.");
+    if (status != "running") restartBar->Hide();
+    Layout();
+  }
+
+  void askStatus() {
+    wxWeakRef<Frame> self(this);
+    runDms({"service", "status"}, [self](int code, const std::string &out, const std::string &err) {
+      if (!self) return;
+      std::string s = utf8(firstLine(code == 0 ? out : err));
+      if (s != self->status) {
+        self->status = s;
+        self->showStatus();
+      }
+    });
+  }
+
+  // Runs dms service <action>, as an administrator where services need it.
+  void serviceAction(const wxString &action) {
+    busy = true;
+    showStatus();
+    wxWeakRef<Frame> self(this);
+    Done done = [self, action](int code, const std::string &, const std::string &err) {
+      if (!self) return;
+      self->busy = false;
+      if (code != 0 && err != "cancelled")
+        wxMessageBox("dms service " + action + ": " + (err.empty() ? wxString("failed") : firstLine(err)), "dms",
+                     wxOK | wxICON_ERROR, self);
+      if (code == 0 && (action == "restart" || action == "start")) self->restartBar->Hide();
+      self->showStatus();
+      self->askStatus();
+    };
+#ifdef __WXMSW__
+    runDmsElevated({"service", action}, done);
+#else
+    // a systemd user service is the user's; others are root's
+    runDms({"service", action}, [self, action, done](int code, const std::string &out, const std::string &err) {
+      if (!self) return;
+      wxString e = U(err.c_str()).Lower();
+      if (code != 0 && (e.Contains("permission") || e.Contains("denied") || e.Contains("root")))
+        runDmsElevated({"service", action}, done);
+      else done(code, out, err);
+    });
+#endif
+  }
+
+  // ---- the settings
+
+  Settings current() const {
+    Settings s;
+    s.friendlyName = utf8(name->GetValue());
+    int c = charset->GetSelection();
+    s.charset = c <= 0 ? "" : utf8(charset->GetString(c));
+    s.languages = langs->codes();
+    for (unsigned i = 0; i < (unsigned)folders->GetItemCount(); i++)
+      s.folders.emplace_back(utf8(folders->GetTextValue(i, 0)), utf8(folders->GetTextValue(i, 1)));
+    return s;
+  }
+
+  void changed() {
+    if (loaded) saveB->Enable(!saving && current() != saved);
+  }
+
+  void showSettings(const Settings &s) {
+    name->ChangeValue(U(s.friendlyName.c_str()));
+    langs->setCodes(s.languages);
+    int c = s.charset.empty() ? 0 : charset->FindString(U(s.charset.c_str()), true);
+    if (c == wxNOT_FOUND) c = charset->Append(U(s.charset.c_str()));
+    charset->SetSelection(c);
+    folders->DeleteAllItems();
+    for (auto &f : s.folders) {
+      wxVector<wxVariant> row;
+      row.push_back(wxVariant(U(f.first.c_str())));
+      row.push_back(wxVariant(U(f.second.c_str())));
+      folders->AppendItem(row);
+    }
+  }
+
+  void load() {
+    wxWeakRef<Frame> self(this);
+    runDms({"config", "get"}, [self](int code, const std::string &out, const std::string &err) {
+      if (!self) return;
+      Json c;
+      if (code != 0 || !Json::parse(out, c)) {
+        wxMessageBox("The settings can't be read: " + (err.empty() ? wxString("dms failed") : firstLine(err)), "dms",
+                     wxOK | wxICON_ERROR, self);
+        return;
+      }
+      Settings s;
+      s.friendlyName = c["FriendlyName"].str();
+      s.charset = c["SubtitleFallbackCharset"].str();
+      const Json &path = c["Path"];
+      if (path.type == Json::String) s.folders.emplace_back(path.s, "");
+      for (auto &f : path.items) s.folders.emplace_back(f.str(), "");
+      for (auto &m : path.members) s.folders.emplace_back(m.first, m.second.str());
+      self->allProfile.clear();
+      for (auto &p : c["Profiles"].members) {
+        bool all = true;
+        for (auto *sel : selectors) all = all && p.second[sel].type == Json::Null;
+        if (all) {
+          self->allProfile = p.first;
+          for (auto &l : p.second["PreferredSubtitleLanguages"].items) s.languages.push_back(l.str());
+          break;
+        }
+      }
+      self->saved = s;
+      self->showSettings(s);
+      self->loaded = true;
+      self->changed();
+    });
+    runDms({"config", "defaults"}, [self](int code, const std::string &out, const std::string &) {
+      Json d;
+      if (self && code == 0 && Json::parse(out, d)) self->name->SetHint(U(d["FriendlyName"].str().c_str()));
+    });
+  }
+
+  // The dms config commands making the config as shown.
+  std::vector<std::vector<wxString>> saveCommands(const Settings &s) const {
+    std::vector<std::vector<wxString>> cmds;
+    auto setOrUnset = [&](const wxString &path, const std::string &was, const std::string &value) {
+      if (value == was) return;
+      if (value.empty()) cmds.push_back({"config", "unset", path});
+      else cmds.push_back({"config", "set", path, U(jsonString(value).c_str())});
+    };
+    setOrUnset("FriendlyName", saved.friendlyName, s.friendlyName);
+    setOrUnset("SubtitleFallbackCharset", saved.charset, s.charset);
+    if (s.folders != saved.folders) {
+      // one folder: its content; several: side by side; named: folder: name
+      bool named = false;
+      for (auto &f : s.folders) named = named || !f.second.empty();
+      std::string v;
+      if (s.folders.size() == 1 && !named) v = jsonString(s.folders[0].first);
+      else if (!named) {
+        for (auto &f : s.folders) v += (v.empty() ? "[" : ", ") + jsonString(f.first);
+        v += "]";
+      } else {
+        for (auto &f : s.folders) v += (v.empty() ? "{" : ", ") + jsonString(f.first) + ": " + jsonString(f.second);
+        v += "}";
+      }
+      if (s.folders.empty()) cmds.push_back({"config", "unset", "Path"});
+      else cmds.push_back({"config", "set", "Path", U(v.c_str())});
+    }
+    if (s.languages != saved.languages) {
+      std::string profile = allProfile.empty() ? "All devices" : allProfile;
+      wxString path = U(("Profiles.\"" + profile + "\".PreferredSubtitleLanguages").c_str());
+      if (s.languages.empty()) cmds.push_back({"config", "unset", path});
+      else {
+        std::string v;
+        for (auto &l : s.languages) v += (v.empty() ? "[" : ", ") + jsonString(l);
+        cmds.push_back({"config", "set", path, U((v + "]").c_str())});
+      }
+    }
+    return cmds;
+  }
+
+  void save() {
+    auto cmds = std::make_shared<std::vector<std::vector<wxString>>>(saveCommands(current()));
+    if (cmds->empty()) return;
+    saving = true;
+    changed();
+    wxWeakRef<Frame> self(this);
+    auto next = std::make_shared<std::function<void(size_t)>>();
+    *next = [self, cmds, next](size_t i) {
+      if (!self) return;
+      if (i == cmds->size()) {
+        self->saving = false;
+        self->saved = self->current();
+        self->changed();
+        if (self->closeAfterSave) {
+          self->Destroy();
+          return;
+        }
+        self->load(); // as dms reads it now
+        if (self->status == "running") {
+          self->restartBar->Show();
+          self->Layout();
+        }
+        return;
+      }
+      runDms((*cmds)[i], [self, next, i](int code, const std::string &, const std::string &err) {
+        if (!self) return;
+        if (code != 0) {
+          self->saving = self->closeAfterSave = false;
+          wxMessageBox("Not saved: " + (err.empty() ? wxString("dms failed") : firstLine(err)), "dms",
+                       wxOK | wxICON_ERROR, self);
+          self->load(); // what was saved before the failure
+          return;
+        }
+        (*next)(i + 1);
+      });
+    };
+    (*next)(0);
   }
 
 public:
-  Frame() : wxFrame(nullptr, wxID_ANY, "dms", wxDefaultPosition, wxSize(680, 560)) {
+  Frame() : wxFrame(nullptr, wxID_ANY, "dms", wxDefaultPosition, wxSize(700, 620)) {
     auto *root = new wxPanel(this);
     auto *rs = new wxBoxSizer(wxVERTICAL);
+
     auto *svc = new wxBoxSizer(wxHORIZONTAL);
-    bool installed = !getenv("DMS_GUI_NOSERVICE"); // for screenshots
-    auto *state = new wxStaticText(root, wxID_ANY, installed ? U("● dms is running as a service")
-                                                             : U("○ dms is not installed as a service"));
+    state = new wxStaticText(root, wxID_ANY, "");
+    light = new wxStaticBitmap(root, wxID_ANY, dot(state->GetCharHeight(), grey));
+    svc->Add(light, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
     svc->Add(state, 1, wxALIGN_CENTER_VERTICAL);
-    if (installed) {
-      svc->Add(new wxButton(root, wxID_ANY, "Restart"), 0, wxLEFT, 6);
-      svc->Add(new wxButton(root, wxID_ANY, "Stop"), 0, wxLEFT, 6);
-    } else {
-      auto *install = new wxButton(root, wxID_ANY, "Install");
-      install->SetToolTip("Install dms as a service, started with the computer.");
-      svc->Add(install, 0, wxLEFT, 6);
-      auto *start = new wxButton(root, wxID_ANY, "Start");
-      start->SetToolTip("Start dms now, without installing it.");
-      svc->Add(start, 0, wxLEFT, 6);
-    }
+    startStopB = new wxButton(root, wxID_ANY, "Start");
+    restartB = new wxButton(root, wxID_ANY, "Restart");
+    installB = new wxButton(root, wxID_ANY, "Uninstall"); // the longer label sizes it
+    for (auto *b : {startStopB, restartB, installB}) svc->Add(b, 0, wxLEFT, 6);
     rs->Add(svc, 0, wxEXPAND | wxALL, 8);
+    startStopB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { serviceAction(status == "running" ? "stop" : "start"); });
+    restartB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { serviceAction("restart"); });
+    installB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
+      if (installed() && wxMessageBox("Remove the dms service? Devices will no longer see dms.", "dms",
+                                      wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) != wxYES)
+        return;
+      serviceAction(installed() ? "uninstall" : "install");
+    });
+
+    restartBar = new wxPanel(root);
+    auto *rb = new wxBoxSizer(wxHORIZONTAL);
+    rb->Add(new wxStaticText(restartBar, wxID_ANY, "Saved. The changes apply when dms restarts; playing stops then."),
+            1, wxALIGN_CENTER_VERTICAL);
+    auto *restartNow = new wxButton(restartBar, wxID_ANY, "Restart now");
+    rb->Add(restartNow);
+    restartBar->SetSizer(rb);
+    restartBar->Hide();
+    rs->Add(restartBar, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+    restartNow->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { serviceAction("restart"); });
+
     nb = new wxNotebook(root, wxID_ANY);
     rs->Add(nb, 1, wxEXPAND);
-    root->SetSizer(rs);
     const wxString langTip = U("Subtitles in these languages are offered first, in this order:\n"
                                "some TVs show only the first subtitles offered.");
     const wxString burnTip = U("Subtitles drawn into the picture of a converted video are always shown\n"
@@ -372,39 +861,60 @@ public:
     auto *s = new wxBoxSizer(wxVERTICAL);
     auto *g = new wxFlexGridSizer(2, 8, 8);
     g->AddGrowableCol(1);
-    auto *name = new wxTextCtrl(share, wxID_ANY, "");
-    name->SetHint(U("dms: Marek on DESKTOP-EJK6E01"));
+    name = new wxTextCtrl(share, wxID_ANY, "");
     field(share, g, "Server name:", name, "The name devices show for this server; empty: the default.");
-    field(share, g, "Preferred subtitle languages:", new LanguageList(share, {"cze", "eng"}), langTip, wxALIGN_TOP | wxTOP);
-    wxString charsets[] = {"(none)", "windows-1250", "iso-8859-2", "windows-1252"};
-    auto *cs = new wxChoice(share, wxID_ANY, wxDefaultPosition, wxDefaultSize, 4, charsets);
-    cs->SetSelection(1);
-    field(share, g, "Fallback subtitle charset:", cs,
+    langs = new LanguageList(share);
+    field(share, g, "Preferred subtitle languages:", langs, langTip, wxALIGN_TOP | wxTOP);
+    wxString charsets[] = {"(none)", "windows-1250", "iso-8859-2", "windows-1252", "iso-8859-1", "windows-1251"};
+    charset = new wxChoice(share, wxID_ANY, wxDefaultPosition, wxDefaultSize, WXSIZEOF(charsets), charsets);
+    charset->SetSelection(0);
+    field(share, g, "Fallback subtitle charset:", charset,
           "The character set of subtitle files that are neither UTF-8 nor UTF-16,\nsuch as older Czech ones (windows-1250).");
     s->Add(g, 0, wxEXPAND | wxALL, 10);
 
     s->Add(new wxStaticText(share, wxID_ANY, "Folders:"), 0, wxLEFT | wxRIGHT, 10);
     auto *fs = new wxBoxSizer(wxHORIZONTAL);
-    auto *folders = new wxDataViewListCtrl(share, wxID_ANY);
-    folders->AppendTextColumn("Folder", wxDATAVIEW_CELL_INERT, 260);
+    folders = new wxDataViewListCtrl(share, wxID_ANY);
+    folders->AppendTextColumn("Folder", wxDATAVIEW_CELL_INERT, 280);
     folders->AppendTextColumn("Display name", wxDATAVIEW_CELL_EDITABLE, 180);
-    folders->AppendItem({wxVariant("E:\\TV Shows"), wxVariant(U("Seriály"))});
-    folders->AppendItem({wxVariant("E:\\Movies"), wxVariant("")});
     folders->SetToolTip("Folders served side by side. The display name is what devices show;\n"
                         "empty: the folder's own. Double-click or F2 to change it.");
     fs->Add(folders, 1, wxEXPAND);
     auto *fb = new wxBoxSizer(wxVERTICAL);
-    fb->Add(new wxButton(share, wxID_ADD, "Add..."), 0, wxEXPAND);
-    fb->Add(new wxButton(share, wxID_EDIT, "Rename"), 0, wxEXPAND | wxTOP, 6);
-    fb->Add(new wxButton(share, wxID_REMOVE, "Remove"), 0, wxEXPAND | wxTOP, 6);
+    auto *addF = new wxButton(share, wxID_ANY, "Add...");
+    auto *renameF = new wxButton(share, wxID_ANY, "Rename");
+    auto *removeF = new wxButton(share, wxID_ANY, "Remove");
+    fb->Add(addF, 0, wxEXPAND);
+    fb->Add(renameF, 0, wxEXPAND | wxTOP, 6);
+    fb->Add(removeF, 0, wxEXPAND | wxTOP, 6);
     fs->Add(fb, 0, wxLEFT, 8);
     s->Add(fs, 1, wxEXPAND | wxALL, 10);
-    auto *b = new wxBoxSizer(wxHORIZONTAL);
-    b->AddStretchSpacer();
-    b->Add(new wxButton(share, wxID_APPLY, "Apply"));
-    s->Add(b, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 10);
     share->SetSizer(s);
     nb->AddPage(share, "Sharing");
+
+    addF->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
+      wxDirDialog d(this, "A folder to share", "", wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
+      if (d.ShowModal() != wxID_OK) return;
+      wxVector<wxVariant> row;
+      row.push_back(wxVariant(d.GetPath()));
+      row.push_back(wxVariant(wxString()));
+      folders->AppendItem(row);
+      changed();
+    });
+    renameF->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
+      int row = folders->GetSelectedRow();
+      if (row != wxNOT_FOUND) folders->EditItem(folders->RowToItem(row), folders->GetColumn(1));
+    });
+    removeF->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
+      int row = folders->GetSelectedRow();
+      if (row == wxNOT_FOUND) return;
+      folders->DeleteItem(row);
+      changed();
+    });
+    folders->Bind(wxEVT_DATAVIEW_ITEM_VALUE_CHANGED, [this](wxDataViewEvent &) { changed(); });
+    name->Bind(wxEVT_TEXT, [this](wxCommandEvent &) { changed(); });
+    charset->Bind(wxEVT_CHOICE, [this](wxCommandEvent &) { changed(); });
+    langs->onChange = [this] { changed(); };
 
     // Devices
     devicesPage = new DevicesPage(nb, [&](wxStaticBoxSizer *box) {
@@ -414,9 +924,9 @@ public:
       dg->AddGrowableCol(1);
       auto *langPanel = new wxPanel(bp);
       auto *lp = new wxBoxSizer(wxVERTICAL);
-      auto *useDefault = new wxCheckBox(langPanel, wxID_ANY, "Use defaults (Czech, English)");
+      auto *useDefault = new wxCheckBox(langPanel, wxID_ANY, "Use defaults");
       useDefault->SetValue(true);
-      auto *devLangs = new LanguageList(langPanel, {"cze", "eng"}, true);
+      auto *devLangs = new LanguageList(langPanel, true);
       devLangs->Enable2(false);
       useDefault->Bind(wxEVT_CHECKBOX, [devLangs](wxCommandEvent &e) { devLangs->Enable2(!e.IsChecked()); });
       lp->Add(useDefault);
@@ -436,26 +946,57 @@ public:
       field(bp, dg, "Burn in subtitles when transcoding:", bc,
             burnTip + "\n\nDefault: as its profile and the settings for all devices have it.");
       box->Add(dg, 0, wxEXPAND | wxALL, 8);
+      bp->Disable(); // not yet
     });
     nb->AddPage(devicesPage, "Devices");
 
-    // Log
-    auto *log = new wxTextCtrl(nb, wxID_ANY, U(
-        "22:41:07 INFO HTTP server address=[::]:1338\n"
-        "22:41:12 INFO device ip=192.168.1.13 model_name=UE55H6200 friendly_name=\"[TV]Samsung LED55\"\n"
-        "22:41:15 INFO profiles client=192.168.1.13 profiles=\"samsung-ue55h6200 + All TVs\"\n"
-        "22:43:02 INFO bookmark device=uuid:0a21fe81-… path=\"TV Shows/Fargo/Season 4/01.mkv\" seconds=97\n"),
-        wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_READONLY | wxHSCROLL);
-    nb->AddPage(log, "Log");
+    logPage = new LogPage(nb);
+    nb->AddPage(logPage, "Log");
 
-    CreateStatusBar();
+    auto *bottom = new wxBoxSizer(wxHORIZONTAL);
+    bottom->AddStretchSpacer();
+    saveB = new wxButton(root, wxID_ANY, "Save");
+    saveB->SetToolTip("Save the settings to dms's config file.");
+    saveB->Disable();
+    bottom->Add(saveB);
+    rs->Add(bottom, 0, wxEXPAND | wxALL, 8);
+    saveB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { save(); });
+    root->SetSizer(rs);
+
     if (const char *t = getenv("DMS_GUI_TAB")) nb->SetSelection(atoi(t)); // for screenshots
     nb->Bind(wxEVT_NOTEBOOK_PAGE_CHANGED, [this](wxBookCtrlEvent &e) {
       e.Skip();
       CallAfter([this] { maybeRefresh(); });
     });
-    ticker.Bind(wxEVT_TIMER, [this](wxTimerEvent &) { maybeRefresh(); });
+    // every second: the shown page, if due; the service's state every 10
+    ticker.Bind(wxEVT_TIMER, [this](wxTimerEvent &) {
+      maybeRefresh();
+      if (++ticks % 10 == 0 && !busy && IsShown() && !IsIconized()) askStatus();
+    });
     ticker.Start(1000);
+
+    Bind(wxEVT_CLOSE_WINDOW, [this](wxCloseEvent &e) {
+      if (!e.CanVeto() || !loaded || current() == saved) {
+        e.Skip();
+        return;
+      }
+      wxMessageDialog d(this, "Save the changes to the settings?", "dms",
+                        wxYES_NO | wxCANCEL | wxYES_DEFAULT | wxICON_QUESTION);
+      d.SetYesNoCancelLabels("Save", "Don't Save", "Cancel");
+      switch (d.ShowModal()) {
+      case wxID_YES:
+        e.Veto();
+        closeAfterSave = true;
+        save();
+        break;
+      case wxID_NO: e.Skip(); break;
+      default: e.Veto();
+      }
+    });
+
+    showStatus();
+    askStatus();
+    load();
     CallAfter([this] { maybeRefresh(); });
   }
 };
