@@ -84,3 +84,32 @@ func TestSetAllowedNetworks(t *testing.T) {
 		t.Errorf("empty:\n%s %v", empty, err)
 	}
 }
+
+// TestOneLineNetwork: a list of one on one line, named after it.
+func TestOneLineNetwork(t *testing.T) {
+	for _, data := range []string{
+		"{\n  \"AllowedNetworks\": [\"98:3b:67:a5:c2:a0\"] // Home\n}\n",
+		"{\n  \"AllowedNetworks\": [\"98:3b:67:a5:c2:a0\"], // Home\n  \"Path\": []\n}\n",
+		"{\n  \"AllowedNetworks\": [\"98:3b:67:a5:c2:a0\"] /* x */, // Home\n  \"Path\": []\n}\n",
+		"{\n  // \"AllowedNetworks\": [\"98:3b:67:a5:c2:a0\"], // Home\n  \"Path\": []\n}\n",
+	} {
+		got, _, _, err := AllowedNetworks([]byte(data))
+		if err != nil || !reflect.DeepEqual(got, []Network{{"98:3b:67:a5:c2:a0", "Home"}}) {
+			t.Errorf("%q: %v %v", data, got, err)
+			continue
+		}
+		out, err := SetAllowedNetworks([]byte(data), append(got, Network{"02:00:00:00:00:01", "Work"}), true, t.TempDir())
+		if err != nil {
+			t.Errorf("%q: %v", data, err)
+			continue
+		}
+		if strings.Count(string(out), "Home") != 1 || !strings.Contains(string(out), "\"98:3b:67:a5:c2:a0\", // Home\n") {
+			t.Errorf("%q:\n%s", data, out)
+		}
+	}
+	// several on one line: not named by it
+	got, _, _, _ := AllowedNetworks([]byte("{\"AllowedNetworks\": [\"98:3b:67:a5:c2:a0\", \"02:00:00:00:00:01\"] // Home\n}"))
+	if got[0].Name != "" || got[1].Name != "" {
+		t.Errorf("several: %v", got)
+	}
+}
