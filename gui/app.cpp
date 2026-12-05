@@ -1070,7 +1070,7 @@ class Frame : public wxFrame {
     // no rule yet: one made for private networks at once; else changed
     fwB->SetLabel(fw.allowed ? "Firewall..." : "Allow");
     fwB->SetToolTip(fw.allowed ? wxString("Choose the networks Windows' firewall allows dms on.")
-                               : "Allow dms on private networks in Windows' firewall.");
+                               : "Allow dms on private networks in Windows' firewall, then choose others.");
     fwB->Enable(fw.error.empty() && !busy);
     root->Layout();
   }
@@ -1117,7 +1117,7 @@ class Frame : public wxFrame {
     }
     auto *buttons = new wxStdDialogButtonSizer;
     buttons->AddButton(button(&d, "Save", wxID_OK));
-    buttons->AddButton(button(&d, "", wxID_CANCEL));
+    buttons->AddButton(button(&d, "Close", wxID_CANCEL));
     buttons->Realize();
     s->Add(buttons, 0, wxEXPAND | wxALL, 12);
     d.SetSizerAndFit(s);
@@ -1127,21 +1127,31 @@ class Frame : public wxFrame {
     return true;
   }
 
-  // No rule yet: one for private networks, safe anywhere; else the
-  // networks picked.
+  // No rule yet: one for private networks, the window then shown to
+  // change it; else the window.
   void firewallDialog() {
-    long p = service::fwPrivate;
-    if (fw.allowed && (!pickFirewall(p) || p == fw.allowed)) return;
+    if (fw.allowed) {
+      long p;
+      if (pickFirewall(p) && p != fw.allowed) setFirewall(p, false);
+      return;
+    }
+    setFirewall(service::fwPrivate, true);
+  }
+
+  void setFirewall(long profiles, bool thenWindow) {
     busy = true;
     showStatus();
     wxWeakRef<Frame> self(this);
-    service::setFirewallElevated(p, [self](const std::string &err) {
+    service::setFirewallElevated(profiles, [self, thenWindow](const std::string &err) {
       if (!self) return;
       self->busy = false;
       if (!err.empty() && err != "cancelled")
         wxMessageBox("The firewall couldn't be changed. " + firstLine(err), "dms", wxOK | wxICON_ERROR, self);
       self->showStatus();
       self->showFirewall();
+      if (err.empty() && thenWindow && self->fw.allowed) self->CallAfter([self] {
+        if (self) self->firewallDialog();
+      });
     });
   }
 #endif
