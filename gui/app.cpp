@@ -351,18 +351,30 @@ static wxString lastConnected(const std::string &rfc3339) {
 
 // A coloured dot: green running or active, red stopped, grey neither.
 static const wxColour green(40, 180, 75), red(215, 50, 45), grey(150, 150, 150);
-static wxBitmap dot(int size, const wxColour &colour) {
-  wxBitmap b(size, size);
-  {
-    wxMemoryDC dc(b);
-    dc.SetBackground(*wxWHITE_BRUSH);
-    dc.Clear();
-    dc.SetPen(wxPen(colour.ChangeLightness(85)));
-    dc.SetBrush(wxBrush(colour));
-    dc.DrawCircle(size / 2, size / 2, size * 3 / 10);
-  }
-  b.SetMask(new wxMask(b, *wxWHITE));
-  return b;
+static wxBitmap dot(int size, const wxColour &colour, double scale = 1) {
+  // drawn smooth: each pixel as much of the colour as the circle covers
+  // (4x4 samples), on a transparent ground
+  int n = int(size * scale + 0.5);
+  wxImage img(n, n);
+  img.InitAlpha();
+  double c = n / 2.0, r = n * 0.32, edge = n * 0.36;
+  wxColour rim = colour.ChangeLightness(80);
+  for (int y = 0; y < n; y++)
+    for (int x = 0; x < n; x++) {
+      int in = 0, inner = 0;
+      for (int sy = 0; sy < 4; sy++)
+        for (int sx = 0; sx < 4; sx++) {
+          double dx = x + (sx + 0.5) / 4 - c, dy = y + (sy + 0.5) / 4 - c, d = dx * dx + dy * dy;
+          in += d <= edge * edge;
+          inner += d <= r * r;
+        }
+      // a thin darker rim around the colour
+      double f = in ? double(inner) / in : 0;
+      img.SetRGB(x, y, rim.Red() + (colour.Red() - rim.Red()) * f, rim.Green() + (colour.Green() - rim.Green()) * f,
+                 rim.Blue() + (colour.Blue() - rim.Blue()) * f);
+      img.SetAlpha(x, y, in * 255 / 16);
+    }
+  return wxBitmap(img, -1, scale);
 }
 
 // A page of what dms tells, asked again while it is shown: every so many
@@ -504,7 +516,7 @@ public:
 // The service's last log lines (dms service log).
 class LogPage : public LivePage {
   wxTextCtrl *text;
-  std::string shown = "\x01"; // none yet
+  std::string shown;
 
 protected:
   void ask(std::function<void()> answered) override {
@@ -516,7 +528,7 @@ protected:
         self->complain("");
         if (out != self->shown) {
           self->shown = out;
-          self->text->ChangeValue(out.empty() ? wxString("Empty") : U(out.c_str()));
+          self->text->ChangeValue(U(out.c_str()));
           self->text->ShowPosition(self->text->GetLastPosition());
         }
       }
@@ -599,9 +611,12 @@ class Frame : public wxFrame {
     else if (status == "stopped") state->SetLabel("dms is installed as a service, stopped");
     else if (status == "not installed") state->SetLabel("dms is not installed as a service");
     else if (status == "unsupported") state->SetLabel("This system's services aren't supported");
-    else state->SetLabel(U(status.c_str()));
+    else state->SetLabel(status.empty() ? "" : "The service's state is unknown");
+    state->SetToolTip(running || installed() || status == "not installed" || status == "unsupported"
+                          ? wxString()
+                          : U(("dms service status: " + status).c_str()));
     int h = state->GetCharHeight();
-    light->SetBitmap(dot(h, running ? green : status == "stopped" ? red : grey));
+    light->SetBitmap(dot(h, running ? green : status == "stopped" ? red : grey, GetContentScaleFactor()));
     startStopB->SetLabel(running ? "Stop" : "Start");
     startStopB->Enable(!busy && installed());
     restartB->Enable(!busy && running);
