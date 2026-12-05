@@ -41,9 +41,10 @@ var stopServer = make(chan struct{})
 // or in /var/log, rotated by logrotate (see logrotateRule).
 var asService bool
 
-// serviceLogPath is the log file of a Windows service.
+// serviceLogPath is the log file of a Windows service, and of dms in the
+// background (dms background).
 func serviceLogPath() string {
-	if !asService || runtime.GOOS != "windows" {
+	if !inBackground && (!asService || runtime.GOOS != "windows") {
 		return ""
 	}
 	return "dms.log"

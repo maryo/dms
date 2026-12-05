@@ -169,6 +169,13 @@ func main() {
 	if runAsService() {
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "background" {
+		if err := backgroundCommand(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "dms background:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "config" {
 		if err := configCommand(os.Args[2:], os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, "dms config:", err)
@@ -194,6 +201,7 @@ func mainErr() error {
 	fFprobeCachePath := flag.String("fFprobeCachePath", "", "path to FFprobe cache file (default ffprobe.json in the cache folder)")
 	flag.StringVar(&config.CachePath, "cachePath", "", "folder to keep ffprobe's results, thumbnails and subtitles in once made (default dms in the user's cache folder)")
 	configFilePath := flag.String("config", "", "json configuration file")
+	flag.BoolVar(&inBackground, "background", false, "run in the background, as dms background start has it (logs to dms.log, keeps dms.pid beside the config file)")
 	flag.BoolVar(&asService, "service", asService, "run as a service, as dms service install has it (on Windows: logs to dms.log beside the config file)")
 	flag.StringVar(&config.BookmarksPath, "bookmarksPath", "", "file to keep where renderers stopped playing videos, Samsung TVs resume from there (default dms/bookmarks.json in the user's config folder)")
 	flag.StringVar(&config.ProfilesPath, "profilesPath", "", "folder of supplied or imported renderer profiles (default \"profiles\" beside the config file, else beside dms)")
@@ -257,6 +265,14 @@ func mainErr() error {
 			logger.Error("log file", "path", logPath, "error", err)
 		}
 		logger = slog.Default()
+	}
+
+	if inBackground && *configFilePath != "" {
+		if err := writePID(*configFilePath); err != nil {
+			return err
+		}
+		defer removePID(*configFilePath)
+		waitForStop()
 	}
 
 	logger.Info("device icon sizes", "sizes", config.DeviceIconSizes)

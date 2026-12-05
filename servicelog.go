@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -22,19 +23,23 @@ import (
 // saw.
 
 // serviceLog is the service's log, all of it that is kept (the journal: its
-// last maxLines).
+// last maxLines); with dms in the background or without the service
+// installed, dms background's.
 func serviceLog(name, configPath string, maxLines int) ([]byte, error) {
-	switch sys := service.ChosenSystem(); {
-	case runtime.GOOS == "windows":
+	sys := service.ChosenSystem()
+	_, background := backgroundPID(configPath)
+	if runtime.GOOS == "windows" || sys == nil || background || !serviceInstalled(name, configPath) {
 		b, err := os.ReadFile(filepath.Join(filepath.Dir(configPath), "dms.log"))
 		if os.IsNotExist(err) {
 			return nil, nil // nothing logged yet
 		}
 		return b, err
-	case sys != nil && strings.Contains(sys.String(), "systemd"):
+	}
+	switch {
+	case strings.Contains(sys.String(), "systemd"):
 		return exec.Command("journalctl", "--user", "-u", name, "-o", "cat", "--no-pager",
 			"-n", strconv.Itoa(maxLines)).Output()
-	case sys != nil && withLogrotate(sys):
+	case withLogrotate(sys):
 		// the output, the log on the standard error (as root: the files are
 		// root's)
 		var all []byte
@@ -48,6 +53,17 @@ func serviceLog(name, configPath string, maxLines int) ([]byte, error) {
 		return all, nil
 	}
 	return nil, errUnsupported
+}
+
+// serviceInstalled says whether the service is installed (as far as can be
+// told: yes, when it can't).
+func serviceInstalled(name, configPath string) bool {
+	s, err := service.New(&program{}, serviceConfig(name, configPath))
+	if err != nil {
+		return true
+	}
+	_, err = s.Status()
+	return !errors.Is(err, service.ErrNotInstalled)
 }
 
 // lastLines are the last n lines of the log.
