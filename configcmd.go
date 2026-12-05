@@ -22,14 +22,17 @@ import (
 //	dms config [-config file] get [path]
 //	dms config [-config file] set <path> <JSON value>
 //	dms config [-config file] unset <path>
-//	dms config defaults
+//	dms config defaults [device]
 //
 // A path is setting names separated by dots, quoted when they hold a dot or
 // a space: Profiles."All TVs".PreferredSubtitleLanguages. get prints JSON
 // (without comments): the whole config, or the value at the path. set and
 // unset check the config they make as dms reads it, and leave the file as
 // it was when it is wrong. defaults prints the defaults a GUI shows that
-// depend on the computer, as JSON: {"FriendlyName": "dms: … on …"}.
+// depend on the computer, as JSON: {"FriendlyName": "dms: … on …"}; with
+// a device (its UDN or address, as dms service devices tells them), what
+// it gets without a profile of its own: {"Transcode": true,
+// "BurnInSubtitles": "image", "PreferredSubtitleLanguages": ["cze"]}.
 func configCommand(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("config", flag.ContinueOnError)
 	path := fs.String("config", defaultConfigPath(), "the config file")
@@ -40,8 +43,16 @@ func configCommand(args []string, stdout io.Writer) error {
 	if len(args) == 0 {
 		return errors.New("dms config get [path] | set <path> <JSON value> | unset <path> | defaults")
 	}
-	if args[0] == "defaults" && len(args) == 1 {
-		out, err := json.Marshal(map[string]string{"FriendlyName": dms.DefaultFriendlyName()})
+	if args[0] == "defaults" && len(args) <= 2 {
+		var v any = map[string]string{"FriendlyName": dms.DefaultFriendlyName()}
+		if len(args) == 2 {
+			d, err := deviceDefaults(*path, args[1])
+			if err != nil {
+				return err
+			}
+			v = d
+		}
+		out, err := json.Marshal(v)
 		if err != nil {
 			return err
 		}
@@ -108,6 +119,78 @@ func configCommand(args []string, stdout io.Writer) error {
 		return os.Rename(tmp, *path)
 	}
 	return fmt.Errorf("dms config %s: get [path] | set <path> <JSON value> | unset <path> | defaults", strings.Join(args, " "))
+}
+
+// deviceDefaults are the settings the device of the UDN or address gets
+// without a profile of its own (by Uuid or Ip), as dms with the config
+// would give them.
+func deviceDefaults(configPath, device string) (map[string]any, error) {
+	data, err := os.ReadFile(configPath)
+	if errors.Is(err, os.ErrNotExist) {
+		data, err = []byte("{}"), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	std, err := hujson.Standardize(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", configPath, err)
+	}
+	var c dmsConfig
+	if err := json.Unmarshal(std, &c); err != nil {
+		return nil, fmt.Errorf("%s: %w", configPath, err)
+	}
+	// the config's profiles but those for one device
+	var profiles map[string]map[string]any
+	if len(c.Profiles) > 0 {
+		if err := json.Unmarshal(c.Profiles, &profiles); err != nil {
+			return nil, err
+		}
+	}
+	for name, p := range profiles {
+		for k := range p {
+			if strings.EqualFold(k, "Uuid") || strings.EqualFold(k, "Ip") {
+				delete(profiles, name)
+			}
+		}
+	}
+	others, err := json.Marshal(profiles)
+	if err != nil {
+		return nil, err
+	}
+	profilesPath := c.ProfilesPath
+	if profilesPath == "" {
+		profilesPath = "profiles"
+	}
+	if !filepath.IsAbs(profilesPath) {
+		profilesPath = filepath.Join(filepath.Dir(configPath), profilesPath)
+	}
+	ps, err := dms.LoadProfiles(profilesPath, others)
+	if err != nil {
+		return nil, err
+	}
+	known, err := dms.ReadKnownDevices(knownDevicesPath(configPath))
+	if err != nil {
+		return nil, err
+	}
+	var desc dms.DeviceDescription
+	var userAgent string
+	for _, k := range known {
+		if k.UDN == device || (k.UDN == "" && k.Address == device) {
+			desc = dms.DeviceDescription{UDN: k.UDN, Manufacturer: k.Manufacturer, ModelName: k.Model,
+				ModelNumber: k.ModelNumber, FriendlyName: k.Name}
+			userAgent = k.UserAgent
+		}
+	}
+	transcode, burnIn, languages := ps.DeviceDefaults(userAgent, desc)
+	if languages == nil {
+		languages = []string{}
+	}
+	return map[string]any{
+		"Transcode":                  transcode && !c.NoTranscode,
+		"BurnInSubtitles":            burnIn,
+		"PreferredSubtitleLanguages": languages,
+	}, nil
 }
 
 // defaultConfigPath is config.json next to dms, as releases have it.

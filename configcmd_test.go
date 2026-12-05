@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestConfigCommand(t *testing.T) {
@@ -79,5 +80,36 @@ func TestParseConfigPath(t *testing.T) {
 		if _, err := parseConfigPath(bad); err == nil {
 			t.Errorf("%q taken", bad)
 		}
+	}
+}
+
+func TestConfigDefaultsOfDevice(t *testing.T) {
+	dir := t.TempDir()
+	config := filepath.Join(dir, "config.json")
+	os.WriteFile(config, []byte(`{
+  // the TV's own profile is left out of its defaults
+  "Profiles": {
+    "All": {"PreferredSubtitleLanguages": ["cze"]},
+    "Samsungs": {"Manufacturer": "Samsung", "Transcode": {"BurnInSubtitles": "all"}},
+    "The TV": {"Uuid": "uuid:TV", "Transcode": {"Enabled": false}},
+  },
+}`), 0o644)
+	// seen now (long ago, it would be forgotten)
+	os.WriteFile(filepath.Join(dir, "devices.json"), []byte(strings.Replace(
+		`[{"udn": "uuid:TV", "manufacturer": "Samsung Electronics", "address": "1.2.3.4", "seen": "NOW"}]`,
+		"NOW", time.Now().Format(time.RFC3339), 1)), 0o644)
+	var out bytes.Buffer
+	if err := configCommand([]string{"-config", config, "defaults", "uuid:TV"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(out.String()); got != `{"BurnInSubtitles":"all","PreferredSubtitleLanguages":["cze"],"Transcode":true}` {
+		t.Errorf("got %s", got)
+	}
+	out.Reset()
+	if err := configCommand([]string{"-config", config, "defaults", "5.6.7.8"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(out.String()); got != `{"BurnInSubtitles":"image","PreferredSubtitleLanguages":["cze"],"Transcode":true}` {
+		t.Errorf("an unknown device: %s", got)
 	}
 }

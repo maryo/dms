@@ -679,3 +679,16 @@ func (s *Server) profileByName(name string) *Profile {
 	}
 	return ps.Default
 }
+
+// DeviceDefaults are what a device gets of the settings a GUI offers
+// beside the defaults, from the profiles (those of the device alone, by
+// Uuid or Ip, left out of them by the caller): whether it is given
+// transcodes, which subtitles are burnt in, the languages preferred.
+func (ps *Profiles) DeviceDefaults(userAgent string, d DeviceDescription) (transcode bool, burnIn string, languages []string) {
+	var devices []DeviceDescription
+	if d.UDN != "" || d.ModelName != "" || d.Manufacturer != "" {
+		devices = append(devices, d)
+	}
+	p, _ := ps.forDevice(userAgent, "", devices)
+	return p.Transcode.enabled(), p.burnInMode(), p.PreferredSubtitleLanguages
+}

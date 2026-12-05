@@ -8,6 +8,8 @@ import (
 	"flag"
 	"fmt"
 	"image"
+	"image/draw"
+	"image/jpeg"
 	"image/png"
 	"io"
 	"io/fs"
@@ -31,7 +33,9 @@ import (
 	"github.com/anacrolix/dms/rrcache"
 )
 
-//go:embed "data/VGC Sonic.png"
+// The server's icon devices show (gui/icons/dms-source.ico's largest).
+//
+//go:embed "data/dms.png"
 var defaultIcon []byte
 
 type dmsConfig struct {
@@ -111,7 +115,7 @@ var config = &dmsConfig{
 	Http:             ":1338",
 	FriendlyName:     "",
 	DeviceIcon:       "",
-	DeviceIconSizes:  []string{"48,128"},
+	DeviceIconSizes:  []string{"48,120,256"},
 	LogHeaders:       false,
 	ForceTranscodeTo: "",
 }
@@ -424,10 +428,21 @@ func mainErr() error {
 				icons = append(icons, dms.Icon{
 					Width:    advertisedSize,
 					Height:   advertisedSize,
-					Depth:    8,
+					Depth:    24,
 					Mimetype: "image/png",
 					Bytes:    readIcon(config.DeviceIcon, uint(actualSize)),
 				})
+				if advertisedSize <= 120 {
+					// as MiniDLNA has them too: TVs may show only JPEG
+					// icons in places (Samsung's large tiles)
+					icons = append(icons, dms.Icon{
+						Width:    advertisedSize,
+						Height:   advertisedSize,
+						Depth:    24,
+						Mimetype: "image/jpeg",
+						Bytes:    readIconJPEG(config.DeviceIcon, uint(actualSize)),
+					})
+				}
 			}
 			return icons
 		}(),
@@ -545,6 +560,20 @@ func readIcon(path string, size uint) []byte {
 		panic(err)
 	}
 	return resizeImage(imageData, size)
+}
+
+// readIconJPEG is the icon as a JPEG, on white where it is transparent.
+func readIconJPEG(path string, size uint) []byte {
+	img, _, err := image.Decode(bytes.NewReader(readIcon(path, size)))
+	if err != nil {
+		panic(err)
+	}
+	flat := image.NewRGBA(img.Bounds())
+	draw.Draw(flat, flat.Bounds(), image.White, image.Point{}, draw.Src)
+	draw.Draw(flat, flat.Bounds(), img, img.Bounds().Min, draw.Over)
+	var buff bytes.Buffer
+	jpeg.Encode(&buff, flat, &jpeg.Options{Quality: 90})
+	return buff.Bytes()
 }
 
 func resizeImage(imageData image.Image, size uint) []byte {

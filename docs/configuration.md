@@ -61,7 +61,7 @@ The server:
 - `Http`: the address to listen on (default `:1338`).
 - `IfName`: the only network interface to announce on.
 - `AllowedIps`: clients allowed, comma-separated IPs and CIDR ranges.
-- `DeviceIcon`, `DeviceIconSizes`: the server's icon.
+- `DeviceIcon`, `DeviceIconSizes`: the server's icon (default: dms's, 48, 120 and 256 pixels).
 - `NotifyInterval`: between SSDP announcements (default 30 s; in the config
   file in nanoseconds, as a flag `-notifyInterval 60s`).
 - `StallEventSubscribe`: never answer event subscriptions (some renderers
