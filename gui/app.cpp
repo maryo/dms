@@ -1781,6 +1781,16 @@ public:
       for (auto *b : sideButtons) w = std::max({w, b->GetBestSize().x, b->GetMinSize().x});
       for (auto *b : sideButtons) b->SetMinSize(wxSize(w, b->GetMinSize().y));
     }
+    {
+      // the service bar's buttons and the firewall's alike wide: a column
+      std::vector<wxButton *> bar{startStopB, restartB, installB};
+#ifdef __WXMSW__
+      bar.push_back(fwB);
+#endif
+      int w = 0;
+      for (auto *b : bar) w = std::max(w, b->GetMinSize().x);
+      for (auto *b : bar) b->SetMinSize(wxSize(w, b->GetMinSize().y));
+    }
 
     if (const char *t = getenv("DMS_GUI_TAB")) nb->SetSelection(atoi(t)); // for screenshots
     nb->Bind(wxEVT_NOTEBOOK_PAGE_CHANGED, [this](wxBookCtrlEvent &e) {
