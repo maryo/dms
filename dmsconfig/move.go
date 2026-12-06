@@ -12,7 +12,7 @@ import (
 // MoveConfig puts the config file at from to to, with the data dms keeps
 // beside it (its known devices and bookmarks, where the config's paths
 // put them elsewhere then; not the cache, made again): copied, a file
-// already at a place renamed aside (.old). retire: from renamed aside too
+// already at a place renamed aside (.bck). retire: from renamed aside too
 // after (else it stays). Without a file at from, nothing.
 func MoveConfig(from, to string, retire bool) error {
 	data, err := os.ReadFile(from)
@@ -66,14 +66,14 @@ func MoveConfig(from, to string, retire bool) error {
 	return nil
 }
 
-// setAside renames the file, if there, to a free name: name.old, else
-// name.old2, ….
+// setAside renames the file, if there, to a free name: name.bck, else
+// name.bck2, ….
 func setAside(name string) error {
 	if _, err := os.Lstat(name); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	for i := 1; ; i++ {
-		aside := name + ".old"
+		aside := name + ".bck"
 		if i > 1 {
 			aside += fmt.Sprint(i)
 		}

@@ -31,7 +31,7 @@ func TestMoveConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	if read(filepath.Join(app, "config.json")) != `{"DataPath": "."}` || read(filepath.Join(app, "devices.json")) != "devices" ||
-		read(filepath.Join(app, "bookmarks.json")) != "bookmarks" || read(filepath.Join(app, "devices.json.old")) != "older" {
+		read(filepath.Join(app, "bookmarks.json")) != "bookmarks" || read(filepath.Join(app, "devices.json.bck")) != "older" {
 		t.Error("not moved with its data")
 	}
 	if read(filepath.Join(home, "config.json")) == "<none>" || read(filepath.Join(home, "devices.json")) != "devices" {
@@ -41,8 +41,8 @@ func TestMoveConfig(t *testing.T) {
 	if err := MoveConfig(filepath.Join(app, "config.json"), filepath.Join(home, "config.json"), true); err != nil {
 		t.Fatal(err)
 	}
-	if read(filepath.Join(app, "config.json")) != "<none>" || read(filepath.Join(app, "config.json.old")) == "<none>" ||
-		read(filepath.Join(home, "config.json.old")) == "<none>" || read(filepath.Join(home, "config.json")) == "<none>" {
+	if read(filepath.Join(app, "config.json")) != "<none>" || read(filepath.Join(app, "config.json.bck")) == "<none>" ||
+		read(filepath.Join(home, "config.json.bck")) == "<none>" || read(filepath.Join(home, "config.json")) == "<none>" {
 		t.Error("not retired")
 	}
 	// data at a fixed place: stays
