@@ -68,6 +68,7 @@ The server:
 - `StallEventSubscribe`: never answer event subscriptions (some renderers
   misbehave with them; it applies to all renderers).
 - `LogHeaders`: log every HTTP request's and response's headers.
+- `LogLevel`: `"debug"`, `"info"` (the default), `"warn"` or `"error"`.
 
 Media handling:
 

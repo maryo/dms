@@ -6,6 +6,7 @@ package dmsconfig
 import (
 	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net"
 	"os"
 	"strings"
@@ -23,6 +24,8 @@ type Config struct {
 	DeviceIcon      string
 	DeviceIconSizes []string
 	LogHeaders      bool
+	// debug, info (the default), warn or error.
+	LogLevel slog.Level
 	// The ffprobe cache file; default ffprobe.json in CachePath.
 	FFprobeCachePath    string
 	NoTranscode         bool
