@@ -209,6 +209,11 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 	if fileInfo.IsDir() {
 		obj.Class = "object.container.storageFolder"
 		obj.Title = fileInfo.Name()
+		// marked first: TVs sorting by title put it at the top too
+		if me.MarkLastPlayed && client != nil && path.Dir(path.Clean(cdsObject.Path)) != "." &&
+			me.Bookmarks.lastPlayed(client.device, cdsObject.Path) {
+			obj.Title = LastPlayedMark + " " + obj.Title
+		}
 		childCount := me.objectChildCount(cdsObject)
 		if childCount != 0 {
 			ret = upnpav.Container{Object: obj, ChildCount: childCount}
