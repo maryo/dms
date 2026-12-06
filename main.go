@@ -313,7 +313,7 @@ func mainErr() error {
 		}(),
 		FriendlyName:        config.FriendlyName,
 		RootObjectPath:      filepath.Clean(config.Path),
-		Roots:               servedRoots(config.Folders),
+		Folders:             servedRoots(config.Folders),
 		FFProbeCache:        cache,
 		LogHeaders:          config.LogHeaders,
 		NoTranscode:         config.NoTranscode,

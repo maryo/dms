@@ -333,8 +333,8 @@ type Server struct {
 	ServingAddr      func(ip net.IP) bool
 	// Folders served side by side as top level folders, in this order,
 	// instead of RootObjectPath's content; empty (not nil): none.
-	Roots []Root
-	roots *rootsFS
+	Folders []Root
+	roots   *rootsFS
 	// Where renderers stopped playing; nil: not kept.
 	Bookmarks *Bookmarks
 	// Show what a renderer played last (its own, in Bookmarks): the file
@@ -1072,8 +1072,8 @@ func (s *Server) initServices() (err error) {
 
 func (srv *Server) Init() (err error) {
 	if srv.FS == nil {
-		if srv.Roots != nil {
-			if srv.roots, err = newRootsFS(srv.Roots); err != nil {
+		if srv.Folders != nil {
+			if srv.roots, err = newRootsFS(srv.Folders); err != nil {
 				return
 			}
 			srv.FS = srv.roots
