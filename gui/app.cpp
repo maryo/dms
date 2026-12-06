@@ -1390,7 +1390,8 @@ class Frame : public wxFrame {
     auto *beside = new wxRadioButton(&d, wxID_ANY, "in this folder: " + dir);
     (toHere ? beside : def)->SetValue(true);
     s->Add(def, 0, wxLEFT | wxRIGHT | wxTOP, 12);
-    s->Add(beside, 0, wxLEFT | wxRIGHT | wxTOP, 6);
+    s->AddSpacer(6);
+    s->Add(beside, 0, wxLEFT | wxRIGHT, 12);
     auto *bs = new wxBoxSizer(wxHORIZONTAL);
     bs->AddStretchSpacer();
     auto *ok = button(&d, "Install", wxID_OK);
