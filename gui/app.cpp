@@ -749,7 +749,7 @@ public:
     top->Add(message, 1, wxALIGN_CENTER_VERTICAL);
     top->AddStretchSpacer();
     updated = new wxStaticText(this, wxID_ANY, "");
-    updated->SetToolTip(wxString::Format("Updated automatically every %d seconds while this page is shown.", everySeconds));
+    updated->SetToolTip(wxString::Format("Updated every %d seconds while shown.", everySeconds));
     top->Add(updated, 0, wxALIGN_CENTER_VERTICAL);
     auto *refresh = button(this, "Refresh");
     top->Add(refresh, 0, wxLEFT, 8);
@@ -906,10 +906,8 @@ public:
     list->AppendTextColumn("Address", wxDATAVIEW_CELL_INERT, 100);
     list->AppendTextColumn("Profiles", wxDATAVIEW_CELL_INERT, 150);
     list->AppendTextColumn("Last connected", wxDATAVIEW_CELL_INERT, 110);
-    list->SetToolTip("Devices dms has seen on the network. Green ones are browsing or playing now.\n"
-                     "Last connected tells when one last browsed or played (never, when only seen),\n"
-                     "Profiles the settings it got, in their order. Delete forgets one until dms\n"
-                     "sees it again; one unseen for 90 days goes by itself.");
+    list->SetToolTip("Devices dms has seen. Green ones are browsing or playing now.\n"
+                     "Delete forgets one until it is seen again.");
     sizer->Add(list, 0, wxEXPAND | wxALL, 10 + edge(this));
     box = new wxStaticBoxSizer(wxVERTICAL, this, "No device selected");
     settings(box);
@@ -1135,10 +1133,10 @@ class Frame : public wxFrame {
     restartB->Enable(!busy && running());
     installB->SetLabel(installed() ? "Uninstall" : "Install");
     installB->Enable(!busy && (installed() || status == "not installed"));
-    startStopB->SetToolTip(running() ? "Stop the dms service. Devices no longer see dms." : "Start the dms service.");
-    restartB->SetToolTip("Restart the dms service, so that saved settings apply. Playing stops.");
-    installB->SetToolTip(installed() ? wxString("Remove the dms service; its settings and data stay.")
-                                     : "Install dms as a service, started with the computer, and start it.");
+    startStopB->SetToolTip(running() ? "Stop the service; devices no longer see dms." : "Start the service.");
+    restartB->SetToolTip("Restart the service to apply saved settings. Playing stops.");
+    installB->SetToolTip(installed() ? wxString("Remove the service; settings and data stay.")
+                                     : "Install dms as a service, started with the computer.");
     if (!running()) restartBar->Hide();
     relayout(); // the bar is the panel's
   }
@@ -1180,8 +1178,8 @@ class Frame : public wxFrame {
                                                 networks(fw.current) + ".");
     // no rule yet: one made for private networks at once; else changed
     fwB->SetLabel(fw.allowed ? "Firewall..." : "Allow access");
-    fwB->SetToolTip(fw.allowed ? wxString("Choose the networks Windows' firewall allows dms on.")
-                               : "Allow dms on private networks in Windows' firewall, then choose others.");
+    fwB->SetToolTip(fw.allowed ? wxString("Choose the networks the firewall allows dms on.")
+                               : "Allow dms on private networks, then choose others.");
     fwB->Enable(fw.error.empty() && !busy);
     relayout();
   }
@@ -1223,7 +1221,7 @@ class Frame : public wxFrame {
       s->Add(new wxStaticText(&d, wxID_ANY, "To use dms only at home, make your home network private instead."), 0,
              wxLEFT | wxRIGHT, 12);
       auto *open = button(&d, "Network settings...");
-      open->SetToolTip("Open Windows' network settings, where a network is made private or public.");
+      open->SetToolTip("Open Windows' network settings.");
       open->Bind(wxEVT_BUTTON, [](wxCommandEvent &) {
         ShellExecuteW(nullptr, L"open", L"ms-settings:network-status", nullptr, nullptr, SW_SHOWNORMAL);
       });
@@ -1306,7 +1304,7 @@ class Frame : public wxFrame {
       self->fwState->SetLabel(bad ? "firewalld blocks dms in the " + zones(f.blocking) + ", so devices don't see it."
                                   : "firewalld allows dms in the " + zones(f.zones) + ".");
       self->fwState->SetForegroundColour(bad ? *wxRED : wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT));
-      self->fwState->SetToolTip(wxString::Format("dms's port, %ld (TCP), and SSDP (UDP 1900), devices finding dms by it.",
+      self->fwState->SetToolTip(wxString::Format("Port %ld (TCP) and SSDP (UDP 1900).",
                                                  self->dmsPort()));
       // the row first: showing it shows the button too
       self->root->GetSizer()->Show(self->fwRow, f.running && !f.zones.empty());
@@ -1994,14 +1992,11 @@ public:
     nb = new wxNotebook(root, wxID_ANY);
 #endif
     rs->Add(nb, 1, wxEXPAND);
-    const wxString langTip = U("Subtitles in these languages are offered first, in this order,\n"
-                               "as some TVs show only the first subtitles offered.");
-    const wxString burnTip = U("Subtitles drawn into the picture of a converted video are always shown\n"
-                               "and can't be turned off.\n\n"
-                               "Image only draws in subtitles from Blu-ray and DVD, which are pictures:\n"
-                               "devices take only text subtitles as files, so they would be lost. Only\n"
-                               "when there are no text subtitles in a preferred language.\n"
-                               "All draws in any subtitles, for devices that show no subtitle files.");
+    const wxString langTip = "Offered first, in this order: some TVs show only the first subtitles.";
+    const wxString burnTip = "Drawn into a converted video, subtitles are always shown.\n"
+                             "Image only: Blu-ray and DVD subtitles (pictures, which devices can't take\n"
+                             "as files), when there are no text ones in a preferred language.\n"
+                             "All: any, for devices that show no subtitle files.";
 
     // Sharing
     auto *share = new wxPanel(nb);
@@ -2009,14 +2004,14 @@ public:
     auto *g = new wxFlexGridSizer(2, 8, 8);
     g->AddGrowableCol(1);
     name = textField(share);
-    field(share, g, "Server name:", name, "The name devices show for this server, the default when empty.");
+    field(share, g, "Server name:", name, "What devices show; the default when empty.");
     langs = new LanguageList(share);
     field(share, g, "Preferred subtitle languages:", langs, langTip, wxALIGN_TOP | wxTOP, langs->labelTop());
     wxString charsets[] = {"(none)", "windows-1250", "iso-8859-2", "windows-1252", "iso-8859-1", "windows-1251"};
     charset = new Choice(share, WXSIZEOF(charsets), charsets);
     charset->SetSelection(0);
     field(share, g, "Fallback subtitle charset:", charset,
-          "The character set of subtitle files that are neither UTF-8 nor UTF-16,\nsuch as older Czech ones (windows-1250).");
+          "For subtitle files neither UTF-8 nor UTF-16,\nsuch as older Czech ones (windows-1250).");
     s->Add(g, 0, wxEXPAND | wxALL, 10);
 
     s->Add(new wxStaticText(share, wxID_ANY, "Folders:"), 0, wxLEFT | wxRIGHT, 10);
@@ -2024,8 +2019,8 @@ public:
     folders = table(share);
     folders->AppendTextColumn("Folder", wxDATAVIEW_CELL_INERT, 280);
     folders->AppendTextColumn("Display name", wxDATAVIEW_CELL_EDITABLE, 180);
-    folders->SetToolTip("Folders served side by side, in this order. The display name is what devices\n"
-                        "show, the folder's own when empty. Double-click or F2 to change it.");
+    folders->SetToolTip("Shared in this order. Devices show the display name, else the folder's.\n"
+                        "Double-click to change it.");
     fs->Add(folders, 1, wxEXPAND | wxALL, edge(share));
     auto *fb = new wxBoxSizer(wxVERTICAL);
     auto *addF = button(share, "Add...");
@@ -2051,7 +2046,7 @@ public:
     netState->SetForegroundColour(*wxRED);
     nh->Add(netState, 0, wxALIGN_CENTER_VERTICAL | wxRESERVE_SPACE_EVEN_IF_HIDDEN);
     addNet = button(share, "Allow");
-    addNet->SetToolTip("Allow the network this computer is on: dms serves on it too.");
+    addNet->SetToolTip("Allow the network this computer is on.");
     nh->Add(addNet, 0, wxLEFT | wxRESERVE_SPACE_EVEN_IF_HIDDEN, 8);
     auto *ns = new wxBoxSizer(wxHORIZONTAL);
     auto *nl = new wxBoxSizer(wxVERTICAL);
@@ -2060,9 +2055,8 @@ public:
     nets = table(share, wxDV_SINGLE, wxSize(-1, -1));
     nets->AppendTextColumn("Network", wxDATAVIEW_CELL_EDITABLE, 280);
     nets->AppendTextColumn("Router", wxDATAVIEW_CELL_INERT, 180);
-    nets->SetToolTip(U("The networks dms serves on, told by their routers; elsewhere, as in a café, devices\n"
-                       "don't see it. Networks without a router (VPNs) are served still. Double-click or F2\n"
-                       "to rename one, Delete to remove it."));
+    nets->SetToolTip("dms serves only on these networks, told by their routers;\n"
+                     "on ones without a router (VPNs) too. Double-click to rename.");
     nets->SetMinSize(wxSize(-1, nets->GetCharHeight() * 2 + 3 * (nets->GetCharHeight() + nets->FromDIP(8))));
     nl->Add(nets, 1, wxEXPAND | wxALL, edge(share));
     ns->Add(nl, 1, wxEXPAND);
@@ -2075,7 +2069,7 @@ public:
     ns->AddSpacer(4 + std::max(upF->GetBestSize().x, upF->GetMinSize().x));
     s->Add(ns, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
     anyNet = new wxCheckBox(share, wxID_ANY, "Serve on any network");
-    anyNet->SetToolTip(U("Not only on the networks above: elsewhere too, as in a café, devices see dms."));
+    anyNet->SetToolTip(U("Elsewhere too, as in a café."));
     s->Add(anyNet, 0, wxALL, 10);
     sideButtons.push_back(removeNet);
     share->SetSizer(s);
@@ -2178,22 +2172,21 @@ public:
       lp->Add(devLangs, 0, wxEXPAND | wxTOP, 4);
       langPanel->SetSizer(lp);
       field(bp, dg, "Preferred subtitle languages:", langPanel,
-            langTip + "\nFor this device only, unless the defaults are used.", wxALIGN_TOP | wxTOP);
+            langTip + "\nFor this device, unless the defaults are used.", wxALIGN_TOP | wxTOP);
       wxString onOff[] = {"Default (on)", "On", "Off"};
       devTranscode = new Choice(bp, 3, onOff);
       devTranscode->SetSelection(0);
       field(bp, dg, "Transcode unsupported formats:", devTranscode,
-            "Videos this device can't play are converted while playing.\n"
-            "Default is as its profile and the settings for all devices have it.");
+            "Videos it can't play are converted while playing.\n"
+            "Default: by its profile and the settings for all devices.");
       wxString burn[] = {"Default (image only)", "Image only", "All", "None"};
       devBurnIn = new Choice(bp, 4, burn);
       devBurnIn->SetSelection(0);
       field(bp, dg, "Burn in subtitles when transcoding:", devBurnIn,
-            burnTip + "\n\nDefault is as its profile and the settings for all devices have it.");
+            burnTip + "\nDefault: by its profile and the settings for all devices.");
       box->Add(dg, 0, wxEXPAND | wxALL, 8);
       devRemove = button(bp, "Remove settings");
-      devRemove->SetToolTip("Remove all of this device's own settings, so that it gets the defaults.\n"
-                            "A device only in the settings, not seen by dms, leaves the list.");
+      devRemove->SetToolTip("Remove this device's own settings; it gets the defaults.");
       box->Add(devRemove, 0, wxALIGN_RIGHT | wxRIGHT | wxBOTTOM, 8);
       devRemove->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
         DeviceSettings ds;
@@ -2232,7 +2225,7 @@ public:
     auto *bottom = new wxBoxSizer(wxHORIZONTAL);
     bottom->Add(restartBar, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT | wxRESERVE_SPACE_EVEN_IF_HIDDEN, 6);
     saveB = button(root, "Save");
-    saveB->SetToolTip("Save the settings to dms's config file.");
+    saveB->SetToolTip("Save the settings to the config file.");
     saveB->Disable();
     bottom->Add(saveB);
     rs->Add(bottom, 0, wxEXPAND | wxALL, 8);
