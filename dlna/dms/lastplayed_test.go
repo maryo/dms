@@ -7,18 +7,18 @@ import (
 
 func TestMarkTitle(t *testing.T) {
 	for in, want := range map[string]string{
-		"03 - The War.mkv":         "03 ▶ The War.mkv",
-		"03. The War.mkv":          "03 ▶ The War.mkv",
-		"S01E03 - The War.mkv":     "S01E03 ▶ The War.mkv",
-		"S01E03 The War.mkv":       "S01E03 ▶ The War.mkv",
-		"S01E03.The.War.1080p.mkv": "S01E03 ▶ The.War.1080p.mkv",
-		"S01E03The War.mkv":        "S01E03 ▶ The War.mkv",
-		"1x03 - The War.mkv":       "1x03 ▶ The War.mkv",
-		"03":                       "03 ▶",
-		"Season 1":                 "* Season 1",
-		"1923":                     "* 1923",
-		"3D Movie.mkv":             "* 3D Movie.mkv",
-		"Movie.mkv":                "* Movie.mkv",
+		"03 - The War.mkv":         "03 (▶) The War.mkv",
+		"03. The War.mkv":          "03 (▶) The War.mkv",
+		"S01E03 - The War.mkv":     "S01E03 (▶) The War.mkv",
+		"S01E03 The War.mkv":       "S01E03 (▶) The War.mkv",
+		"S01E03.The.War.1080p.mkv": "S01E03 (▶) The.War.1080p.mkv",
+		"S01E03The War.mkv":        "S01E03 (▶) The War.mkv",
+		"1x03 - The War.mkv":       "1x03 (▶) The War.mkv",
+		"03":                       "03 (▶)",
+		"Season 1":                 "(▶) Season 1",
+		"1923":                     "(▶) 1923",
+		"3D Movie.mkv":             "(▶) 3D Movie.mkv",
+		"Movie.mkv":                "(▶) Movie.mkv",
 	} {
 		if got := markTitle(in); got != want {
 			t.Errorf("markTitle(%q) = %q, want %q", in, got, want)

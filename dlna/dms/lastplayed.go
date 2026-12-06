@@ -6,14 +6,11 @@ import (
 	"strings"
 )
 
-// What a renderer played last is marked (with MarkLastPlayed): an episode
-// by LastPlayedMark after its number, else (a film, a folder holding it)
-// by LastPlayedFirst before the title, first in ASCII order (TVs sorting
-// by title put it at the top; ▶ went last).
-const (
-	LastPlayedMark  = "▶"
-	LastPlayedFirst = "*"
-)
+// LastPlayedMark marks what a renderer played last (with MarkLastPlayed):
+// after an episode's number, else (a film, a folder holding it) before the
+// title. "(" is first in ASCII order: TVs sorting by title put it at the
+// top ("▶" alone went last).
+const LastPlayedMark = "(▶)"
 
 // A title's leading number (an episode's: "03", "S01E03", "1x03") and the
 // separator after it. A plain number has at most 3 digits (not a year,
@@ -22,11 +19,11 @@ var leadingNumber = regexp.MustCompile(
 	`^(\s*(?:[Ss]\d{1,3}\s?[Ee]\d{1,4}|\d{1,2}[xX]\d{1,4})|\s*\d{1,3}(?:[-–—.:_\s]|$))`)
 
 // markTitle is the title marked: the mark in place of the separator after
-// a leading number ("03 - The War": "03 ▶ The War"), else first ("* Film").
+// a leading number ("03 - The War": "03 (▶) The War"), else first.
 func markTitle(title string) string {
 	m := leadingNumber.FindString(title)
 	if m == "" {
-		return LastPlayedFirst + " " + title
+		return LastPlayedMark + " " + title
 	}
 	number := strings.TrimRight(m, "-–—.:_ \t")
 	rest := strings.TrimLeft(title[len(number):], "-–—.:_ \t")

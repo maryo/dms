@@ -103,9 +103,9 @@ Files dms keeps:
 - `BookmarkMinSeconds`: positions under this remove the bookmark (default
   30).
 - `MarkLastPlayed`: show what each TV played last. In its folder the file
-  is marked: `▶` replaces the separator after an episode's number
-  (`03 - The War`: `03 ▶ The War`), else `*` goes first (`* Film.mkv`).
-  Above, the folders holding it (the series, the season) are marked `*`
+  is marked: `(▶)` replaces the separator after an episode's number
+  (`03 - The War`: `03 (▶) The War`), else goes first (`(▶) Film.mkv`).
+  Above, the folders holding it (the series, the season) are marked so
   and come first, also for TVs sorting by title; not at the top (the
   folders served, or a library's sections).
 

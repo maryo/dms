@@ -2040,7 +2040,7 @@ public:
     sideButtons = {langs->addButton(), langs->removeButton(), addF, renameF, removeF};
     s->Add(fs, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
     markLast = new wxCheckBox(share, wxID_ANY, "Show what was played last");
-    markLast->SetToolTip(U("Devices show \"03 \u25B6 The War\", and \"* Season 1\" first."));
+    markLast->SetToolTip(U("Devices show \"03 (\u25B6) The War\", and \"(\u25B6) Season 1\" first."));
     markLast->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent &) { changed(); });
     s->Add(markLast, 0, wxLEFT | wxRIGHT | wxTOP, 10);
 
