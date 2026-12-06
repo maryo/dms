@@ -1984,7 +1984,6 @@ public:
     rb->Add(restartNow);
     restartBar->SetSizer(rb);
     restartBar->Hide();
-    rs->Add(restartBar, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
     restartNow->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { control("restart"); });
 
 #ifdef __WXMSW__
@@ -2224,8 +2223,10 @@ public:
     }
 #endif
 
+    // saved, to restart: on Save's line, always there (the window not
+    // growing for it)
     auto *bottom = new wxBoxSizer(wxHORIZONTAL);
-    bottom->AddStretchSpacer();
+    bottom->Add(restartBar, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT | wxRESERVE_SPACE_EVEN_IF_HIDDEN, 6);
     saveB = button(root, "Save");
     saveB->SetToolTip("Save the settings to dms's config file.");
     saveB->Disable();
