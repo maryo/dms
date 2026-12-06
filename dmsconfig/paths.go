@@ -3,59 +3,34 @@ package dmsconfig
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 )
 
-// Root is a folder served side by side with others, and its name (empty:
-// the folder's own).
-type Root struct {
-	Label string
-	Path  string
-}
-
-// Folders is the config's Folders: folders served side by side as top
-// level folders, a list (named as they are) or an object of folder: name,
-// in its order (an empty name: as the folder is named). An empty list or
-// object serves nothing (empty, not nil); without it, Path is served.
-type Folders []Root
+// Folders is the config's folders: served side by side as top level
+// folders, a list (named as they are) or an object of folder: name (an
+// empty name: as the folder is named). An empty list or object serves
+// nothing (empty, not nil); without it, Path is served.
+type Folders map[string]string
 
 func (f *Folders) UnmarshalJSON(b []byte) error {
-	*f = nil
-	b = bytes.TrimSpace(b)
-	switch {
-	case bytes.HasPrefix(b, []byte("null")):
+	if bytes.HasPrefix(b, []byte("null")) {
+		*f = nil
 		return nil
-	case bytes.HasPrefix(b, []byte("[")):
-		var paths []string
-		if err := json.Unmarshal(b, &paths); err != nil {
+	}
+	if bytes.HasPrefix(b, []byte("[")) {
+		var list []string
+		if err := json.Unmarshal(b, &list); err != nil {
 			return err
 		}
-		*f = Folders{}
-		for _, p := range paths {
-			*f = append(*f, Root{Path: p})
-		}
-		return nil
-	case bytes.HasPrefix(b, []byte("{")):
-		// a map would lose the order
-		*f = Folders{}
-		d := json.NewDecoder(bytes.NewReader(b))
-		d.Token() // {
-		for d.More() {
-			t, err := d.Token()
-			if err != nil {
-				return err
-			}
-			var label *string
-			if err := d.Decode(&label); err != nil {
-				return fmt.Errorf("Folders %q: %w", t, err)
-			}
-			r := Root{Path: t.(string)}
-			if label != nil {
-				r.Label = *label
-			}
-			*f = append(*f, r)
+		*f = make(Folders)
+		for _, p := range list {
+			(*f)[p] = ""
 		}
 		return nil
 	}
-	return fmt.Errorf("Folders: a list of folders or an object of folder: name")
+	var named map[string]string
+	if err := json.Unmarshal(b, &named); err != nil {
+		return err
+	}
+	*f = named
+	return nil
 }

@@ -2046,7 +2046,7 @@ public:
     folders = table(share);
     folders->AppendTextColumn("Folder", wxDATAVIEW_CELL_INERT, 280);
     folders->AppendTextColumn("Display name", wxDATAVIEW_CELL_EDITABLE, 180);
-    folders->SetToolTip("Shared in this order. Devices show the display name, else the folder's.\n"
+    folders->SetToolTip("Devices show the display name, else the folder's.\n"
                         "Double-click to change it.");
     fs->Add(folders, 1, wxEXPAND | wxALL, edge(share));
     auto *fb = new wxBoxSizer(wxVERTICAL);
@@ -2057,8 +2057,12 @@ public:
     fb->Add(renameF, 0, wxEXPAND | wxTOP, 4);
     fb->Add(removeF, 0, wxEXPAND | wxTOP, 4);
     fs->Add(fb, 0, wxLEFT, 8 - edge(share));
-    wxButton *upF, *downF;
-    fs->Add(arrowButtons(share, upF, downF), 0, wxLEFT, 4);
+    // no arrows (devices sort the folders by name), their room kept: the
+    // buttons a column with those beside the languages
+    auto *arrow = arrowButton(share, true);
+    int arrows = 4 + std::max(arrow->GetBestSize().x, arrow->GetMinSize().x);
+    arrow->Destroy();
+    fs->AddSpacer(arrows);
     sideButtons = {langs->addButton(), langs->removeButton(), addF, renameF, removeF};
     s->Add(fs, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
     markLast = new wxCheckBox(share, wxID_ANY, "Show what was played last");
@@ -2095,8 +2099,7 @@ public:
     nb2->AddSpacer(nh->CalcMin().y + 10); // level with the list
     nb2->Add(removeNet, 0, wxEXPAND);
     ns->Add(nb2, 0, wxLEFT, 8 - edge(share));
-    // where the arrows are beside the other lists: the buttons a column
-    ns->AddSpacer(4 + std::max(upF->GetBestSize().x, upF->GetMinSize().x));
+    ns->AddSpacer(arrows); // the buttons a column, as above
     s->Add(ns, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
     anyNet = new wxCheckBox(share, wxID_ANY, "Serve on any network");
     s->Add(anyNet, 0, wxALL, 10);
@@ -2152,20 +2155,6 @@ public:
       int row = folders->GetSelectedRow();
       if (row != wxNOT_FOUND) folders->EditItem(folders->RowToItem(row), folders->GetColumn(1));
     });
-    // the order devices show them in
-    auto moveFolder = [this](int by) {
-      int i = folders->GetSelectedRow(), j = i + by;
-      if (i == wxNOT_FOUND || j < 0 || j >= folders->GetItemCount()) return;
-      for (unsigned c = 0; c < 2; c++) {
-        wxString a = folders->GetTextValue(i, c), b = folders->GetTextValue(j, c);
-        folders->SetTextValue(b, i, c);
-        folders->SetTextValue(a, j, c);
-      }
-      folders->SelectRow(j);
-      changed();
-    };
-    upF->Bind(wxEVT_BUTTON, [moveFolder](wxCommandEvent &) { moveFolder(-1); });
-    downF->Bind(wxEVT_BUTTON, [moveFolder](wxCommandEvent &) { moveFolder(1); });
     removeF->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
       int row = folders->GetSelectedRow();
       if (row == wxNOT_FOUND) return;

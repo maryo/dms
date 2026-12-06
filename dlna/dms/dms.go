@@ -331,10 +331,11 @@ type Server struct {
 	// to: false keeps dms quiet there (SSDP) and refuses requests.
 	ServingInterface func(index int) bool
 	ServingAddr      func(ip net.IP) bool
-	// Folders served side by side as top level folders, in this order,
-	// instead of RootObjectPath's content; empty (not nil): none.
-	Folders []Root
-	roots   *rootsFS
+	// Folders served side by side as top level folders under their names
+	// (empty: the folder's own), instead of RootObjectPath's content; empty
+	// (not nil): none.
+	Folders map[string]string
+	roots   rootsFS
 	// Where renderers stopped playing; nil: not kept.
 	Bookmarks *Bookmarks
 	// Show what a renderer played last (its own, in Bookmarks): the file

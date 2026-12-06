@@ -37,9 +37,9 @@ What to serve:
 - `path`: the folder served; its content is shown at the top level.
 - `folders`: several folders served side by side instead, each shown as a
   top-level folder: a list (`["E:\\TV Shows", "E:\\Movies"]`, named as they
-  are), or an object of folder and name, in its order
-  (`{"/srv/tv": "TV", "/srv/films": ""}`, an empty name: as the folder is
-  named). An empty list (`[]`) serves nothing. On the command line:
+  are), or an object of folder and name (`{"/srv/tv": "TV", "/srv/films":
+  ""}`, an empty name: as the folder is named). They are shown sorted by
+  name. An empty list (`[]`) serves nothing. On the command line:
   `-folders` for each (`dms -folders "E:\TV Shows" -folders E:\Movies`).
 - `ignoreHidden`, `ignoreUnreadable`: leave out hidden or unreadable files
   and folders.

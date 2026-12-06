@@ -410,9 +410,7 @@ func (me *contentDirectoryService) readContainer(
 		return
 	}
 	top := path.Clean(o.Path) == "."
-	if !(top && me.roots != nil) { // the folders served keep their order
-		sort.Sort(sfis)
-	}
+	sort.Sort(sfis)
 	if me.MarkLastPlayed && !top && client != nil {
 		// the folder holding what the renderer played last first (a
 		// series, a season); not at the top (the folders served, or a

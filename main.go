@@ -124,7 +124,10 @@ func main() {
 func mainErr() error {
 	path := flag.String("path", config.Path, "browse root path")
 	flag.Func("folders", "folder to serve as a top level folder, repeated for each (named: folders in the JSON config)", func(folder string) error {
-		config.Folders = append(config.Folders, dmsconfig.Root{Path: folder})
+		if config.Folders == nil {
+			config.Folders = make(dmsconfig.Folders)
+		}
+		config.Folders[folder] = ""
 		return nil
 	})
 	ifName := flag.String("ifname", config.IfName, "specific SSDP network interface")
@@ -187,8 +190,8 @@ func mainErr() error {
 	logger.Info("device icon sizes", "sizes", config.DeviceIconSizes)
 	logger.Info("allowed ip nets", "nets", config.AllowedIpNets)
 	if config.Folders != nil {
-		for _, r := range config.Folders {
-			logger.Info("serving folder", "path", r.Path, "name", r.Label)
+		for dir, name := range config.Folders {
+			logger.Info("serving folder", "path", dir, "name", name)
 		}
 		if len(config.Folders) == 0 {
 			logger.Info("serving no folder")
@@ -313,7 +316,7 @@ func mainErr() error {
 		}(),
 		FriendlyName:        config.FriendlyName,
 		RootObjectPath:      filepath.Clean(config.Path),
-		Folders:             servedRoots(config.Folders),
+		Folders:             config.Folders,
 		FFProbeCache:        cache,
 		LogHeaders:          config.LogHeaders,
 		NoTranscode:         config.NoTranscode,
@@ -551,19 +554,6 @@ func subfolder(dir, name string) string {
 		return ""
 	}
 	return filepath.Join(dir, name)
-}
-
-// servedRoots are the config's folders as the server takes them (nil:
-// none listed, the single folder served; empty: none).
-func servedRoots(roots []dmsconfig.Root) []dms.Root {
-	if roots == nil {
-		return nil
-	}
-	served := []dms.Root{}
-	for _, r := range roots {
-		served = append(served, dms.Root{Label: r.Label, Path: r.Path})
-	}
-	return served
 }
 
 // networksServed are dms.Server's ServingInterface and ServingAddr by the

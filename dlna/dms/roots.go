@@ -11,48 +11,38 @@ import (
 	"time"
 )
 
-// Root is a folder served as a top level folder under a name of its own.
-type Root struct {
-	// The name; empty for the folder's own name.
-	Label string
-	Path  string
-}
-
 // rootsFS serves several folders side by side, each as a top level folder
-// under its name.
-type rootsFS struct {
-	names []string          // in the order given
-	dirs  map[string]string // name → folder
-}
+// under its name. It maps the names to the folders.
+type rootsFS map[string]string
 
-func newRootsFS(roots []Root) (*rootsFS, error) {
-	r := &rootsFS{dirs: make(map[string]string)}
-	for _, root := range roots {
-		dir := filepath.Clean(root.Path)
-		name := root.Label
+// newRootsFS takes the folders and their names, an empty name for the
+// folder's own.
+func newRootsFS(folders map[string]string) (rootsFS, error) {
+	r := make(rootsFS)
+	for dir, name := range folders {
+		dir = filepath.Clean(dir)
 		if name == "" {
 			name = filepath.Base(dir)
 		}
-		if !fs.ValidPath(name) || name == "." || strings.ContainsRune(name, filepath.Separator) {
-			return nil, fmt.Errorf("unusable name %q for %q", name, root.Path)
+		if !fs.ValidPath(name) || name == "." || strings.Contains(name, "/") || strings.ContainsRune(name, filepath.Separator) {
+			return nil, fmt.Errorf("no name for %q", dir)
 		}
-		if _, ok := r.dirs[name]; ok {
-			return nil, fmt.Errorf("two folders named %q", name)
+		if other, ok := r[name]; ok {
+			return nil, fmt.Errorf("%q and %q have the same name", other, dir)
 		}
-		r.names = append(r.names, name)
-		r.dirs[name] = dir
+		r[name] = dir
 	}
 	return r, nil
 }
 
-// split returns the folder of the path's top level name, and the rest of the
-// path in it.
-func (r *rootsFS) split(name string) (dir, rest string, err error) {
+// split returns the folder of the path's top level folder, and the rest of
+// the path in it.
+func (r rootsFS) split(name string) (dir, rest string, err error) {
 	if !fs.ValidPath(name) {
 		return "", "", fs.ErrInvalid
 	}
 	top, rest, _ := strings.Cut(name, "/")
-	dir, ok := r.dirs[top]
+	dir, ok := r[top]
 	if !ok {
 		return "", "", fs.ErrNotExist
 	}
@@ -63,7 +53,7 @@ func (r *rootsFS) split(name string) (dir, rest string, err error) {
 }
 
 // realPath returns the path on the real filesystem for a path in r.
-func (r *rootsFS) realPath(name string) (string, error) {
+func (r rootsFS) realPath(name string) (string, error) {
 	dir, rest, err := r.split(name)
 	if err != nil {
 		return "", err
@@ -71,10 +61,10 @@ func (r *rootsFS) realPath(name string) (string, error) {
 	return filepath.Join(dir, filepath.FromSlash(rest)), nil
 }
 
-func (r *rootsFS) Open(name string) (fs.File, error) {
+func (r rootsFS) Open(name string) (fs.File, error) {
 	if name == "." {
 		d := &rootsDir{}
-		for _, name := range r.names {
+		for name := range r {
 			if fi, err := fs.Stat(r, name); err == nil {
 				d.entries = append(d.entries, fs.FileInfoToDirEntry(fi))
 			}
@@ -86,29 +76,33 @@ func (r *rootsFS) Open(name string) (fs.File, error) {
 		return nil, &fs.PathError{Op: "open", Path: name, Err: err}
 	}
 	f, err := os.DirFS(dir).Open(rest)
-	if err != nil || rest != "." {
-		return f, err
+	if err != nil {
+		// The error names the path in r, not in the folder.
+		var pathErr *fs.PathError
+		if errors.As(err, &pathErr) {
+			pathErr.Path = name
+		}
+		return nil, err
 	}
-	return namedDir{f, name}, nil
+	if rest != "." {
+		return f, nil
+	}
+	return namedDir{f.(fs.ReadDirFile), name}, nil
 }
 
 // namedDir is a top level folder, which has its name in r rather than its
 // own.
 type namedDir struct {
-	fs.File
+	fs.ReadDirFile
 	name string
 }
 
 func (d namedDir) Stat() (fs.FileInfo, error) {
-	fi, err := d.File.Stat()
+	fi, err := d.ReadDirFile.Stat()
 	if err != nil {
 		return nil, err
 	}
 	return namedInfo{fi, d.name}, nil
-}
-
-func (d namedDir) ReadDir(n int) ([]fs.DirEntry, error) {
-	return d.File.(fs.ReadDirFile).ReadDir(n)
 }
 
 type namedInfo struct {
