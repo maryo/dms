@@ -418,6 +418,29 @@ static void setFirewall(long profiles) {
           " program=" + quoteArg(serviceDms()));
 }
 
+// The folder of the service's logs: logs beside its settings when they
+// are outside the service's folder (dms-gui's folder: all there), else
+// in the service's folder.
+static wxString logFolderFor(const wxString &config) {
+  wxString dir = wxFileName(config).GetPath();
+  return (wxFileName(dir, "").SameAs(wxFileName(folder(), "")) ? folder() : dir) + "\\logs";
+}
+
+// The installed service's log folder (its wrapper's settings' <logpath>),
+// else the service's folder's.
+static wxString logFolder() {
+  wxFile f;
+  wxString text, xml = folder() + "\\dms-service.xml";
+  int a;
+  if (wxFileExists(xml) && f.Open(xml) && f.ReadAll(&text, wxConvUTF8) && (a = text.Find("<logpath>")) != wxNOT_FOUND) {
+    wxString p = text.Mid(a + 9).BeforeFirst('<');
+    p.Replace("&amp;", "&");
+    p.Replace("%BASE%", folder());
+    if (!p.empty()) return p;
+  }
+  return folder() + "\\logs";
+}
+
 // Installs the service, as an administrator: the folder secured, the
 // wrapper and its settings in it, the service made (LocalService, started
 // with the computer, restarted when it fails), the user (sid) let control
@@ -448,7 +471,7 @@ static std::string install(const wxString &config, const wxString &sid, long fir
                  "  <arguments>-config " + xmlText("\"" + config + "\"") + "</arguments>\r\n"
                  "  <workingdirectory>%BASE%</workingdirectory>\r\n"
                  "  <stoptimeout>15 sec</stoptimeout>\r\n"
-                 "  <logpath>%BASE%\\logs</logpath>\r\n"
+                 "  <logpath>" + xmlText(logFolderFor(config)) + "</logpath>\r\n"
                  "  <logname>dms</logname>\r\n"
                  "  <log mode=\"roll-by-size\">\r\n"
                  "    <sizeThreshold>5120</sizeThreshold>\r\n"
@@ -831,10 +854,11 @@ static void act(const std::string &action, const wxString &config, Done done) {
 // The service's last log lines: done(ok, the lines or why not).
 static void log(int lines, std::function<void(bool, const std::string &)> done) {
 #ifdef __WXMSW__
-  // dms logs to its error output, WinSW keeps it
-  // named dms (<logname>), dms-service by an earlier install
-  wxString path = folder() + "\\logs\\dms.err.log";
-  if (!wxFileExists(path)) path = folder() + "\\logs\\dms-service.err.log";
+  // dms logs to its error output, WinSW keeps it (where its settings'
+  // <logpath> says), named dms (<logname>), dms-service by an earlier install
+  wxString dir = logFolder();
+  wxString path = dir + "\\dms.err.log";
+  if (!wxFileExists(path)) path = dir + "\\dms-service.err.log";
   wxFile f;
   if (!wxFileExists(path)) {
     done(true, "");

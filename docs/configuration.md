@@ -338,9 +338,10 @@ its journal), or on Windows a service wrapper such as
 The settings window installs it so:
 
 - On Windows, one service for the computer, `dms`, run by WinSW as
-  LocalService and started with the computer. WinSW, its settings and the
-  log (`logs\dms.err.log`) are in `%ProgramData%\dms`; by default the
-  config and dms's data too. LocalService must be able to read the folders
+  LocalService and started with the computer. WinSW and its settings are
+  in `%ProgramData%\dms`; by default the config, dms's data and the log
+  (`logs\dms.err.log`) too. With the settings in the program's folder,
+  the log goes there too. LocalService must be able to read the folders
   served (other users' profile folders it can't) and to write to the data
   folder. The user who installed it may start and stop it without being
   an administrator.
