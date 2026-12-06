@@ -1133,8 +1133,6 @@ class Frame : public wxFrame {
     restartB->Enable(!busy && running());
     installB->SetLabel(installed() ? "Uninstall" : "Install");
     installB->Enable(!busy && (installed() || status == "not installed"));
-    startStopB->SetToolTip(running() ? "Stop the service; devices no longer see dms." : "Start the service.");
-    restartB->SetToolTip("Restart the service to apply saved settings. Playing stops.");
     installB->SetToolTip(installed() ? wxString("Remove the service; settings and data stay.")
                                      : "Install dms as a service, started with the computer.");
     if (!running()) restartBar->Hide();
@@ -1178,8 +1176,7 @@ class Frame : public wxFrame {
                                                 networks(fw.current) + ".");
     // no rule yet: one made for private networks at once; else changed
     fwB->SetLabel(fw.allowed ? "Firewall..." : "Allow access");
-    fwB->SetToolTip(fw.allowed ? wxString("Choose the networks the firewall allows dms on.")
-                               : "Allow dms on private networks, then choose others.");
+    fwB->SetToolTip(fw.allowed ? wxString() : "Allow dms on private networks, then choose others.");
     fwB->Enable(fw.error.empty() && !busy);
     relayout();
   }
@@ -1221,7 +1218,6 @@ class Frame : public wxFrame {
       s->Add(new wxStaticText(&d, wxID_ANY, "To use dms only at home, make your home network private instead."), 0,
              wxLEFT | wxRIGHT, 12);
       auto *open = button(&d, "Network settings...");
-      open->SetToolTip("Open Windows' network settings.");
       open->Bind(wxEVT_BUTTON, [](wxCommandEvent &) {
         ShellExecuteW(nullptr, L"open", L"ms-settings:network-status", nullptr, nullptr, SW_SHOWNORMAL);
       });
@@ -2004,7 +2000,7 @@ public:
     auto *g = new wxFlexGridSizer(2, 8, 8);
     g->AddGrowableCol(1);
     name = textField(share);
-    field(share, g, "Server name:", name, "What devices show; the default when empty.");
+    field(share, g, "Server name:", name, "");
     langs = new LanguageList(share);
     field(share, g, "Preferred subtitle languages:", langs, langTip, wxALIGN_TOP | wxTOP, langs->labelTop());
     wxString charsets[] = {"(none)", "windows-1250", "iso-8859-2", "windows-1252", "iso-8859-1", "windows-1251"};
@@ -2046,7 +2042,6 @@ public:
     netState->SetForegroundColour(*wxRED);
     nh->Add(netState, 0, wxALIGN_CENTER_VERTICAL | wxRESERVE_SPACE_EVEN_IF_HIDDEN);
     addNet = button(share, "Allow");
-    addNet->SetToolTip("Allow the network this computer is on.");
     nh->Add(addNet, 0, wxLEFT | wxRESERVE_SPACE_EVEN_IF_HIDDEN, 8);
     auto *ns = new wxBoxSizer(wxHORIZONTAL);
     auto *nl = new wxBoxSizer(wxVERTICAL);
@@ -2069,7 +2064,6 @@ public:
     ns->AddSpacer(4 + std::max(upF->GetBestSize().x, upF->GetMinSize().x));
     s->Add(ns, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
     anyNet = new wxCheckBox(share, wxID_ANY, "Serve on any network");
-    anyNet->SetToolTip(U("Elsewhere too, as in a café."));
     s->Add(anyNet, 0, wxALL, 10);
     sideButtons.push_back(removeNet);
     share->SetSizer(s);
@@ -2186,7 +2180,6 @@ public:
             burnTip + "\nDefault: by its profile and the settings for all devices.");
       box->Add(dg, 0, wxEXPAND | wxALL, 8);
       devRemove = button(bp, "Remove settings");
-      devRemove->SetToolTip("Remove this device's own settings; it gets the defaults.");
       box->Add(devRemove, 0, wxALIGN_RIGHT | wxRIGHT | wxBOTTOM, 8);
       devRemove->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
         DeviceSettings ds;
@@ -2225,7 +2218,6 @@ public:
     auto *bottom = new wxBoxSizer(wxHORIZONTAL);
     bottom->Add(restartBar, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT | wxRESERVE_SPACE_EVEN_IF_HIDDEN, 6);
     saveB = button(root, "Save");
-    saveB->SetToolTip("Save the settings to the config file.");
     saveB->Disable();
     bottom->Add(saveB);
     rs->Add(bottom, 0, wxEXPAND | wxALL, 8);
