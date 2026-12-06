@@ -122,7 +122,11 @@ func main() {
 }
 
 func mainErr() error {
-	path := flag.String("path", config.Path, "browse root path (several, named: Folders in the JSON config)")
+	path := flag.String("path", config.Path, "browse root path")
+	flag.Func("folders", "folder to serve as a top level folder, repeated for each (named: folders in the JSON config)", func(folder string) error {
+		config.Folders = append(config.Folders, dmsconfig.Root{Path: folder})
+		return nil
+	})
 	ifName := flag.String("ifname", config.IfName, "specific SSDP network interface")
 	http := flag.String("http", config.Http, "http server port")
 	friendlyName := flag.String("friendlyName", config.FriendlyName, "server friendly name")

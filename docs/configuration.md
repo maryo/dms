@@ -39,7 +39,8 @@ What to serve:
   top-level folder: a list (`["E:\\TV Shows", "E:\\Movies"]`, named as they
   are), or an object of folder and name, in its order
   (`{"/srv/tv": "TV", "/srv/films": ""}`, an empty name: as the folder is
-  named). An empty list (`[]`) serves nothing.
+  named). An empty list (`[]`) serves nothing. On the command line:
+  `-folders` for each (`dms -folders "E:\TV Shows" -folders E:\Movies`).
 - `ignoreHidden`, `ignoreUnreadable`: leave out hidden or unreadable files
   and folders.
 - `ignorePaths`: names of folders left out wherever they are
