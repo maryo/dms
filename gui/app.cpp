@@ -1264,15 +1264,20 @@ class Frame : public wxFrame {
         wxMessageBox("The firewall couldn't be changed. " + firstLine(err), "dms", wxOK | wxICON_ERROR, self);
       self->showStatus();
       self->showFirewall();
-      // on a public network still blocked: the window, to allow it there
-      long current = self->fw.current & self->fw.enabled;
-      if (err.empty() && thenWindow && self->fw.allowed && (current & service::fwPublic) &&
-          !(self->fw.allowed & service::fwPublic))
-        self->CallAfter([self] {
-          if (!self) return;
-          self->Raise(); // to the front again after UAC, the window over it
-          self->firewallDialog();
-        });
+      if (err.empty() && thenWindow) self->offerPublic();
+    });
+  }
+
+  // dms just allowed on private networks, this computer on a public one
+  // still blocked: the window, to allow it there too.
+  void offerPublic() {
+    long current = fw.current & fw.enabled;
+    if (!fw.allowed || !(current & service::fwPublic) || (fw.allowed & service::fwPublic)) return;
+    wxWeakRef<Frame> self(this);
+    CallAfter([self] {
+      if (!self) return;
+      self->Raise(); // to the front again after UAC, the window over it
+      self->firewallDialog();
     });
   }
 #else
@@ -1359,6 +1364,13 @@ class Frame : public wxFrame {
       }
       if (err.empty() && action != "stop" && action != "uninstall") self->restartBar->Hide();
       if (action == "install") self->load(); // as installing made it
+#ifdef __WXMSW__
+      // installing allowed dms on private networks
+      if (err.empty() && action == "install") {
+        self->showFirewall();
+        self->offerPublic();
+      }
+#endif
       if (err.empty() && action.compare(0, 9, "uninstall") == 0) {
         // the settings as without the service
         wxString c = chooseConfig();
@@ -1457,7 +1469,11 @@ class Frame : public wxFrame {
         return;
       }
     }
-    serviceAction("install"); // dms allowed on private networks
+#ifdef __WXMSW__
+    // dms allowed on private networks; where it is already, kept
+    service::installFirewall = fw.allowed ? fw.allowed : service::fwPrivate;
+#endif
+    serviceAction("install");
   }
 
   // ---- a device's settings
