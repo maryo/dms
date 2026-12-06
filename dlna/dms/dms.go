@@ -1229,8 +1229,7 @@ func (srv *Server) ffmpegProbe(path string) (info *ffprobe.Info, err error) {
 	key := ffmpegInfoCacheKey{path, fi.ModTime().UnixNano()}
 	value, ok := srv.FFProbeCache.Get(key)
 	if !ok {
-		// escaped: a "+" in a name would be a space, a "#" would end it
-		uri := fmt.Sprintf("http://localhost:%d%s?path=%s", srv.httpPort(), resPath, url.QueryEscape(path))
+		uri := fmt.Sprintf("http://localhost:%d%s?%s", srv.httpPort(), resPath, url.Values{"path": {path}}.Encode())
 		info, err = ffprobe.Run(uri)
 		err = suppressFFmpegProbeDataErrors(err)
 		srv.FFProbeCache.Set(key, info)
