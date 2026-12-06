@@ -749,6 +749,7 @@ public:
     top->Add(message, 1, wxALIGN_CENTER_VERTICAL);
     top->AddStretchSpacer();
     updated = new wxStaticText(this, wxID_ANY, "");
+    updated->SetToolTip(wxString::Format("Updated every %d seconds while shown.", everySeconds));
     top->Add(updated, 0, wxALIGN_CENTER_VERTICAL);
     auto *refresh = button(this, "Refresh");
     top->Add(refresh, 0, wxLEFT, 8);
@@ -905,6 +906,8 @@ public:
     list->AppendTextColumn("Address", wxDATAVIEW_CELL_INERT, 100);
     list->AppendTextColumn("Profiles", wxDATAVIEW_CELL_INERT, 150);
     list->AppendTextColumn("Last connected", wxDATAVIEW_CELL_INERT, 110);
+    list->SetToolTip("Devices dms has seen. Green ones are browsing or playing now.\n"
+                     "Delete forgets one until it is seen again.");
     sizer->Add(list, 0, wxEXPAND | wxALL, 10 + edge(this));
     box = new wxStaticBoxSizer(wxVERTICAL, this, "No device selected");
     settings(box);
@@ -1115,7 +1118,7 @@ class Frame : public wxFrame {
                                               dataFolder(svcConfig)
                       : unknown         ? U(("The service's state can't be read. " + status).c_str())
                       : unsupported     ? U(status.substr(status.find(':') + 1).c_str()).Trim(false)
-                      : wxString());
+                      : wxString("Install it to have dms started with the computer."));
     int h = state->GetCharHeight();
     const wxColour &c = running() ? green : known && !unknown && !unsupported ? red : grey;
     if (c != lightColour) {
@@ -1130,6 +1133,8 @@ class Frame : public wxFrame {
     restartB->Enable(!busy && running());
     installB->SetLabel(installed() ? "Uninstall" : "Install");
     installB->Enable(!busy && (installed() || status == "not installed"));
+    installB->SetToolTip(installed() ? wxString("Remove the service; settings and data stay.")
+                                     : "Install dms as a service, started with the computer.");
     if (!running()) restartBar->Hide();
     relayout(); // the bar is the panel's
   }
@@ -1166,8 +1171,12 @@ class Frame : public wxFrame {
                                   ", so devices don't see it."
                             : "The firewall allows dms on this " + networks(fw.current, false) + ".");
     fwState->SetForegroundColour(bad ? *wxRED : wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT));
+    fwState->SetToolTip(!fw.error.empty() ? U(fw.error.c_str())
+                                          : "dms is allowed on " + networks(fw.allowed) + "; this computer is on " +
+                                                networks(fw.current) + ".");
     // no rule yet: one made for private networks at once; else changed
     fwB->SetLabel(fw.allowed ? "Firewall..." : "Allow access");
+    fwB->SetToolTip(fw.allowed ? wxString() : "Allow dms on private networks, then choose others.");
     fwB->Enable(fw.error.empty() && !busy);
     relayout();
   }
@@ -1291,6 +1300,8 @@ class Frame : public wxFrame {
       self->fwState->SetLabel(bad ? "firewalld blocks dms in the " + zones(f.blocking) + ", so devices don't see it."
                                   : "firewalld allows dms in the " + zones(f.zones) + ".");
       self->fwState->SetForegroundColour(bad ? *wxRED : wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT));
+      self->fwState->SetToolTip(wxString::Format("Port %ld (TCP) and SSDP (UDP 1900).",
+                                                 self->dmsPort()));
       // the row first: showing it shows the button too
       self->root->GetSizer()->Show(self->fwRow, f.running && !f.zones.empty());
       self->fwB->Show(bad);
@@ -1977,6 +1988,7 @@ public:
     nb = new wxNotebook(root, wxID_ANY);
 #endif
     rs->Add(nb, 1, wxEXPAND);
+    const wxString langTip = "Offered first, in this order: some TVs show only the first subtitles.";
     const wxString burnTip = "Drawn into a converted video, subtitles are always shown.\n"
                              "Image only: Blu-ray and DVD subtitles (pictures, which devices can't take\n"
                              "as files), when there are no text ones in a preferred language.\n"
@@ -1990,12 +2002,12 @@ public:
     name = textField(share);
     field(share, g, "Server name:", name, "");
     langs = new LanguageList(share);
-    field(share, g, "Preferred subtitle languages:", langs, "", wxALIGN_TOP | wxTOP, langs->labelTop());
+    field(share, g, "Preferred subtitle languages:", langs, langTip, wxALIGN_TOP | wxTOP, langs->labelTop());
     wxString charsets[] = {"(none)", "windows-1250", "iso-8859-2", "windows-1252", "iso-8859-1", "windows-1251"};
     charset = new Choice(share, WXSIZEOF(charsets), charsets);
     charset->SetSelection(0);
     field(share, g, "Fallback subtitle charset:", charset,
-          "");
+          "For subtitle files neither UTF-8 nor UTF-16,\nsuch as older Czech ones (windows-1250).");
     s->Add(g, 0, wxEXPAND | wxALL, 10);
 
     s->Add(new wxStaticText(share, wxID_ANY, "Folders:"), 0, wxLEFT | wxRIGHT, 10);
@@ -2003,6 +2015,8 @@ public:
     folders = table(share);
     folders->AppendTextColumn("Folder", wxDATAVIEW_CELL_INERT, 280);
     folders->AppendTextColumn("Display name", wxDATAVIEW_CELL_EDITABLE, 180);
+    folders->SetToolTip("Shared in this order. Devices show the display name, else the folder's.\n"
+                        "Double-click to change it.");
     fs->Add(folders, 1, wxEXPAND | wxALL, edge(share));
     auto *fb = new wxBoxSizer(wxVERTICAL);
     auto *addF = button(share, "Add...");
@@ -2036,7 +2050,8 @@ public:
     nets = table(share, wxDV_SINGLE, wxSize(-1, -1));
     nets->AppendTextColumn("Network", wxDATAVIEW_CELL_EDITABLE, 280);
     nets->AppendTextColumn("Router", wxDATAVIEW_CELL_INERT, 180);
-    nets->SetToolTip("Double-click to rename.");
+    nets->SetToolTip("dms serves only on these networks, told by their routers;\n"
+                     "on ones without a router (VPNs) too. Double-click to rename.");
     nets->SetMinSize(wxSize(-1, nets->GetCharHeight() * 2 + 3 * (nets->GetCharHeight() + nets->FromDIP(8))));
     nl->Add(nets, 1, wxEXPAND | wxALL, edge(share));
     ns->Add(nl, 1, wxEXPAND);
@@ -2151,12 +2166,13 @@ public:
       lp->Add(devLangs, 0, wxEXPAND | wxTOP, 4);
       langPanel->SetSizer(lp);
       field(bp, dg, "Preferred subtitle languages:", langPanel,
-            "", wxALIGN_TOP | wxTOP);
+            langTip + "\nFor this device, unless the defaults are used.", wxALIGN_TOP | wxTOP);
       wxString onOff[] = {"Default (on)", "On", "Off"};
       devTranscode = new Choice(bp, 3, onOff);
       devTranscode->SetSelection(0);
       field(bp, dg, "Transcode unsupported formats:", devTranscode,
-            "");
+            "Videos it can't play are converted while playing.\n"
+            "Default: by its profile and the settings for all devices.");
       wxString burn[] = {"Default (image only)", "Image only", "All", "None"};
       devBurnIn = new Choice(bp, 4, burn);
       devBurnIn->SetSelection(0);
