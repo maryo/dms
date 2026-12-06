@@ -45,6 +45,9 @@
   // "CachePath": "",
   // "BookmarksPath": "",
   // "BookmarkMinSeconds": 30,
+  // Mark, in each folder, what each TV played last: "03 ▶ The War", or the
+  // folder holding it.
+  // "MarkLastPlayed": false,
 
   // The folder of the profiles supplied with dms, beside this file.
   // "ProfilesPath": "profiles",

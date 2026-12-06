@@ -256,6 +256,7 @@ func mainErr() error {
 		ServingInterface: servingInterface,
 		ServingAddr:      servingAddr,
 		Bookmarks:        bookmarks,
+		MarkLastPlayed:   config.MarkLastPlayed,
 		KnownDevices:     knownDevices,
 		Logger:           logger,
 		Interfaces: func(ifName string) (ifs []net.Interface) {

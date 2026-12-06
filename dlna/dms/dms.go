@@ -337,6 +337,9 @@ type Server struct {
 	roots *rootsFS
 	// Where renderers stopped playing; nil: not kept.
 	Bookmarks *Bookmarks
+	// Mark, in each folder, what a renderer played last in it (its own, in
+	// Bookmarks): the file, or the folder holding it.
+	MarkLastPlayed bool
 	// The devices seen and connected, for a settings GUI; nil: not kept.
 	KnownDevices *KnownDevices
 	// Where thumbnails, once made, are kept; empty: made each time.
@@ -951,6 +954,9 @@ func (server *Server) initMux(mux *http.ServeMux) {
 			k = r.URL.Query().Get("transcode")
 		}
 		mimeType, err := MimeTypeByPath(server.FS, filePath)
+		if server.MarkLastPlayed && r.Method == http.MethodGet && err == nil && (mimeType.IsVideo() || mimeType.IsAudio()) {
+			server.Bookmarks.played(server.deviceID(r), r.URL.Query().Get("path"))
+		}
 		if k == "" || mimeType.IsImage() {
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)

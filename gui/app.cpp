@@ -981,10 +981,11 @@ struct Settings {
   // served on any network (no AllowedNetworks, or commented out), else
   // on those allowed (AllowedNetworks)
   bool anyNetwork = true;
+  bool markLastPlayed = false;
   std::vector<std::pair<std::string, std::string>> networks; // router, name
   bool operator==(const Settings &o) const {
     return friendlyName == o.friendlyName && charset == o.charset && languages == o.languages && folders == o.folders &&
-           anyNetwork == o.anyNetwork && networks == o.networks;
+           anyNetwork == o.anyNetwork && networks == o.networks && markLastPlayed == o.markLastPlayed;
   }
   bool operator!=(const Settings &o) const { return !(*this == o); }
 };
@@ -1049,6 +1050,7 @@ class Frame : public wxFrame {
   wxDataViewListCtrl *folders;
   // the networks served on
   wxCheckBox *anyNet; // not only on those listed
+  wxCheckBox *markLast; // MarkLastPlayed
   wxDataViewListCtrl *nets; // name, router
   wxButton *removeNet;
   wxStaticText *netState; // the computer's network not allowed: saying so
@@ -1629,6 +1631,7 @@ class Frame : public wxFrame {
     for (unsigned i = 0; i < (unsigned)folders->GetItemCount(); i++)
       s.folders.emplace_back(utf8(folders->GetTextValue(i, 0)), utf8(folders->GetTextValue(i, 1)));
     s.anyNetwork = anyNet->GetValue();
+    s.markLastPlayed = markLast->GetValue();
     for (unsigned i = 0; i < (unsigned)nets->GetItemCount(); i++)
       s.networks.emplace_back(utf8(nets->GetTextValue(i, 1)), utf8(nets->GetTextValue(i, 0)));
     return s;
@@ -1735,6 +1738,7 @@ class Frame : public wxFrame {
       folders->AppendItem(row);
     }
     anyNet->SetValue(s.anyNetwork);
+    markLast->SetValue(s.markLastPlayed);
     nets->DeleteAllItems();
     for (auto &n : s.networks) {
       wxVector<wxVariant> row;
@@ -1767,6 +1771,7 @@ class Frame : public wxFrame {
       bool present = false;
       allowedNetworks(s.networks, present);
       s.anyNetwork = !present;
+      s.markLastPlayed = c["MarkLastPlayed"].b;
       self->nowNets = currentNetworks();
       for (auto &n : s.networks)
         if (n.second.empty())
@@ -1842,6 +1847,10 @@ class Frame : public wxFrame {
       }
       if (s.folders.empty()) v = "[]"; // none shared
       cmds.push_back({"config", "set", "Path", U(v.c_str())});
+    }
+    if (s.markLastPlayed != saved.markLastPlayed) {
+      if (s.markLastPlayed) cmds.push_back({"config", "set", "MarkLastPlayed", "true"});
+      else cmds.push_back({"config", "unset", "MarkLastPlayed"});
     }
     if (s.languages != saved.languages) {
       std::string profile = allProfile.empty() ? "All devices" : allProfile;
@@ -2030,6 +2039,10 @@ public:
     fs->Add(arrowButtons(share, upF, downF), 0, wxLEFT, 4);
     sideButtons = {langs->addButton(), langs->removeButton(), addF, renameF, removeF};
     s->Add(fs, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
+    markLast = new wxCheckBox(share, wxID_ANY, "Mark the last played in each folder");
+    markLast->SetToolTip(U("Devices show \"03 \u25B6 The War\", or \"\u25B6 Season 1\" for the folder holding it."));
+    markLast->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent &) { changed(); });
+    s->Add(markLast, 0, wxLEFT | wxRIGHT | wxTOP, 10);
 
     // the networks served on: a laptop at home, not in a café
     // its heading's line saying whether the computer's network is

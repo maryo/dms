@@ -172,6 +172,15 @@ type browseClient struct {
 
 // Turns the given entry and DMS host into a UPnP object. A nil object is
 // returned if the entry is not of interest.
+// titleFor is the object's title as the renderer is shown it: marked if
+// it is what it played last in its folder (see MarkLastPlayed).
+func (me *contentDirectoryService) titleFor(title string, o object, client *browseClient) string {
+	if me.MarkLastPlayed && client != nil && me.Bookmarks.lastPlayed(client.device, o.Path) {
+		return markTitle(title)
+	}
+	return title
+}
+
 func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 	cdsObject object,
 	fileInfo fs.FileInfo,
@@ -199,7 +208,7 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 	}
 	if fileInfo.IsDir() {
 		obj.Class = "object.container.storageFolder"
-		obj.Title = fileInfo.Name()
+		obj.Title = me.titleFor(fileInfo.Name(), cdsObject, client)
 		childCount := me.objectChildCount(cdsObject)
 		if childCount != 0 {
 			ret = upnpav.Container{Object: obj, ChildCount: childCount}
@@ -273,6 +282,8 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 	if obj.Title == "" {
 		obj.Title = fileInfo.Name()
 	}
+	// marked for the title shown, not for the bookmark's (dcmInfo's)
+	shownTitle := me.titleFor(obj.Title, cdsObject, client)
 	resolution := func() string {
 		if ffInfo != nil {
 			for _, strm := range ffInfo.Streams {
@@ -295,6 +306,7 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 		// Capacity: 1 for raw, 1 for icon, plus transcodes.
 		Res: make([]upnpav.Resource, 0, 2+len(transcodes)),
 	}
+	item.Title = shownTitle
 	resQuery := url.Values{"path": {cdsObject.Path}}
 	if profile.Name != "" && (mimeType.IsVideo() || mimeType.IsAudio()) {
 		// The renderer may not send its User-Agent when it fetches the

@@ -43,6 +43,9 @@ type deviceBookmarks struct {
 	Name string `json:",omitempty"` // its friendly name, for reading the file
 	// Seconds by object path.
 	Positions map[string]int
+	// What it played last in each folder (see MarkLastPlayed): the object
+	// path of a file or folder in it, by the folder's.
+	LastPlayed map[string]string `json:",omitempty"`
 }
 
 // DefaultBookmarkMinSeconds is MiniDLNA's.
