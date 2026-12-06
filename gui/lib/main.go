@@ -155,6 +155,19 @@ func dmscfg_devices(config *C.char, errOut **C.char) *C.char {
 	return retJSON(devices, err, errOut)
 }
 
+// dmscfg_move_config puts the config file at from to to, with the data
+// beside it (see dmsconfig.MoveConfig); retire: from set aside. 0: done.
+//
+//export dmscfg_move_config
+func dmscfg_move_config(from, to *C.char, retire C.int, errOut **C.char) C.int {
+	err := dmsconfig.MoveConfig(C.GoString(from), C.GoString(to), retire != 0)
+	ret("", err, errOut)
+	if err != nil {
+		return 1
+	}
+	return 0
+}
+
 // dmscfg_forget_device takes the device (its UDN, else its address) out
 // of the devices file: dms forgets it until it sees it again. 0: done.
 //

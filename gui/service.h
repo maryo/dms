@@ -235,6 +235,38 @@ static DWORD secureFolder(const wxString &dir, const wxString &sid) {
   return e;
 }
 
+// Lets LocalService change the folder (its files and folders inheriting
+// it), its other access kept: dms's settings and data outside the
+// service's folder.
+static DWORD allowLocalService(const wxString &dir) {
+  PACL dacl = nullptr, newDacl = nullptr;
+  PSECURITY_DESCRIPTOR sd = nullptr;
+  DWORD e = GetNamedSecurityInfoW(dir.wc_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl,
+                                  nullptr, &sd);
+  if (e) return e;
+  PSID ls = nullptr;
+  if (!ConvertStringSidToSidW(L"LS", &ls)) {
+    e = GetLastError();
+    LocalFree(sd);
+    return e;
+  }
+  EXPLICIT_ACCESSW ea = {};
+  ea.grfAccessPermissions = 0x1301bf; // modify
+  ea.grfAccessMode = GRANT_ACCESS;
+  ea.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
+  ea.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+  ea.Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
+  ea.Trustee.ptstrName = (LPWSTR)ls;
+  e = SetEntriesInAclW(1, &ea, dacl, &newDacl);
+  if (!e)
+    e = SetNamedSecurityInfoW((wchar_t *)dir.wc_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr,
+                              newDacl, nullptr);
+  LocalFree(newDacl);
+  LocalFree(ls);
+  LocalFree(sd);
+  return e;
+}
+
 // Lets the user (sid) query, start and stop the service.
 static DWORD allowControl(SC_HANDLE s, const wxString &sid) {
   PSID psid = nullptr;
@@ -278,6 +310,11 @@ enum { fwDomain = 1, fwPrivate = 2, fwPublic = 4 };
 // The networks installing allows dms on (see act): private ones, safe
 // anywhere; others by the firewall's window.
 static long installFirewall = fwPrivate;
+
+static wxString serviceDms();
+
+// The dms the installed service runs, "" none.
+static wxString installedDms() { return installedWrapper().empty() ? wxString() : serviceDms(); }
 
 // The installed service's dms (its wrapper's settings' executable), else
 // the one beside this program.
@@ -390,6 +427,11 @@ static std::string install(const wxString &config, const wxString &sid, long fir
   wxString dir = folder();
   if (!wxFileName::Mkdir(dir, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL)) return utf8("can't make " + dir);
   if (DWORD e = secureFolder(dir, sid)) return winError(e);
+  // settings elsewhere (beside dms-gui): dms let change them and its data
+  // beside them
+  wxString configDir = wxFileName(config).GetPath();
+  if (!wxFileName(configDir, "").SameAs(wxFileName(dir, "")))
+    if (DWORD e = allowLocalService(configDir)) return winError(e);
   // the wrapper: WinSW, in this program
   HRSRC res = FindResourceW(GetModuleHandleW(nullptr), L"DMS_WINSW", MAKEINTRESOURCEW(10)); // RT_RCDATA
   HGLOBAL loaded = res ? LoadResource(GetModuleHandleW(nullptr), res) : nullptr;
@@ -553,6 +595,24 @@ static wxString installedConfig() {
   c.Replace("\\\"", "\"");
   c.Replace("\\\\", "\\");
   return c;
+}
+
+// The dms the installed service runs (its unit's ExecStart's program), ""
+// none.
+static wxString installedDms() {
+  wxFile f;
+  wxString text;
+  if (!wxFileExists(unitPath()) || !f.Open(unitPath()) || !f.ReadAll(&text, wxConvUTF8)) return "";
+  int i = text.Find("ExecStart=");
+  if (i == wxNOT_FOUND) return "";
+  wxString line = text.Mid(i + 10).BeforeFirst('\n').Trim(false);
+  if (!line.StartsWith("\"")) return line.BeforeFirst(' ');
+  wxString exe;
+  for (size_t k = 1; k < line.size() && line[k] != '"'; k++) {
+    if (line[k] == '\\' && k + 1 < line.size()) k++;
+    exe += line[k];
+  }
+  return exe;
 }
 
 #endif

@@ -126,6 +126,7 @@ char *dmscfg_locations(char *config, char **err);
 char *dmscfg_devices(char *config, char **err);
 char *dmscfg_device_defaults(char *config, char *device, char **err);
 int dmscfg_forget_device(char *config, char *device, char **err);
+int dmscfg_move_config(char *from, char *to, int retire, char **err);
 char *dmscfg_default_name();
 char *dmscfg_networks(char *config, char **err);
 char *dmscfg_allowed_networks(char *config, char **err);
@@ -135,11 +136,22 @@ void dmscfg_free(char *s);
 // The config file this window changes (see App::OnInit).
 static wxString configFile;
 
+static bool configGiven = false; // by -config
+
 // The config file given by -config, "" none.
 static wxString configArg(int argc, wxChar **argv) {
   for (int i = 1; i + 1 < argc; i++)
     if (wxString(argv[i]) == "-config") return wxFileName(argv[i + 1]).GetAbsolutePath();
   return "";
+}
+
+static bool samePath(const wxString &a, const wxString &b) { return wxFileName(a).SameAs(wxFileName(b)); }
+
+// config.json beside this program: dms's settings kept in its folder.
+static wxString besideConfig() {
+  wxFileName f(wxStandardPaths::Get().GetExecutablePath());
+  f.SetFullName("config.json");
+  return f.GetFullPath();
 }
 
 // What a library call gave: its result, else its error.
@@ -196,11 +208,14 @@ static LibResult deviceDefaults(std::string device) {
   return libResult(out, err);
 }
 
-static LibResult dataLocations() {
+// The folder dms keeps its data in by the config file; "" unknown.
+static wxString dataFolder(const wxString &config) {
   char *err = nullptr;
-  std::string f = utf8(configFile);
-  char *out = dmscfg_locations(f.data(), &err);
-  return libResult(out, err);
+  std::string f = utf8(config);
+  LibResult r = libResult(dmscfg_locations(f.data(), &err), err);
+  Json j;
+  if (!r.ok || !Json::parse(r.out, j)) return "";
+  return U(j["Data"].str().c_str());
 }
 
 // The networks the computer is on, by their routers (netid.Network).
@@ -941,6 +956,16 @@ public:
   }
 };
 
+// The config file the window changes: -config's, else the installed
+// service's (what runs), else config.json beside this program (the
+// settings kept in its folder), else the default.
+static wxString chooseConfig() {
+  if (configGiven) return configFile;
+  wxString c = service::installedConfig();
+  if (c.empty() && wxFileExists(besideConfig())) c = besideConfig();
+  return c.empty() ? service::defaultConfig() : c;
+}
+
 // The settings the window changes, as the config has them.
 struct Settings {
   std::string friendlyName, charset;
@@ -1024,6 +1049,7 @@ class Frame : public wxFrame {
   wxButton *allowNetB;    // and allowing it
   std::vector<NetInfo> nowNets; // the computer's, as last asked
   wxButton *saveB;
+  wxCheckBox *hereCb; // the settings in this program's folder
   std::vector<wxButton *> sideButtons; // beside the lists of the Sharing page
   Settings saved;
   std::string allProfile; // the config's profile for all devices; "" none yet
@@ -1082,7 +1108,9 @@ class Frame : public wxFrame {
     else if (unknown) state->SetLabel("The service's state is unknown");
     else if (unsupported) state->SetLabel("dms can't be installed as a service here");
     else state->SetLabel(known ? "dms is not installed as a service" : "");
-    state->SetToolTip(installed()       ? "It runs with the settings in " + configFile + "."
+    wxString svcConfig = installed() ? service::installedConfig() : wxString();
+    state->SetToolTip(installed()       ? service::installedDms() + "\nSettings: " + svcConfig + "\nData: " +
+                                              dataFolder(svcConfig)
                       : unknown         ? U(("The service's state can't be read. " + status).c_str())
                       : unsupported     ? U(status.substr(status.find(':') + 1).c_str()).Trim(false)
                       : wxString("Install it to have dms started with the computer."));
@@ -1105,8 +1133,28 @@ class Frame : public wxFrame {
     installB->SetToolTip(installed() ? wxString("Remove the dms service; its settings and data stay.")
                                      : "Install dms as a service, started with the computer, and start it.");
     if (!running()) restartBar->Hide();
+    showHere();
     relayout(); // the bar is the panel's
   }
+
+  // Whether the settings are in this program's folder.
+  bool here() const { return samePath(configFile, besideConfig()); }
+
+  // The check box for it: changed only without the service (installed,
+  // it runs with them where they are).
+  void showHere() {
+    hereCb->Enable(!configGiven && !busy && !installed());
+    wxString folder = wxFileName(service::defaultConfig()).GetPath();
+    hereCb->SetToolTip(configGiven  ? "The settings are in " + configFile + ", as given."
+                       : installed() ? "The service runs with the settings in " + service::installedConfig() +
+                                           "; to move them, uninstall it."
+                                     : "Keep dms's settings in this folder, not in " + folder +
+                                           "; its data beside them goes along.");
+  }
+
+  // Unsaved changes saved, for the service to run with them; false: not
+  // saved.
+  bool saveFirst() { return !unsaved() || save(); }
 
 #ifdef __WXMSW__
   // The networks of the profiles, as words: "a public network" ("public
@@ -1299,6 +1347,7 @@ class Frame : public wxFrame {
   void control(const wxString &action) { serviceAction(utf8(action)); }
 
   void serviceAction(const std::string &action) {
+    if (action != "stop" && !saveFirst()) return;
     busy = true;
     showStatus();
     wxWeakRef<Frame> self(this);
@@ -1313,6 +1362,14 @@ class Frame : public wxFrame {
       }
       if (err.empty() && action != "stop" && action != "uninstall") self->restartBar->Hide();
       if (action == "install") self->load(); // as installing made it
+      if (err.empty() && action.compare(0, 9, "uninstall") == 0) {
+        // the settings as without the service
+        wxString c = chooseConfig();
+        if (!samePath(c, configFile)) {
+          configFile = c;
+          self->load();
+        }
+      }
       self->showFirewall();
       self->showStatus();
       self->askStatus();
@@ -1323,6 +1380,7 @@ class Frame : public wxFrame {
   // user, with no folder shared yet (and on Windows dms's data beside it,
   // where this user can read it too).
   void install() {
+    if (!saveFirst()) return;
     std::string changes;
     if (!wxFileExists(configFile)) {
       changes = changesOf(newConfigCommands(current()));
@@ -1590,7 +1648,9 @@ class Frame : public wxFrame {
     }
   }
 
-  bool unsaved() const { return loaded && (current() != saved || !devEdits.empty()); }
+  bool unsaved() const {
+    return loaded && (current() != saved || !devEdits.empty() || hereCb->GetValue() != here());
+  }
 
   void changed() {
     if (loaded) saveB->Enable(!saving && unsaved());
@@ -1676,6 +1736,7 @@ class Frame : public wxFrame {
       }
       self->devicesPage->setOnlyInSettings(own);
       self->showSettings(s);
+      self->hereCb->SetValue(self->here());
       if (!wxFileExists(configFile)) {
         // a new one: served only on the network the computer is on (on
         // none, offline), till changed
@@ -1767,27 +1828,47 @@ class Frame : public wxFrame {
     return changes + "]";
   }
 
-  void save() {
+  // Saves the settings; false: not saved.
+  bool save() {
+    if (hereCb->GetValue() != here()) {
+      // moved first, with the data beside them; out of this folder: the
+      // file here set aside, else it would be taken again
+      bool toHere = hereCb->GetValue();
+      wxString to = toHere ? besideConfig() : service::defaultConfig();
+      std::string from = utf8(configFile), t = utf8(to);
+      char *err = nullptr;
+      dmscfg_move_config(from.data(), t.data(), toHere ? 0 : 1, &err);
+      LibResult r = libResult(nullptr, err);
+      if (!r.ok) {
+        closeAfterSave = false;
+        wxMessageBox("The settings couldn't be moved. " + firstLine(r.err), "dms", wxOK | wxICON_ERROR, this);
+        return false;
+      }
+      configFile = to;
+    }
     auto cmds = wxFileExists(configFile) ? saveCommands(current(), saved) : newConfigCommands(current());
-    if (cmds.empty()) return;
-    LibResult r = applyToConfig(changesOf(cmds));
-    if (!r.ok) {
-      closeAfterSave = false;
-      wxMessageBox("The settings couldn't be saved. " + firstLine(r.err), "dms", wxOK | wxICON_ERROR, this);
-      return;
+    if (!cmds.empty()) {
+      LibResult r = applyToConfig(changesOf(cmds));
+      if (!r.ok) {
+        closeAfterSave = false;
+        wxMessageBox("The settings couldn't be saved. " + firstLine(r.err), "dms", wxOK | wxICON_ERROR, this);
+        changed();
+        return false;
+      }
     }
     saved = current();
     devEdits.clear();
     changed();
     if (closeAfterSave) {
       Destroy();
-      return;
+      return true;
     }
     load(); // as dms reads it now
     if (running()) {
       restartBar->Show();
       relayout();
     }
+    return true;
   }
 
 public:
@@ -2081,6 +2162,9 @@ public:
 #endif
 
     auto *bottom = new wxBoxSizer(wxHORIZONTAL);
+    hereCb = new wxCheckBox(root, wxID_ANY, "Keep settings in this folder");
+    hereCb->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent &) { changed(); });
+    bottom->Add(hereCb, 0, wxALIGN_CENTER_VERTICAL);
     bottom->AddStretchSpacer();
     saveB = button(root, "Save");
     saveB->SetToolTip("Save the settings to dms's config file.");
@@ -2158,14 +2242,9 @@ public:
 #ifdef __WXMSW__
     if (argc > 2 && wxString(argv[1]) == "--service") ExitProcess(service::elevated(argc, argv));
 #endif
-    // -config's, else config.json beside this program (portable), else the
-    // installed service's, else the default
     configFile = configArg(argc, argv);
-    wxFileName beside(wxStandardPaths::Get().GetExecutablePath());
-    beside.SetFullName("config.json");
-    if (configFile.empty() && beside.FileExists()) configFile = beside.GetFullPath();
-    if (configFile.empty()) configFile = service::installedConfig();
-    if (configFile.empty()) configFile = service::defaultConfig();
+    configGiven = !configFile.empty();
+    configFile = chooseConfig();
     (new Frame())->Show();
     return true;
   }
