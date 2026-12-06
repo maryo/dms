@@ -44,7 +44,7 @@ type bookmarksFile struct {
 
 type deviceBookmarks struct {
 	Name string `json:",omitempty"` // its friendly name, for reading the file
-	// Seconds by the file's path on the disk (by object path in older files).
+	// Seconds by the file's path on the disk.
 	Positions map[string]int
 	// What it played last in each folder (see MarkLastPlayed): a file or
 	// folder in it, by the folder's; paths as in Positions.
@@ -80,8 +80,7 @@ func LoadBookmarks(path string, minSeconds int) (*Bookmarks, error) {
 
 // useFilePaths keeps the bookmarks by their files' paths on the disk, as
 // key gives them, so that they stay when the folders served are set
-// differently (and their object paths change). Those kept by object path
-// (by an older dms) are moved over, as the folders are set now.
+// differently (and their object paths change).
 func (b *Bookmarks) useFilePaths(key func(objectPath string) string) {
 	if b == nil {
 		return
@@ -89,36 +88,6 @@ func (b *Bookmarks) useFilePaths(key func(objectPath string) string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.key = key
-	moved := false
-	move := func(k string) string {
-		if filepath.IsAbs(k) {
-			return k
-		}
-		if p := key(k); p != "" {
-			moved = true
-			return p
-		}
-		return k
-	}
-	for _, d := range b.file.Devices {
-		if d.Positions != nil {
-			positions := make(map[string]int, len(d.Positions))
-			for k, v := range d.Positions {
-				positions[move(k)] = v
-			}
-			d.Positions = positions
-		}
-		if d.LastPlayed != nil {
-			last := make(map[string]string, len(d.LastPlayed))
-			for k, v := range d.LastPlayed {
-				last[move(k)] = move(v)
-			}
-			d.LastPlayed = last
-		}
-	}
-	if moved {
-		b.save()
-	}
 }
 
 // keyOf is what the object's bookmarks are kept by.
