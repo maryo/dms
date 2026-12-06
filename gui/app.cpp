@@ -2007,14 +2007,19 @@ public:
     // the networks served on: a laptop at home, not in a café
     // its heading's line saying whether the computer's network is allowed:
     // always there, the window not growing for it
+    // (over the list only: its end at the list's border, the buttons
+    // beside the list)
     auto *nh = new wxBoxSizer(wxHORIZONTAL);
-    nh->Add(new wxStaticText(share, wxID_ANY, "Allowed networks:"), 0, wxALIGN_CENTER_VERTICAL);
+    auto *netsLabel = new wxStaticText(share, wxID_ANY, "Allowed networks:");
+    nh->Add(netsLabel, 0, wxALIGN_CENTER_VERTICAL);
     nh->AddStretchSpacer();
     netState = new wxStaticText(share, wxID_ANY, "");
     netState->SetForegroundColour(*wxRED);
     nh->Add(netState, 0, wxALIGN_CENTER_VERTICAL);
-    s->Add(nh, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
     auto *ns = new wxBoxSizer(wxHORIZONTAL);
+    auto *nl = new wxBoxSizer(wxVERTICAL);
+    nl->Add(nh, 0, wxEXPAND | wxLEFT | wxRIGHT, edge(share));
+    nl->AddSpacer(10);
     nets = table(share, wxDV_SINGLE, wxSize(-1, -1));
     nets->AppendTextColumn("Network", wxDATAVIEW_CELL_EDITABLE, 280);
     nets->AppendTextColumn("Router", wxDATAVIEW_CELL_INERT, 180);
@@ -2022,11 +2027,13 @@ public:
                      "don't see it. Networks without a router (VPNs) are served still. Double-click or F2\n"
                      "to rename one, Delete to remove it.");
     nets->SetMinSize(wxSize(-1, nets->GetCharHeight() * 2 + 3 * (nets->GetCharHeight() + nets->FromDIP(8))));
-    ns->Add(nets, 1, wxEXPAND | wxALL, edge(share));
+    nl->Add(nets, 1, wxEXPAND | wxALL, edge(share));
+    ns->Add(nl, 1, wxEXPAND);
     removeNet = button(share, "Remove");
     addNet = button(share, "Add");
     addNet->SetToolTip("Add the network this computer is on.");
     auto *nb2 = new wxBoxSizer(wxVERTICAL);
+    nb2->AddSpacer(netsLabel->GetBestSize().y + 10); // level with the list
     nb2->Add(removeNet, 0, wxEXPAND);
     nb2->Add(addNet, 0, wxEXPAND | wxTOP, 4);
     ns->Add(nb2, 0, wxLEFT, 8 - edge(share));
