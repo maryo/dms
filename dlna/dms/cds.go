@@ -212,7 +212,7 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 		// marked first: TVs sorting by title put it at the top too
 		if me.MarkLastPlayed && client != nil && path.Dir(path.Clean(cdsObject.Path)) != "." &&
 			me.Bookmarks.lastPlayed(client.device, cdsObject.Path) {
-			obj.Title = LastPlayedMark + " " + obj.Title
+			obj.Title = LastPlayedFirst + " " + obj.Title
 		}
 		childCount := me.objectChildCount(cdsObject)
 		if childCount != 0 {

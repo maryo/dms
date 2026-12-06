@@ -46,7 +46,7 @@
   // "BookmarksPath": "",
   // "BookmarkMinSeconds": 30,
   // Show what each TV played last: "03 ▶ The War" in its folder, and the
-  // folders holding it (the series, the season) first.
+  // folders holding it (the series, the season) first: "* Season 1".
   // "MarkLastPlayed": false,
 
   // The folder of the profiles supplied with dms, beside this file.
