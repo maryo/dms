@@ -28,13 +28,13 @@ func TestServes(t *testing.T) {
 
 func TestSetAllowedNetworks(t *testing.T) {
 	dir := t.TempDir()
-	data := []byte("{\r\n  \"FriendlyName\": \"x\",\r\n  // where\r\n  \"Folders\": []\r\n}\r\n")
+	data := []byte("{\r\n  \"friendlyName\": \"x\",\r\n  // where\r\n  \"folders\": []\r\n}\r\n")
 	nets := []Network{{"98:3B:67:A5:C2:A0", "Síť"}, {"02:00:00:00:00:01", ""}}
 	on, err := SetAllowedNetworks(data, nets, true, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "{\r\n  \"FriendlyName\": \"x\",\r\n  // where\r\n  \"Folders\": [],\r\n  \"AllowedNetworks\": [\r\n    \"98:3b:67:a5:c2:a0\", // Síť\r\n    \"02:00:00:00:00:01\"\r\n  ]\r\n}\r\n"
+	want := "{\r\n  \"friendlyName\": \"x\",\r\n  // where\r\n  \"folders\": [],\r\n  \"allowedNetworks\": [\r\n    \"98:3b:67:a5:c2:a0\", // Síť\r\n    \"02:00:00:00:00:01\"\r\n  ]\r\n}\r\n"
 	if string(on) != want {
 		t.Errorf("on:\n%s\nwant\n%s", on, want)
 	}
@@ -51,7 +51,7 @@ func TestSetAllowedNetworks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(off), "  // \"AllowedNetworks\": [\r\n  //   \"98:3b:67:a5:c2:a0\", // Síť\r\n") {
+	if !strings.Contains(string(off), "  // \"allowedNetworks\": [\r\n  //   \"98:3b:67:a5:c2:a0\", // Síť\r\n") {
 		t.Errorf("off:\n%s", off)
 	}
 	c = Config{}
@@ -67,20 +67,25 @@ func TestSetAllowedNetworks(t *testing.T) {
 		t.Errorf("back on:\n%s\nwant\n%s\n%v", back, want, err)
 	}
 	// in the middle, with a comment before it: kept
-	mid := []byte("{\n  // the networks\n  \"AllowedNetworks\": [\"98:3b:67:a5:c2:a0\"],\n  \"Folders\": []\n}\n")
+	mid := []byte("{\n  // the networks\n  \"allowedNetworks\": [\"98:3b:67:a5:c2:a0\"],\n  \"folders\": []\n}\n")
 	off, err = SetAllowedNetworks(mid, []Network{{"98:3b:67:a5:c2:a0", "Home"}}, false, dir)
-	if err != nil || !strings.HasPrefix(string(off), "{\n  // the networks\n  // \"AllowedNetworks\": [\n") || !strings.Contains(string(off), "// ],\n  \"Folders\"") {
+	if err != nil || !strings.HasPrefix(string(off), "{\n  // the networks\n  // \"allowedNetworks\": [\n") || !strings.Contains(string(off), "// ],\n  \"folders\"") {
 		t.Errorf("middle off:\n%s %v", off, err)
 	}
 	on, err = SetAllowedNetworks(off, []Network{{"98:3b:67:a5:c2:a0", "Home"}}, true, dir)
-	if err != nil || !strings.HasPrefix(string(on), "{\n  // the networks\n  \"AllowedNetworks\": [\n    \"98:3b:67:a5:c2:a0\" // Home\n  ],\n  \"Folders\"") {
+	if err != nil || !strings.HasPrefix(string(on), "{\n  // the networks\n  \"allowedNetworks\": [\n    \"98:3b:67:a5:c2:a0\" // Home\n  ],\n  \"folders\"") {
 		t.Errorf("middle on:\n%s %v", on, err)
 	}
 	// none, empty: nothing left commented
 	if none, err := SetAllowedNetworks(data, nil, false, dir); err != nil || string(none) != string(data) {
 		t.Errorf("none:\n%s %v", none, err)
 	}
-	if empty, err := SetAllowedNetworks(data, nil, true, dir); err != nil || !strings.Contains(string(empty), "\"AllowedNetworks\": []") {
+	if empty, err := SetAllowedNetworks(data, nil, true, dir); err != nil || !strings.Contains(string(empty), "\"allowedNetworks\": []") {
 		t.Errorf("empty:\n%s %v", empty, err)
+	}
+	// written with a capital, as by an older dms
+	old := []byte("{\n  // \"AllowedNetworks\": [\n  //   \"98:3b:67:a5:c2:a0\" // Home\n  // ],\n}\n")
+	if got, _, commented, err := AllowedNetworks(old); err != nil || !commented || len(got) != 1 {
+		t.Errorf("commented out with a capital: %v %v %v", got, commented, err)
 	}
 }

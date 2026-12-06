@@ -1016,8 +1016,8 @@ struct DeviceRef {
 
 
 // A profile's selectors: one with none is for all devices.
-static const char *selectors[] = {"UserAgent", "Manufacturer", "ModelName", "ModelNumber",
-                                  "FriendlyName", "Priority", "Uuid", "Ip"};
+static const char *selectors[] = {"userAgent", "manufacturer", "modelName", "modelNumber",
+                                  "friendlyName", "priority", "uuid", "ip"};
 
 class Frame : public wxFrame {
   wxNotebook *nb;
@@ -1282,7 +1282,7 @@ class Frame : public wxFrame {
   // dms's port, as the config has it (Http: [address]:port)
   long dmsPort() const {
     long p;
-    return U(config["Http"].str().c_str()).AfterLast(':').ToLong(&p) && p > 0 ? p : 1338;
+    return U(config["http"].str().c_str()).AfterLast(':').ToLong(&p) && p > 0 ? p : 1338;
   }
 
   // firewalld's zones, as words: "public zone", "home and public zones".
@@ -1453,10 +1453,10 @@ class Frame : public wxFrame {
       changes = changes.substr(1, changes.size() - 2); // the list's items
     }
 #ifdef __WXMSW__
-    else if (config["DataPath"].type == Json::Null) {
+    else if (config["dataPath"].type == Json::Null) {
       wxString dataPath = wxFileName(configFile).GetPath().IsSameAs(service::folder(), false) ? wxString(".")
                                                                                                : service::folder();
-      changes += (changes.empty() ? "" : ", ") + std::string("{\"path\": \"DataPath\", \"value\": ") +
+      changes += (changes.empty() ? "" : ", ") + std::string("{\"path\": \"dataPath\", \"value\": ") +
                  jsonString(utf8(dataPath)) + "}";
     }
 #endif
@@ -1478,8 +1478,8 @@ class Frame : public wxFrame {
 
   // The device's own profile in the config: its name and settings; "" none.
   std::pair<std::string, const Json *> ownProfile(const DeviceRef &d) const {
-    for (auto &p : config["Profiles"].members) {
-      const Json &uuid = p.second["Uuid"], &ip = p.second["Ip"];
+    for (auto &p : config["profiles"].members) {
+      const Json &uuid = p.second["uuid"], &ip = p.second["ip"];
       if (!d.udn.empty() && uuid.type == Json::String && normalizeUUID(uuid.s) == normalizeUUID(d.udn))
         return {p.first, &p.second};
       if (d.udn.empty() && ip.type == Json::String && ip.s == d.address) return {p.first, &p.second};
@@ -1493,15 +1493,15 @@ class Frame : public wxFrame {
     if (r == devRefs.end()) return ds;
     const Json *p = ownProfile(r->second).second;
     if (!p) return ds;
-    const Json &l = (*p)["PreferredSubtitleLanguages"];
+    const Json &l = (*p)["preferredSubtitleLanguages"];
     if (l.type == Json::Array) {
       ds.ownLanguages = true;
       for (auto &c : l.items) ds.languages.push_back(c.str());
     }
-    const Json &t = (*p)["Transcode"];
-    if (t["Enabled"].type == Json::Bool) ds.transcode = t["Enabled"].b ? 1 : 2;
+    const Json &t = (*p)["transcode"];
+    if (t["enabled"].type == Json::Bool) ds.transcode = t["enabled"].b ? 1 : 2;
     for (int i = 1; i < 4; i++)
-      if (t["BurnInSubtitles"].str() == burnInValues[i]) ds.burnIn = i;
+      if (t["burnInSubtitles"].str() == burnInValues[i]) ds.burnIn = i;
     return ds;
   }
 
@@ -1527,8 +1527,8 @@ class Frame : public wxFrame {
     Json d;
     if (!r.ok || !Json::parse(r.out, d)) return;
     devDefaults = d;
-    devTranscode->SetString(0, d["Transcode"].b ? "Default (on)" : "Default (off)");
-    std::string b = d["BurnInSubtitles"].str();
+    devTranscode->SetString(0, d["transcode"].b ? "Default (on)" : "Default (off)");
+    std::string b = d["burnInSubtitles"].str();
     devBurnIn->SetString(0, b == "all" ? "Default (all)" : b == "none" ? "Default (none)" : "Default (image only)");
     showDefaultLanguages();
   }
@@ -1537,7 +1537,7 @@ class Frame : public wxFrame {
     std::vector<std::string> codes = langs->codes();
     if (devDefaults.type == Json::Object) {
       codes.clear();
-      for (auto &c : devDefaults["PreferredSubtitleLanguages"].items) codes.push_back(c.str());
+      for (auto &c : devDefaults["preferredSubtitleLanguages"].items) codes.push_back(c.str());
     }
     wxString l;
     for (auto &c : codes) {
@@ -1579,19 +1579,22 @@ class Frame : public wxFrame {
     auto own = ownProfile(d);
     std::string name = own.first;
     if (e.remove) {
-      if (own.second) cmds.push_back({"config", "unset", U(("Profiles.\"" + name + "\"").c_str())});
+      if (own.second) cmds.push_back({"config", "unset", U(("profiles.\"" + name + "\"").c_str())});
       return;
     }
     if (own.second && e.defaults()) {
       // nothing of its own left: the profile goes, unless it has more
       bool more = false;
       for (auto &m : own.second->members) {
-        if (m.first == "Transcode") {
-          for (auto &t : m.second.members) more = more || (t.first != "Enabled" && t.first != "BurnInSubtitles");
-        } else more = more || (m.first != "Uuid" && m.first != "Ip" && m.first != "PreferredSubtitleLanguages");
+        if (Json::sameName(m.first, "transcode")) {
+          for (auto &t : m.second.members)
+            more = more || (!Json::sameName(t.first, "enabled") && !Json::sameName(t.first, "burnInSubtitles"));
+        } else
+          more = more || (!Json::sameName(m.first, "uuid") && !Json::sameName(m.first, "ip") &&
+                          !Json::sameName(m.first, "preferredSubtitleLanguages"));
       }
       if (!more) {
-        cmds.push_back({"config", "unset", U(("Profiles.\"" + name + "\"").c_str())});
+        cmds.push_back({"config", "unset", U(("profiles.\"" + name + "\"").c_str())});
         return;
       }
     }
@@ -1600,26 +1603,26 @@ class Frame : public wxFrame {
       std::string base = d.name.empty() ? d.address : d.name;
       base.erase(std::remove(base.begin(), base.end(), '"'), base.end());
       name = base;
-      for (int i = 2; config["Profiles"][name].type != Json::Null; i++) name = base + " " + std::to_string(i);
-      cmds.push_back({"config", "set", U(("Profiles.\"" + name + "\"." + (d.udn.empty() ? "Ip" : "Uuid")).c_str()),
+      for (int i = 2; config["profiles"][name].type != Json::Null; i++) name = base + " " + std::to_string(i);
+      cmds.push_back({"config", "set", U(("profiles.\"" + name + "\"." + (d.udn.empty() ? "ip" : "uuid")).c_str()),
                       U(jsonString(d.udn.empty() ? d.address : d.udn).c_str())});
     }
-    wxString at = U(("Profiles.\"" + name + "\".").c_str());
+    wxString at = U(("profiles.\"" + name + "\".").c_str());
     if (e.ownLanguages != s.ownLanguages || (e.ownLanguages && e.languages != s.languages)) {
-      if (!e.ownLanguages) cmds.push_back({"config", "unset", at + "PreferredSubtitleLanguages"});
+      if (!e.ownLanguages) cmds.push_back({"config", "unset", at + "preferredSubtitleLanguages"});
       else {
         std::string v;
         for (auto &l : e.languages) v += (v.empty() ? "" : ", ") + jsonString(l);
-        cmds.push_back({"config", "set", at + "PreferredSubtitleLanguages", U(("[" + v + "]").c_str())});
+        cmds.push_back({"config", "set", at + "preferredSubtitleLanguages", U(("[" + v + "]").c_str())});
       }
     }
     if (e.transcode != s.transcode) {
-      if (e.transcode == 0) cmds.push_back({"config", "unset", at + "Transcode.Enabled"});
-      else cmds.push_back({"config", "set", at + "Transcode.Enabled", e.transcode == 1 ? "true" : "false"});
+      if (e.transcode == 0) cmds.push_back({"config", "unset", at + "transcode.enabled"});
+      else cmds.push_back({"config", "set", at + "transcode.enabled", e.transcode == 1 ? "true" : "false"});
     }
     if (e.burnIn != s.burnIn) {
-      if (e.burnIn == 0) cmds.push_back({"config", "unset", at + "Transcode.BurnInSubtitles"});
-      else cmds.push_back({"config", "set", at + "Transcode.BurnInSubtitles", U(jsonString(burnInValues[e.burnIn]).c_str())});
+      if (e.burnIn == 0) cmds.push_back({"config", "unset", at + "transcode.burnInSubtitles"});
+      else cmds.push_back({"config", "set", at + "transcode.burnInSubtitles", U(jsonString(burnInValues[e.burnIn]).c_str())});
     }
   }
 
@@ -1763,9 +1766,9 @@ class Frame : public wxFrame {
         return;
       }
       Settings s;
-      s.friendlyName = c["FriendlyName"].str();
-      s.charset = c["SubtitleFallbackCharset"].str();
-      const Json &path = c["Path"], &folders = c["Folders"];
+      s.friendlyName = c["friendlyName"].str();
+      s.charset = c["subtitleFallbackCharset"].str();
+      const Json &path = c["path"], &folders = c["folders"];
       s.inPath = path.type != Json::Null;
       s.inFolders = folders.type != Json::Null;
       if (!s.inFolders && path.type == Json::String) s.folders.emplace_back(path.s, "");
@@ -1776,19 +1779,19 @@ class Frame : public wxFrame {
       bool present = false;
       allowedNetworks(s.networks, present);
       s.anyNetwork = !present;
-      s.markLastPlayed = c["MarkLastPlayed"].b;
+      s.markLastPlayed = c["markLastPlayed"].b;
       self->nowNets = currentNetworks();
       for (auto &n : s.networks)
         if (n.second.empty())
           for (auto &k : self->nowNets)
             if (k.router == n.first) n.second = utf8(service::networkName(U(k.id.c_str())));
       self->allProfile.clear();
-      for (auto &p : c["Profiles"].members) {
+      for (auto &p : c["profiles"].members) {
         bool all = true;
         for (auto *sel : selectors) all = all && p.second[sel].type == Json::Null;
         if (all) {
           self->allProfile = p.first;
-          for (auto &l : p.second["PreferredSubtitleLanguages"].items) s.languages.push_back(l.str());
+          for (auto &l : p.second["preferredSubtitleLanguages"].items) s.languages.push_back(l.str());
           break;
         }
       }
@@ -1796,8 +1799,8 @@ class Frame : public wxFrame {
       self->saved = s;
       // devices with their own settings, whether or not dms has seen them
       std::vector<Json> own;
-      for (auto &p : c["Profiles"].members) {
-        std::string uuid = p.second["Uuid"].str(), ip = p.second["Ip"].str();
+      for (auto &p : c["profiles"].members) {
+        std::string uuid = p.second["uuid"].str(), ip = p.second["ip"].str();
         if (uuid.empty() && ip.empty()) continue;
         Json d;
         d.type = Json::Object;
@@ -1835,8 +1838,8 @@ class Frame : public wxFrame {
       if (value.empty()) cmds.push_back({"config", "unset", path});
       else cmds.push_back({"config", "set", path, U(jsonString(value).c_str())});
     };
-    setOrUnset("FriendlyName", saved.friendlyName, s.friendlyName);
-    setOrUnset("SubtitleFallbackCharset", saved.charset, s.charset);
+    setOrUnset("friendlyName", saved.friendlyName, s.friendlyName);
+    setOrUnset("subtitleFallbackCharset", saved.charset, s.charset);
     if (s.folders != saved.folders) {
       // one folder: its content (Path); several, side by side, or named:
       // Folders, a list or folder: name
@@ -1844,8 +1847,8 @@ class Frame : public wxFrame {
       for (auto &f : s.folders) named = named || !f.second.empty();
       std::string v;
       if (s.folderAsPath()) {
-        cmds.push_back({"config", "set", "Path", U(jsonString(s.folders[0].first).c_str())});
-        if (saved.inFolders) cmds.push_back({"config", "unset", "Folders"});
+        cmds.push_back({"config", "set", "path", U(jsonString(s.folders[0].first).c_str())});
+        if (saved.inFolders) cmds.push_back({"config", "unset", "folders"});
       } else if (!named) {
         for (auto &f : s.folders) v += (v.empty() ? "[" : ", ") + jsonString(f.first);
         v += "]";
@@ -1855,17 +1858,17 @@ class Frame : public wxFrame {
       }
       if (s.folders.empty()) v = "[]"; // none shared
       if (!v.empty()) {
-        cmds.push_back({"config", "set", "Folders", U(v.c_str())});
-        if (saved.inPath) cmds.push_back({"config", "unset", "Path"});
+        cmds.push_back({"config", "set", "folders", U(v.c_str())});
+        if (saved.inPath) cmds.push_back({"config", "unset", "path"});
       }
     }
     if (s.markLastPlayed != saved.markLastPlayed) {
-      if (s.markLastPlayed) cmds.push_back({"config", "set", "MarkLastPlayed", "true"});
-      else cmds.push_back({"config", "unset", "MarkLastPlayed"});
+      if (s.markLastPlayed) cmds.push_back({"config", "set", "markLastPlayed", "true"});
+      else cmds.push_back({"config", "unset", "markLastPlayed"});
     }
     if (s.languages != saved.languages) {
       std::string profile = allProfile.empty() ? "All devices" : allProfile;
-      wxString path = U(("Profiles.\"" + profile + "\".PreferredSubtitleLanguages").c_str());
+      wxString path = U(("profiles.\"" + profile + "\".preferredSubtitleLanguages").c_str());
       if (s.languages.empty()) cmds.push_back({"config", "unset", path});
       else {
         std::string v;
@@ -1884,8 +1887,8 @@ class Frame : public wxFrame {
   // defaults, no folder shared yet, dms's data beside it.
   std::vector<std::vector<wxString>> newConfigCommands(const Settings &s) const {
     auto cmds = saveCommands(s, Settings());
-    if (s.folders.empty()) cmds.push_back({"config", "set", "Folders", "[]"});
-    cmds.push_back({"config", "set", "DataPath", "\".\""});
+    if (s.folders.empty()) cmds.push_back({"config", "set", "folders", "[]"});
+    cmds.push_back({"config", "set", "dataPath", "\".\""});
     return cmds;
   }
 
@@ -1896,7 +1899,7 @@ class Frame : public wxFrame {
     std::string v;
     for (auto &n : networks)
       v += (v.empty() ? "" : ", ") + ("{\"MAC\": " + jsonString(n.first) + ", \"Name\": " + jsonString(n.second) + "}");
-    return {"config", "networks", "AllowedNetworks", U(("[" + v + "]").c_str()), on ? "true" : "false"};
+    return {"config", "networks", "allowedNetworks", U(("[" + v + "]").c_str()), on ? "true" : "false"};
   }
 
   // The commands' changes, as the library takes them: a JSON list.

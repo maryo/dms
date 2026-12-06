@@ -27,84 +27,84 @@ the settings and dms's data stay in that folder (portable).
 - A setting dms doesn't know is logged as an error and left out; the rest of
   the file still applies.
 - A setting in the file wins over the same flag.
-- Relative paths of `DataPath`, `ProfilesPath`, `CachePath` and
-  `BookmarksPath` are relative to the config file's folder.
+- Relative paths of `dataPath`, `profilesPath`, `cachePath` and
+  `bookmarksPath` are relative to the config file's folder.
 
 ## Server settings
 
 What to serve:
 
-- `Path`: the folder served; its content is shown at the top level.
-- `Folders`: several folders served side by side instead, each shown as a
+- `path`: the folder served; its content is shown at the top level.
+- `folders`: several folders served side by side instead, each shown as a
   top-level folder: a list (`["E:\\TV Shows", "E:\\Movies"]`, named as they
   are), or an object of folder and name, in its order
   (`{"/srv/tv": "TV", "/srv/films": ""}`, an empty name: as the folder is
   named). An empty list (`[]`) serves nothing.
-- `IgnoreHidden`, `IgnoreUnreadable`: leave out hidden or unreadable files
+- `ignoreHidden`, `ignoreUnreadable`: leave out hidden or unreadable files
   and folders.
-- `IgnorePaths`: names of folders left out wherever they are
+- `ignorePaths`: names of folders left out wherever they are
   (`["thumbs", ".git"]`).
-- `AllowDynamicStreams`: serve streams described by `.dms.json` files (off:
+- `allowDynamicStreams`: serve streams described by `.dms.json` files (off:
   whoever can write to the media folder could make dms run commands).
 
 The server:
 
-- `FriendlyName`: the name renderers show (default: dms on the computer's
+- `friendlyName`: the name renderers show (default: dms on the computer's
   name, such as `dms on DESKTOP-1`).
-- `Http`: the address to listen on (default `:1338`).
-- `IfName`: the only network interface to announce on.
-- `AllowedIps`: clients allowed, comma-separated IPs and CIDR ranges.
+- `http`: the address to listen on (default `:1338`).
+- `ifName`: the only network interface to announce on.
+- `allowedIps`: clients allowed, comma-separated IPs and CIDR ranges.
   Default: those of local networks (private, shared and link-local
   addresses, this computer), not the internet's; all: `0.0.0.0/0, ::/0`.
-- `AllowedNetworks`: serve only on these networks, a laptop at home, not
+- `allowedNetworks`: serve only on these networks, a laptop at home, not
   in a café. A network is told by its router (the MAC address of the
-  default gateway): `"AllowedNetworks": ["98:3b:67:a5:c2:a0"]`. On others
+  default gateway): `"allowedNetworks": ["98:3b:67:a5:c2:a0"]`. On others
   dms doesn't announce itself, nor answer. Networks without a router (VPNs,
   virtual ones) are served still. Not given: all networks; empty: none.
   The settings window names them in comments after them, and comments the
   setting out for "Serve on any network".
-- `DeviceIcon`, `DeviceIconSizes`: the server's icon (default: dms's, 48, 120 and 256 pixels).
-- `NotifyInterval`: between SSDP announcements (default 30 s; in the config
+- `deviceIcon`, `deviceIconSizes`: the server's icon (default: dms's, 48, 120 and 256 pixels).
+- `notifyInterval`: between SSDP announcements (default 30 s; in the config
   file in nanoseconds, as a flag `-notifyInterval 60s`).
-- `StallEventSubscribe`: never answer event subscriptions (some renderers
+- `stallEventSubscribe`: never answer event subscriptions (some renderers
   misbehave with them; it applies to all renderers).
-- `LogHeaders`: log every HTTP request's and response's headers.
-- `LogLevel`: `"debug"`, `"info"` (the default), `"warn"` or `"error"`.
+- `logHeaders`: log every HTTP request's and response's headers.
+- `logLevel`: `"debug"`, `"info"` (the default), `"warn"` or `"error"`.
 
 Media handling:
 
-- `NoProbe`: don't run ffprobe (no durations, no transcoding).
-- `NoTranscode`: transcode nothing (see [Transcoding](#transcoding)).
-- `ForceTranscodeTo`: serve every video as one of the generic transcodes
+- `noProbe`: don't run ffprobe (no durations, no transcoding).
+- `noTranscode`: transcode nothing (see [Transcoding](#transcoding)).
+- `forceTranscodeTo`: serve every video as one of the generic transcodes
   (`chromecast`, `vp8`, `web`), for renderers that play nothing else.
-- `TranscodeLogPattern`: where ffmpeg's output of transcodes is written;
-  `[tsname]` is the item's name. Default: `log/[tsname]` in `DataPath`
+- `transcodeLogPattern`: where ffmpeg's output of transcodes is written;
+  `[tsname]` is the item's name. Default: `log/[tsname]` in `dataPath`
   (`~/.dms/log/[tsname]`).
-- `SubtitleFallbackCharset`: the character set of subtitle files that are
+- `subtitleFallbackCharset`: the character set of subtitle files that are
   neither UTF-8 nor UTF-16, e.g. `windows-1250` (see
   [Subtitles](#subtitles)).
 
 Files dms keeps:
 
-- `DataPath`: the folder dms keeps its data in. Default: `.dms` in the
+- `dataPath`: the folder dms keeps its data in. Default: `.dms` in the
   user's home folder. In it, unless set apart below:
-  - `cache`: what dms makes once and keeps (`CachePath`);
-  - `bookmarks.json`: where renderers stopped playing (`BookmarksPath`);
+  - `cache`: what dms makes once and keeps (`cachePath`);
+  - `bookmarks.json`: where renderers stopped playing (`bookmarksPath`);
   - `devices.json`: the devices dms has seen: what they are, the profiles
     they got, when they were last seen on the network and last connected.
     A device not seen for 90 days is left out;
-  - `log`: transcode logs (`TranscodeLogPattern`).
-- `CachePath`: what dms makes once and keeps: ffprobe's results
+  - `log`: transcode logs (`transcodeLogPattern`).
+- `cachePath`: what dms makes once and keeps: ffprobe's results
   (`ffprobe.json`), thumbnails, subtitles extracted from videos. Its files
   are named after the videos (or subtitle files) they are made from.
   Anything in it can be deleted; it is made again.
-- `FFprobeCachePath`: the ffprobe cache file, when not in `CachePath` (kept
-  for configs from before `CachePath`).
-- `BookmarksPath`: where renderers stopped playing (see
+- `ffprobeCachePath`: the ffprobe cache file, when not in `cachePath` (kept
+  for configs from before `cachePath`).
+- `bookmarksPath`: where renderers stopped playing (see
   [Bookmarks](#bookmarks)).
-- `BookmarkMinSeconds`: positions under this remove the bookmark (default
+- `bookmarkMinSeconds`: positions under this remove the bookmark (default
   30).
-- `MarkLastPlayed`: show what each TV played last. In its folder the file
+- `markLastPlayed`: show what each TV played last. In its folder the file
   is marked: `(▶)` replaces the separator after an episode's number
   (`03 - The War`: `03 (▶) The War`), else goes first (`(▶) Film.mkv`).
   Above, the folders holding it (the series, the season) are marked so
@@ -113,10 +113,10 @@ Files dms keeps:
 
 Renderer profiles:
 
-- `ProfilesPath`: the folder of supplied or imported profiles (default
+- `profilesPath`: the folder of supplied or imported profiles (default
   `profiles` beside the config file, or beside dms without one, as releases
   have it).
-- `Profiles`: your own profiles, by name.
+- `profiles`: your own profiles, by name.
 
 ## Renderer profiles
 
@@ -128,10 +128,10 @@ serves every renderer alike, as upstream dms does.
 
 Profiles are in two places, in the same format:
 
-- the folder `ProfilesPath`: one profile per file, named as the file without
+- the folder `profilesPath`: one profile per file, named as the file without
   `.json`. These are profiles supplied with dms (in the repository's and
   releases' `profiles` folder) or imported; you don't edit them.
-- `Profiles` in the config file: an object of profiles by name. These are
+- `profiles` in the config file: an object of profiles by name. These are
   your own.
 
 Names are not case-sensitive; the same name in both places is an error. They
@@ -144,12 +144,12 @@ A profile's selectors say which devices it is for:
 - none: all devices;
 - a kind of device (a brand, a series, a model), by regular expressions (Go's
   syntax; `(?i)` for any case):
-  - `UserAgent`: the HTTP User-Agent the device sends;
-  - `Manufacturer`, `ModelName`, `ModelNumber`, `FriendlyName`: fields of its
+  - `userAgent`: the HTTP User-Agent the device sends;
+  - `manufacturer`, `modelName`, `modelNumber`, `friendlyName`: fields of its
     UPnP device description;
   - the profile is the device's if the User-Agent matches, or all the given
     description fields do;
-- one device: `Uuid` (the UDN of its description, `uuid:…`) or `Ip`, alone.
+- one device: `uuid` (the UDN of its description, `uuid:…`) or `ip`, alone.
 
 dms reads the description of every renderer that announces itself on the
 network (or answers its search), and logs it:
@@ -165,21 +165,21 @@ profiles, each over the ones before, setting by setting:
 
 1. the profile without selectors (at most one per place);
 2. the best profile of its kind;
-3. its own profile (by `Uuid` over by `Ip`; one per device per place).
+3. its own profile (by `uuid` over by `ip`; one per device per place).
 
 So the config's profiles win over the folder's, and a device's own over its
-kind's. Objects (`Transcode`) are merged key by key; lists (`Supported`,
-`PreferredSubtitleLanguages`) are replaced whole.
+kind's. Objects (`transcode`) are merged key by key; lists (`supported`,
+`preferredSubtitleLanguages`) are replaced whole.
 
 Profiles of a kind never combine with each other. Of those matching a device,
 the most specific applies:
 
-1. by its description with `ModelName`, `ModelNumber` or `FriendlyName` (a
+1. by its description with `modelName`, `modelNumber` or `friendlyName` (a
    series, a model);
-2. by its description with `Manufacturer` alone (a brand);
+2. by its description with `manufacturer` alone (a brand);
 3. by its User-Agent;
 
-then the one of the highest `Priority`; then the first (and the tie is
+then the one of the highest `priority`; then the first (and the tie is
 logged). A device seen only by its User-Agent so far (dms hasn't read its
 description yet) gets its profile by the User-Agent.
 
@@ -195,38 +195,38 @@ profiles for the same device) is logged; the other profiles still apply.
 
 ## Profile settings
 
-- `Supported`: what the device plays (see [Transcoding](#transcoding)).
+- `supported`: what the device plays (see [Transcoding](#transcoding)).
   Without it, the device is taken to play everything. A list of formats:
-  - `Containers`: by ffprobe's names (`matroska`, `mp4`, `mpegts`, `avi`,
+  - `containers`: by ffprobe's names (`matroska`, `mp4`, `mpegts`, `avi`,
     `asf`, `mpeg`) or the usual extensions (`mkv`, `ts`, `m2ts`, `mp4`, `mov`,
     `wmv`, `mpg`, `vob`); left out: any;
-  - `Video`: `{"Codec": …, "Profiles": […], "MaxLevel": …}` by ffprobe's
+  - `video`: `{"codec": …, "profiles": […], "maxLevel": …}` by ffprobe's
     `codec_name`, `profile` and `level` (HEVC's level is 30 times the level:
     93 is 3.1; H.264's 10 times: 41 is 4.1); left out: any;
-  - `Audio`: codecs by ffprobe's `codec_name`; left out: any;
-  - `MimeType`: the MIME type to give files in these containers, for devices
+  - `audio`: codecs by ffprobe's `codec_name`; left out: any;
+  - `mimeType`: the MIME type to give files in these containers, for devices
     that take only another one.
-- `MaxTracks`: the most tracks a Matroska file may have; files with more are
+- `maxTracks`: the most tracks a Matroska file may have; files with more are
   served with fewer subtitle tracks (the file itself isn't changed), for TVs
   that crash seeking in files with many tracks.
-- `PreferredSubtitleLanguages`: subtitle languages wanted first, ISO 639
+- `preferredSubtitleLanguages`: subtitle languages wanted first, ISO 639
   (`["cze", "eng"]`).
-- `PlainSubtitles`: subtitle files without markup (`<i>`, `{\an8}`), for
+- `plainSubtitles`: subtitle files without markup (`<i>`, `{\an8}`), for
   devices that show it as text.
-- `PreferredSubtitleCharset`: the character set subtitle files are sent in,
+- `preferredSubtitleCharset`: the character set subtitle files are sent in,
   for devices that don't take UTF-8; subtitles with characters it hasn't go
   as UTF-8.
-- `Transcode`: how videos the device doesn't play are transcoded:
-  - `Enabled`: `false` transcodes nothing for it (default `true`);
-  - `Format`: `"ts"` (the default) or `"ts-bytes"` (see
+- `transcode`: how videos the device doesn't play are transcoded:
+  - `enabled`: `false` transcodes nothing for it (default `true`);
+  - `format`: `"ts"` (the default) or `"ts-bytes"` (see
     [Seeking](#seeking));
-  - `BurnInSubtitles`: `"image"` (the default), `"all"` or `"none"` (see
+  - `burnInSubtitles`: `"image"` (the default), `"all"` or `"none"` (see
     [Subtitles burnt in](#subtitles-burnt-in));
-  - `BurnInTextSize`: the height of burnt-in text subtitles' letters, in
+  - `burnInTextSize`: the height of burnt-in text subtitles' letters, in
     percent of the picture's (default 7.6);
-  - advanced, rarely needed: `VideoArgs`, `AudioArgs` (ffmpeg's arguments
-    for the video and audio transcoded); `MuxRateMbps`, `VideoRateFactor`,
-    `MuxRateMinMbps`, `MuxRateMaxMbps` (the bitrate of `"ts-bytes"`
+  - advanced, rarely needed: `videoArgs`, `audioArgs` (ffmpeg's arguments
+    for the video and audio transcoded); `muxRateMbps`, `videoRateFactor`,
+    `muxRateMinMbps`, `muxRateMaxMbps` (the bitrate of `"ts-bytes"`
     transcodes, by default following the original's).
 
 ## Subtitles
@@ -243,7 +243,7 @@ them: named as the video, then optional tags, then the extension.
 - Examples: `Film.srt`, `Film.cs.srt`, `Film.eng.forced.srt`.
 
 Files in UTF-8 or UTF-16 are read as they are; others in
-`SubtitleFallbackCharset`: which older character set a file is in can't be
+`subtitleFallbackCharset`: which older character set a file is in can't be
 told reliably.
 
 ### Order
@@ -252,7 +252,7 @@ Some TVs show only the first subtitles offered, so they are ordered:
 
 1. those in a wanted language, or untagged: files next to the video before
    embedded ones (they were put there on purpose), then by
-   `PreferredSubtitleLanguages`, then untagged; of the same language, full
+   `preferredSubtitleLanguages`, then untagged; of the same language, full
    ones before SDH before forced;
 2. then the others, by language.
 
@@ -267,7 +267,7 @@ in.
 
 ### Subtitles burnt in
 
-`Transcode.BurnInSubtitles` draws subtitles into transcoded video. Burnt in,
+`transcode.burnInSubtitles` draws subtitles into transcoded video. Burnt in,
 they are always shown and can't be turned off, so only subtitles in a
 wanted language, or untagged, are burnt in.
 
@@ -282,7 +282,7 @@ transcoded for its subtitles.
 
 ## Transcoding
 
-A device whose profile has `Supported` gets videos it doesn't play
+A device whose profile has `supported` gets videos it doesn't play
 transcoded, only the transcode offered:
 
 - with its video and its default (else first) audio track;
@@ -294,12 +294,12 @@ A device whose profile doesn't say what it plays gets upstream dms's generic
 transcodes besides the file (`t` MPEG-PS, `vp8` WebM, `chromecast` and `web`
 MP4), and picks itself.
 
-`NoTranscode` turns off both; a profile's `Transcode.Enabled: false` its
+`noTranscode` turns off both; a profile's `transcode.Enabled: false` its
 device's.
 
 ### Seeking
 
-`Transcode.Format` says how a device seeks in transcodes:
+`transcode.format` says how a device seeks in transcodes:
 
 - `"ts"` (the default): by time, as most TVs and Windows Media Player do.
 - `"ts-bytes"`: for TVs that can't seek by time (older Samsungs, for
@@ -309,7 +309,7 @@ device's.
 ## Bookmarks
 
 TVs that support it resume videos where they stopped. dms keeps each TV's
-positions in `BookmarksPath`:
+positions in `bookmarksPath`:
 
 ```json
 {
@@ -331,7 +331,7 @@ A TV may reset the position itself near the end of a video.
 ## Thumbnails and the cache
 
 Thumbnails of videos and pictures are made by ffmpeg and kept in
-`CachePath`.
+`cachePath`.
 
 ## Running as a service
 
@@ -397,12 +397,12 @@ A minimal config:
 
 ```jsonc
 {
-  "Folders": ["D:\\Videos", "E:\\Films"],
-  "FriendlyName": "Home",
-  "SubtitleFallbackCharset": "windows-1250",
-  "Profiles": {
+  "folders": ["D:\\Videos", "E:\\Films"],
+  "friendlyName": "Home",
+  "subtitleFallbackCharset": "windows-1250",
+  "profiles": {
     // for all devices
-    "All": { "PreferredSubtitleLanguages": ["cze", "eng"] }
+    "All": { "preferredSubtitleLanguages": ["cze", "eng"] }
   }
 }
 ```
@@ -414,39 +414,39 @@ A profile in the profiles folder, `profiles/samsung-ue55h6200.json`:
 {
   // by its model; by its User-Agent (that of all Samsung TVs) until dms has
   // read its device description
-  "UserAgent": "^SEC_HHP_",
-  "ModelName": "^UE55H6200$",
+  "userAgent": "^SEC_HHP_",
+  "modelName": "^UE55H6200$",
   // seeking crashes it in a Matroska file of more tracks
-  "MaxTracks": 32,
+  "maxTracks": 32,
   // it hides <i> and the like, and shows {\i1} as text
-  "PlainSubtitles": true,
-  "Supported": [
+  "plainSubtitles": true,
+  "supported": [
     {
-      "Video": [
-        { "Codec": "h264" },
-        { "Codec": "hevc", "Profiles": ["Main"] },
+      "video": [
+        { "codec": "h264" },
+        { "codec": "hevc", "profiles": ["Main"] },
         // 10-bit HEVC only up to level 3.1
-        { "Codec": "hevc", "Profiles": ["Main 10"], "MaxLevel": 93 },
-        { "Codec": "mpeg4" },
-        { "Codec": "mpeg2video" },
-        { "Codec": "vc1" }
+        { "codec": "hevc", "profiles": ["Main 10"], "maxLevel": 93 },
+        { "codec": "mpeg4" },
+        { "codec": "mpeg2video" },
+        { "codec": "vc1" }
       ],
-      "Audio": ["aac", "ac3", "eac3", "mp3", "dts", "mp2", "flac"]
+      "audio": ["aac", "ac3", "eac3", "mp3", "dts", "mp2", "flac"]
     }
   ],
   // it seeks in transcodes only by bytes
-  "Transcode": { "Format": "ts-bytes" }
+  "transcode": { "format": "ts-bytes" }
 }
 ```
 
 One TV of your own, by its UUID, in the config:
 
 ```jsonc
-"Profiles": {
+"profiles": {
   "Kids' room": {
-    "Uuid": "uuid:0a21fe81-00aa-1000-adfd-244b0319d200",
-    "PreferredSubtitleLanguages": ["cze"],
-    "Transcode": { "BurnInSubtitles": "all" }
+    "uuid": "uuid:0a21fe81-00aa-1000-adfd-244b0319d200",
+    "preferredSubtitleLanguages": ["cze"],
+    "transcode": { "burnInSubtitles": "all" }
   }
 }
 ```

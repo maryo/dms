@@ -17,11 +17,21 @@ struct Json {
   std::vector<std::pair<std::string, Json>> members;
 
   // The member's value; a null one when there is none or this isn't an object.
+  // The member of the name, as dms reads names: any case (the same case
+  // first).
   const Json &operator[](const std::string &name) const {
     static const Json none;
     for (auto &m : members)
       if (m.first == name) return m.second;
+    for (auto &m : members)
+      if (sameName(m.first, name)) return m.second;
     return none;
+  }
+  static bool sameName(const std::string &a, const std::string &b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); i++)
+      if (std::tolower((unsigned char)a[i]) != std::tolower((unsigned char)b[i])) return false;
+    return true;
   }
   std::string str() const { return type == String ? s : std::string(); }
 

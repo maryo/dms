@@ -93,7 +93,7 @@ func lineComment(extra string) string {
 	return strings.TrimSpace(comment)
 }
 
-var commentedStart = regexp.MustCompile(`(?m)^[ \t]*//[ \t]*"AllowedNetworks"[ \t]*:`)
+var commentedStart = regexp.MustCompile(`(?mi)^[ \t]*//[ \t]*"AllowedNetworks"[ \t]*:`)
 
 // commentedNetworks finds a commented out AllowedNetworks in the object's
 // comments: where (the index of the member whose leading extra has it, or
@@ -212,7 +212,7 @@ func SetAllowedNetworks(data []byte, networks []Network, on bool, dir string) ([
 			return nil, err
 		}
 		m := hujson.ObjectMember{
-			Name:  hujson.Value{BeforeExtra: hujson.Extra(lead + eol + indent), Value: hujson.String("AllowedNetworks")},
+			Name:  hujson.Value{BeforeExtra: hujson.Extra(lead + eol + indent), Value: hujson.String("allowedNetworks")},
 			Value: hujson.Value{BeforeExtra: hujson.Extra(" "), Value: v.Value},
 		}
 		if len(o.Members) == 0 {
@@ -223,7 +223,7 @@ func SetAllowedNetworks(data []byte, networks []Network, on bool, dir string) ([
 		// each line commented, where the setting was
 		var b strings.Builder
 		b.WriteString(lead)
-		for _, l := range strings.Split(`"AllowedNetworks": `+list+",", eol) {
+		for _, l := range strings.Split(`"allowedNetworks": `+list+",", eol) {
 			b.WriteString(eol + indent + "// " + strings.TrimPrefix(l, indent))
 		}
 		if at < len(o.Members) {
