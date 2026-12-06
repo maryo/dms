@@ -1308,10 +1308,10 @@ class Frame : public wxFrame {
       self->fwState->SetForegroundColour(bad ? *wxRED : wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT));
       self->fwState->SetToolTip(wxString::Format("dms's port, %ld (TCP), and SSDP (UDP 1900), devices finding dms by it.",
                                                  self->dmsPort()));
+      // the row first: showing it shows the button too
+      self->root->GetSizer()->Show(self->fwRow, f.running && !f.zones.empty());
       self->fwB->Show(bad);
       self->fwB->Enable(!self->busy);
-      self->root->GetSizer()->Show(self->fwRow, f.running && !f.zones.empty());
-      if (!bad) self->fwRow->Show(self->fwB, false);
       self->relayout();
     });
   }
@@ -1969,7 +1969,7 @@ public:
     fwState = new wxStaticText(root, wxID_ANY, "");
     fwB = button(root, "Allow access"); // the longer label sizes it
     fwRow->Add(fwState, 1, wxALIGN_CENTER_VERTICAL);
-    fwRow->Add(fwB);
+    fwRow->Add(fwB, 0, wxRESERVE_SPACE_EVEN_IF_HIDDEN); // hidden (Linux): the row as high still
     rs->Add(fwRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
     fwB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { firewallDialog(); });
 #ifndef __WXMSW__
