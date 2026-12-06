@@ -10,20 +10,45 @@ import (
 )
 
 func init() {
-	if err := mime.AddExtensionType(".rmvb", "application/vnd.rn-realmedia-vbr"); err != nil {
-		slog.Info("could not register MIME type", "mime_type", "application/vnd.rn-realmedia-vbr", "error", err)
-	}
-	if err := mime.AddExtensionType(".ogv", "video/ogg"); err != nil {
-		slog.Info("could not register MIME type", "mime_type", "video/ogg", "error", err)
-	}
-	if err := mime.AddExtensionType(".ogg", "audio/ogg"); err != nil {
-		slog.Info("could not register MIME type", "mime_type", "audio/ogg", "error", err)
-	}
-	// MPEG-TS as DLNA's MPEG_TS_* and AVC_TS_* profiles give it, and
-	// MiniDLNA: an older Samsung TV doesn't play it as video/mp2t, which
-	// isn't among the types it takes.
-	if err := mime.AddExtensionType(".ts", "video/mpeg"); err != nil {
-		slog.Info("could not register MIME type", "mime_type", "video/mpeg", "error", err)
+	// Common media types, so that they are the same on every system.
+	for ext, mt := range map[string]string{
+		".3gp":  "video/3gpp",
+		".asf":  "video/x-ms-asf",
+		".avi":  "video/x-msvideo",
+		".divx": "video/x-msvideo",
+		".flv":  "video/x-flv",
+		".m2t":  "video/vnd.dlna.mpeg-tts",
+		".m2ts": "video/vnd.dlna.mpeg-tts",
+		".m4v":  "video/mp4",
+		".mkv":  "video/x-matroska",
+		".mov":  "video/quicktime",
+		".mp4":  "video/mp4",
+		".mpeg": "video/mpeg",
+		".mpg":  "video/mpeg",
+		".mts":  "video/vnd.dlna.mpeg-tts",
+		".ogv":  "video/ogg",
+		".rmvb": "application/vnd.rn-realmedia-vbr",
+		".ts":   "video/mpeg",
+		".vob":  "video/mpeg",
+		".webm": "video/webm",
+		".wmv":  "video/x-ms-wmv",
+		".xvid": "video/x-msvideo",
+		".aac":  "audio/vnd.dlna.adts",
+		".dff":  "audio/x-dsd",
+		".dsf":  "audio/x-dsd",
+		".flac": "audio/x-flac",
+		".m4a":  "audio/mp4",
+		".mka":  "audio/x-matroska",
+		".mp3":  "audio/mpeg",
+		".oga":  "audio/ogg",
+		".ogg":  "audio/ogg",
+		".opus": "audio/ogg",
+		".wav":  "audio/x-wav",
+		".wma":  "audio/x-ms-wma",
+	} {
+		if err := mime.AddExtensionType(ext, mt); err != nil {
+			slog.Info("could not register MIME type", "mime_type", mt, "error", err)
+		}
 	}
 }
 
