@@ -1054,7 +1054,7 @@ class Frame : public wxFrame {
   wxDataViewListCtrl *nets; // name, router
   wxButton *removeNet;
   wxStaticText *netState; // the computer's network not allowed: saying so
-  wxButton *addNet;       // and adding it
+  wxButton *addNet;       // and allowing it
   std::vector<NetInfo> nowNets; // the computer's, as last asked
   wxButton *saveB;
   std::vector<wxButton *> sideButtons; // beside the lists of the Sharing page
@@ -1671,15 +1671,52 @@ class Frame : public wxFrame {
     std::vector<wxString> missing;
     for (auto &n : nowNets)
       if (!listedNetwork(n.router)) missing.push_back(U(n.iface.c_str()));
-    wxString say;
-    if (on && !missing.empty())
-      say = nowNets.size() == 1 ? wxString("This network isn't allowed.")
-                                : "The network of " + missing[0] + " isn't allowed.";
-    if (netState->GetLabel() != say) {
-      netState->SetLabel(say);
+    bool show = on && !missing.empty();
+    if (show) {
+      wxString say = missing.size() == 1 ? wxString("dms isn't allowed on the current network.")
+                                         : "dms isn't allowed on the current networks.";
+      if (netState->GetLabel() != say) netState->SetLabel(say);
+    }
+    if (netState->IsShown() != show || show) {
+      netState->Show(show);
+      addNet->Show(show);
       netState->GetParent()->Layout();
     }
-    addNet->Enable(on && !missing.empty());
+  }
+
+  // Allow: the network the computer is on added to the list; on several
+  // not listed, those picked.
+  void allowCurrentNetwork() {
+    std::vector<const NetInfo *> missing;
+    for (auto &n : nowNets)
+      if (!listedNetwork(n.router)) missing.push_back(&n);
+    std::vector<wxString> names;
+    for (auto *n : missing) {
+      wxString name = service::networkName(U(n->id.c_str()));
+      names.push_back(name.empty() ? U(n->gateway.c_str()) : name);
+    }
+    std::vector<size_t> picked;
+    if (missing.size() == 1) picked.push_back(0);
+    else if (missing.size() > 1) {
+      wxArrayString choices;
+      wxArrayInt all;
+      for (size_t i = 0; i < missing.size(); i++) {
+        choices.Add(names[i] + " (" + U(missing[i]->iface.c_str()) + ")");
+        all.Add(i);
+      }
+      wxMultiChoiceDialog d(this, "Allow dms on these networks:", "dms", choices);
+      d.SetSelections(all);
+      if (d.ShowModal() != wxID_OK) return;
+      for (int i : d.GetSelections()) picked.push_back(i);
+    }
+    for (size_t i : picked) {
+      wxVector<wxVariant> row;
+      row.push_back(wxVariant(names[i]));
+      row.push_back(wxVariant(U(missing[i]->router.c_str())));
+      nets->AppendItem(row);
+    }
+    showNetworks();
+    changed();
   }
 
   bool unsaved() const {
@@ -2005,17 +2042,18 @@ public:
     s->Add(fs, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
 
     // the networks served on: a laptop at home, not in a café
-    // its heading's line saying whether the computer's network is allowed:
-    // always there, the window not growing for it
-    // (over the list only: its end at the list's border, the buttons
-    // beside the list)
+    // its heading's line saying whether the computer's network is
+    // allowed, with Allow: their place kept when hidden, the window not
+    // growing for them; over the list only, Allow ending at its border
     auto *nh = new wxBoxSizer(wxHORIZONTAL);
-    auto *netsLabel = new wxStaticText(share, wxID_ANY, "Allowed networks:");
-    nh->Add(netsLabel, 0, wxALIGN_CENTER_VERTICAL);
+    nh->Add(new wxStaticText(share, wxID_ANY, "Allowed networks:"), 0, wxALIGN_CENTER_VERTICAL);
     nh->AddStretchSpacer();
-    netState = new wxStaticText(share, wxID_ANY, "");
+    netState = new wxStaticText(share, wxID_ANY, "dms isn't allowed on the current network.");
     netState->SetForegroundColour(*wxRED);
-    nh->Add(netState, 0, wxALIGN_CENTER_VERTICAL);
+    nh->Add(netState, 0, wxALIGN_CENTER_VERTICAL | wxRESERVE_SPACE_EVEN_IF_HIDDEN);
+    addNet = button(share, "Allow");
+    addNet->SetToolTip("Allow the network this computer is on: dms serves on it too.");
+    nh->Add(addNet, 0, wxLEFT | wxRESERVE_SPACE_EVEN_IF_HIDDEN, 8);
     auto *ns = new wxBoxSizer(wxHORIZONTAL);
     auto *nl = new wxBoxSizer(wxVERTICAL);
     nl->Add(nh, 0, wxEXPAND | wxLEFT | wxRIGHT, edge(share));
@@ -2030,12 +2068,9 @@ public:
     nl->Add(nets, 1, wxEXPAND | wxALL, edge(share));
     ns->Add(nl, 1, wxEXPAND);
     removeNet = button(share, "Remove");
-    addNet = button(share, "Add");
-    addNet->SetToolTip("Add the network this computer is on.");
     auto *nb2 = new wxBoxSizer(wxVERTICAL);
-    nb2->AddSpacer(netsLabel->GetBestSize().y + 10); // level with the list
+    nb2->AddSpacer(nh->CalcMin().y + 10); // level with the list
     nb2->Add(removeNet, 0, wxEXPAND);
-    nb2->Add(addNet, 0, wxEXPAND | wxTOP, 4);
     ns->Add(nb2, 0, wxLEFT, 8 - edge(share));
     // where the arrows are beside the other lists: the buttons a column
     ns->AddSpacer(4 + std::max(upF->GetBestSize().x, upF->GetMinSize().x));
@@ -2044,9 +2079,8 @@ public:
     anyNet->SetToolTip("Not only on the networks above: elsewhere too, as in a café, devices see dms.");
     s->Add(anyNet, 0, wxALL, 10);
     sideButtons.push_back(removeNet);
-    sideButtons.push_back(addNet);
     share->SetSizer(s);
-    addNet->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { addCurrentNetworks(); });
+    addNet->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { allowCurrentNetwork(); });
     anyNet->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent &) {
       // only on those listed again: the network the computer is on, at
       // once, else dms would stop serving there too
