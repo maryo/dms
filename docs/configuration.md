@@ -358,8 +358,9 @@ seen and the service's log. It changes the config given by `-config
 file`, else the installed service's, else a `config.json` beside dms-gui
 (portable: settings and data in the program's folder), else the default
 one: `%ProgramData%\dms\config.json` on Windows, `~/.dms/config.json` on
-Linux, with dms's data beside it. "Keep settings in this folder" moves
-them there, or back, with the service not installed. Its allowed
+Linux, with dms's data beside it. Installing the service, it asks where
+to keep them: there, or in the program's folder (if it can be written
+to), moved there. Its allowed
 networks keep dms to them (a config it makes starts with the network the
 computer is on; "Serve on any network" lifts it); elsewhere the window says
 dms isn't served there, and Allow adds that network. On

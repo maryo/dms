@@ -147,6 +147,15 @@ static wxString configArg(int argc, wxChar **argv) {
 
 static bool samePath(const wxString &a, const wxString &b) { return wxFileName(a).SameAs(wxFileName(b)); }
 
+// Whether files can be made in the folder: tried.
+static bool canWrite(const wxString &dir) {
+  wxLogNull quiet;
+  wxString f = wxFileName::CreateTempFileName(dir + wxFILE_SEP_PATH + "dms-gui");
+  if (f.empty()) return false;
+  wxRemoveFile(f);
+  return true;
+}
+
 // config.json beside this program: dms's settings kept in its folder.
 static wxString besideConfig() {
   wxFileName f(wxStandardPaths::Get().GetExecutablePath());
@@ -1049,7 +1058,6 @@ class Frame : public wxFrame {
   wxButton *allowNetB;    // and allowing it
   std::vector<NetInfo> nowNets; // the computer's, as last asked
   wxButton *saveB;
-  wxCheckBox *hereCb; // the settings in this program's folder
   std::vector<wxButton *> sideButtons; // beside the lists of the Sharing page
   Settings saved;
   std::string allProfile; // the config's profile for all devices; "" none yet
@@ -1133,24 +1141,11 @@ class Frame : public wxFrame {
     installB->SetToolTip(installed() ? wxString("Remove the dms service; its settings and data stay.")
                                      : "Install dms as a service, started with the computer, and start it.");
     if (!running()) restartBar->Hide();
-    showHere();
     relayout(); // the bar is the panel's
   }
 
   // Whether the settings are in this program's folder.
   bool here() const { return samePath(configFile, besideConfig()); }
-
-  // The check box for it: changed only without the service (installed,
-  // it runs with them where they are).
-  void showHere() {
-    hereCb->Enable(!configGiven && !busy && !installed());
-    wxString folder = wxFileName(service::defaultConfig()).GetPath();
-    hereCb->SetToolTip(configGiven  ? "The settings are in " + configFile + ", as given."
-                       : installed() ? "The service runs with the settings in " + service::installedConfig() +
-                                           "; to move them, uninstall it."
-                                     : "Keep dms's settings in this folder, not in " + folder +
-                                           "; its data beside them goes along.");
-  }
 
   // Unsaved changes saved, for the service to run with them; false: not
   // saved.
@@ -1379,8 +1374,66 @@ class Frame : public wxFrame {
   // Installs the service and starts it: the config made first, as this
   // user, with no folder shared yet (and on Windows dms's data beside it,
   // where this user can read it too).
+  // Asks where the service's settings and data are to be kept: the
+  // default place or this program's folder (if it can be written to; else,
+  // or given by -config, not asked). false: cancelled.
+  bool askWhere(bool &toHere) {
+    toHere = here();
+    wxString dir = wxFileName(besideConfig()).GetPath();
+    if (configGiven || !canWrite(dir)) return true;
+    wxDialog d(this, wxID_ANY, "dms");
+    auto *s = new wxBoxSizer(wxVERTICAL);
+    s->Add(new wxStaticText(&d, wxID_ANY, "Install dms as a service, started with the computer."), 0, wxALL, 12);
+    s->Add(new wxStaticText(&d, wxID_ANY, "Keep its settings and data"), 0, wxLEFT | wxRIGHT, 12);
+    auto *def = new wxRadioButton(&d, wxID_ANY, "in " + wxFileName(service::defaultConfig()).GetPath(),
+                                  wxDefaultPosition, wxDefaultSize, wxRB_GROUP);
+    auto *beside = new wxRadioButton(&d, wxID_ANY, "in this folder: " + dir);
+    (toHere ? beside : def)->SetValue(true);
+    s->Add(def, 0, wxLEFT | wxRIGHT | wxTOP, 12);
+    s->Add(beside, 0, wxLEFT | wxRIGHT | wxTOP, 6);
+    auto *bs = new wxBoxSizer(wxHORIZONTAL);
+    bs->AddStretchSpacer();
+    auto *ok = button(&d, "Install", wxID_OK);
+    auto *cancel = button(&d, "Cancel", wxID_CANCEL);
+    bs->Add(ok);
+    bs->Add(cancel, 0, wxLEFT, 6);
+    s->Add(bs, 0, wxEXPAND | wxALL, 12);
+    ok->SetDefault();
+    d.SetSizerAndFit(s);
+    d.CentreOnParent();
+    if (d.ShowModal() != wxID_OK) return false;
+    toHere = beside->GetValue();
+    return true;
+  }
+
+  // Moves the settings to this program's folder (toHere), else to the
+  // default place, with the data beside them; the ones here set aside
+  // when leaving (else they'd be taken again). Unsaved changes saved
+  // first, where the settings are (if there yet). false: not moved.
+  bool moveSettings(bool toHere) {
+    if (toHere == here()) return true;
+    wxString to = toHere ? besideConfig() : service::defaultConfig();
+    if (!wxFileExists(configFile)) {
+      configFile = to; // made there
+      return true;
+    }
+    if (!saveFirst()) return false;
+    std::string from = utf8(configFile), t = utf8(to);
+    char *err = nullptr;
+    dmscfg_move_config(from.data(), t.data(), toHere ? 0 : 1, &err);
+    LibResult r = libResult(nullptr, err);
+    if (!r.ok) {
+      wxMessageBox("The settings couldn't be moved. " + firstLine(r.err), "dms", wxOK | wxICON_ERROR, this);
+      return false;
+    }
+    configFile = to;
+    load();
+    return true;
+  }
+
   void install() {
-    if (!saveFirst()) return;
+    bool toHere;
+    if (!askWhere(toHere) || !moveSettings(toHere) || !saveFirst()) return;
     std::string changes;
     if (!wxFileExists(configFile)) {
       changes = changesOf(newConfigCommands(current()));
@@ -1649,7 +1702,7 @@ class Frame : public wxFrame {
   }
 
   bool unsaved() const {
-    return loaded && (current() != saved || !devEdits.empty() || hereCb->GetValue() != here());
+    return loaded && (current() != saved || !devEdits.empty());
   }
 
   void changed() {
@@ -1736,7 +1789,6 @@ class Frame : public wxFrame {
       }
       self->devicesPage->setOnlyInSettings(own);
       self->showSettings(s);
-      self->hereCb->SetValue(self->here());
       if (!wxFileExists(configFile)) {
         // a new one: served only on the network the computer is on (on
         // none, offline), till changed
@@ -1830,22 +1882,6 @@ class Frame : public wxFrame {
 
   // Saves the settings; false: not saved.
   bool save() {
-    if (hereCb->GetValue() != here()) {
-      // moved first, with the data beside them; out of this folder: the
-      // file here set aside, else it would be taken again
-      bool toHere = hereCb->GetValue();
-      wxString to = toHere ? besideConfig() : service::defaultConfig();
-      std::string from = utf8(configFile), t = utf8(to);
-      char *err = nullptr;
-      dmscfg_move_config(from.data(), t.data(), toHere ? 0 : 1, &err);
-      LibResult r = libResult(nullptr, err);
-      if (!r.ok) {
-        closeAfterSave = false;
-        wxMessageBox("The settings couldn't be moved. " + firstLine(r.err), "dms", wxOK | wxICON_ERROR, this);
-        return false;
-      }
-      configFile = to;
-    }
     auto cmds = wxFileExists(configFile) ? saveCommands(current(), saved) : newConfigCommands(current());
     if (!cmds.empty()) {
       LibResult r = applyToConfig(changesOf(cmds));
@@ -2162,9 +2198,6 @@ public:
 #endif
 
     auto *bottom = new wxBoxSizer(wxHORIZONTAL);
-    hereCb = new wxCheckBox(root, wxID_ANY, "Keep settings in this folder");
-    hereCb->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent &) { changed(); });
-    bottom->Add(hereCb, 0, wxALIGN_CENTER_VERTICAL);
     bottom->AddStretchSpacer();
     saveB = button(root, "Save");
     saveB->SetToolTip("Save the settings to dms's config file.");
