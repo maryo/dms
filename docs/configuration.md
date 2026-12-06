@@ -354,11 +354,12 @@ for the password).
 used settings (the server's name, folders, subtitle languages, a device's
 own settings), keeping the config file's comments, and installs,
 uninstalls, starts and stops the service. It shows the devices dms has
-seen and the service's log. It changes the installed service's config,
-else the default one: `%ProgramData%\dms\config.json` on Windows,
-`~/.dms/config.json` on Linux, with dms's data beside it. A `config.json`
-beside dms-gui is taken first (portable: settings and data in the
-program's folder); `-config file` before all. Its allowed
+seen and the service's log. It changes the config given by `-config
+file`, else the installed service's, else a `config.json` beside dms-gui
+(portable: settings and data in the program's folder), else the default
+one: `%ProgramData%\dms\config.json` on Windows, `~/.dms/config.json` on
+Linux, with dms's data beside it. "Keep settings in this folder" moves
+them there, or back, with the service not installed. Its allowed
 networks keep dms to them (a config it makes starts with the network the
 computer is on; "Serve on any network" lifts it); elsewhere the window says
 dms isn't served there, and Allow adds that network. On
