@@ -33,7 +33,7 @@ func newRootsFS(roots []Root) (*rootsFS, error) {
 		if name == "" {
 			name = filepath.Base(dir)
 		}
-		if name == "." || name == ".." || strings.ContainsAny(name, `/\:`) {
+		if !fs.ValidPath(name) || name == "." || strings.ContainsRune(name, filepath.Separator) {
 			return nil, fmt.Errorf("unusable name %q for %q", name, root.Path)
 		}
 		if _, ok := r.dirs[name]; ok {
