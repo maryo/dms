@@ -18,135 +18,167 @@ type Root struct {
 	Path  string
 }
 
-// rootsFS serves folders side by side: its top level lists them under their
-// labels, and "label/rest" is "rest" in the folder.
+// rootsFS serves several folders side by side, each as a top level folder
+// under its name.
 type rootsFS struct {
-	labels []string // in the order given
-	roots  map[string]Root
-	fss    map[string]fs.FS
+	names []string          // in the order given
+	dirs  map[string]string // name → folder
 }
 
 func newRootsFS(roots []Root) (*rootsFS, error) {
-	r := &rootsFS{roots: make(map[string]Root), fss: make(map[string]fs.FS)}
+	r := &rootsFS{dirs: make(map[string]string)}
 	for _, root := range roots {
-		label := root.Label
-		if label == "" {
-			label = filepath.Base(filepath.Clean(root.Path))
+		dir := filepath.Clean(root.Path)
+		name := root.Label
+		if name == "" {
+			name = filepath.Base(dir)
 		}
-		if label == "" || label == "." || label == ".." || strings.ContainsAny(label, `/\`) {
-			return nil, fmt.Errorf("unusable name %q for %q", label, root.Path)
+		if name == "." || name == ".." || strings.ContainsAny(name, `/\:`) {
+			return nil, fmt.Errorf("unusable name %q for %q", name, root.Path)
 		}
-		if _, dup := r.roots[label]; dup {
-			return nil, fmt.Errorf("two folders named %q", label)
+		if _, ok := r.dirs[name]; ok {
+			return nil, fmt.Errorf("two folders named %q", name)
 		}
-		r.labels = append(r.labels, label)
-		r.roots[label] = Root{Label: label, Path: root.Path}
-		r.fss[label] = os.DirFS(root.Path)
+		r.names = append(r.names, name)
+		r.dirs[name] = dir
 	}
 	return r, nil
 }
 
-// split is the label and the path within its folder.
-func (r *rootsFS) split(name string) (label, rest string, err error) {
+// split returns the folder of the path's top level name, and the rest of the
+// path in it.
+func (r *rootsFS) split(name string) (dir, rest string, err error) {
 	if !fs.ValidPath(name) {
 		return "", "", fs.ErrInvalid
 	}
-	label, rest, _ = strings.Cut(name, "/")
+	top, rest, _ := strings.Cut(name, "/")
+	dir, ok := r.dirs[top]
+	if !ok {
+		return "", "", fs.ErrNotExist
+	}
 	if rest == "" {
 		rest = "."
 	}
-	if _, ok := r.fss[label]; !ok {
-		return "", "", fs.ErrNotExist
-	}
-	return label, rest, nil
+	return dir, rest, nil
 }
 
-// realPath is the path on the real filesystem of a path in r.
+// realPath returns the path on the real filesystem for a path in r.
 func (r *rootsFS) realPath(name string) (string, error) {
-	label, rest, err := r.split(name)
+	dir, rest, err := r.split(name)
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(r.roots[label].Path, filepath.FromSlash(rest)), nil
+	return filepath.Join(dir, filepath.FromSlash(rest)), nil
 }
 
 func (r *rootsFS) Open(name string) (fs.File, error) {
 	if name == "." {
-		return &rootsDir{fs: r}, nil
+		return &rootsDir{r: r}, nil
 	}
-	label, rest, err := r.split(name)
+	dir, rest, err := r.split(name)
 	if err != nil {
 		return nil, &fs.PathError{Op: "open", Path: name, Err: err}
 	}
-	f, err := r.fss[label].Open(rest)
+	f, err := os.DirFS(dir).Open(rest)
 	if err != nil || rest != "." {
 		return f, err
 	}
-	return labeledDir{f, label}, nil
+	return namedDir{f, name}, nil
 }
 
-// labeledDir is a folder's top, named by its label.
-type labeledDir struct {
+// namedDir is a top level folder, which has its name in r rather than its
+// own.
+type namedDir struct {
 	fs.File
-	label string
+	name string
 }
 
-func (d labeledDir) Stat() (fs.FileInfo, error) {
+func (d namedDir) Stat() (fs.FileInfo, error) {
 	fi, err := d.File.Stat()
 	if err != nil {
 		return nil, err
 	}
-	return labeledInfo{fi, d.label}, nil
+	return namedInfo{fi, d.name}, nil
 }
 
-func (d labeledDir) ReadDir(n int) ([]fs.DirEntry, error) {
-	if rd, ok := d.File.(fs.ReadDirFile); ok {
-		return rd.ReadDir(n)
-	}
-	return nil, errors.New("not a directory")
+func (d namedDir) ReadDir(n int) ([]fs.DirEntry, error) {
+	return d.File.(fs.ReadDirFile).ReadDir(n)
 }
 
-type labeledInfo struct {
+type namedInfo struct {
 	fs.FileInfo
-	label string
+	name string
 }
 
-func (i labeledInfo) Name() string { return i.label }
+func (i namedInfo) Name() string {
+	return i.name
+}
 
-// rootsDir is the top level: a folder of the folders.
+// rootsDir is the top level. It isn't a folder on the disk, so it
+// implements what fs.FS needs of a directory itself.
 type rootsDir struct {
-	fs   *rootsFS
-	read int
+	r       *rootsFS
+	entries []fs.DirEntry
+	read    bool
 }
-
-func (d *rootsDir) Stat() (fs.FileInfo, error) { return rootsInfo{}, nil }
-func (d *rootsDir) Read([]byte) (int, error) {
-	return 0, &fs.PathError{Op: "read", Path: ".", Err: errors.New("is a directory")}
-}
-func (d *rootsDir) Close() error { return nil }
 
 func (d *rootsDir) ReadDir(n int) ([]fs.DirEntry, error) {
-	var ret []fs.DirEntry
-	for d.read < len(d.fs.labels) && (n <= 0 || len(ret) < n) {
-		label := d.fs.labels[d.read]
-		d.read++
-		fi, err := fs.Stat(d.fs, label)
-		if err != nil {
-			continue // a folder that is gone isn't listed
+	if !d.read {
+		d.read = true
+		for _, name := range d.r.names {
+			if fi, err := fs.Stat(d.r, name); err == nil {
+				d.entries = append(d.entries, fs.FileInfoToDirEntry(fi))
+			}
 		}
-		ret = append(ret, fs.FileInfoToDirEntry(fi))
 	}
-	if n > 0 && len(ret) == 0 {
+	if n <= 0 {
+		ret := d.entries
+		d.entries = nil
+		return ret, nil
+	}
+	if len(d.entries) == 0 {
 		return nil, io.EOF
 	}
+	n = min(n, len(d.entries))
+	ret := d.entries[:n]
+	d.entries = d.entries[n:]
 	return ret, nil
+}
+
+func (d *rootsDir) Stat() (fs.FileInfo, error) {
+	return rootsInfo{}, nil
+}
+
+func (d *rootsDir) Close() error {
+	return nil
+}
+
+func (d *rootsDir) Read([]byte) (int, error) {
+	return 0, &fs.PathError{Op: "read", Path: ".", Err: errors.New("is a directory")}
 }
 
 type rootsInfo struct{}
 
-func (rootsInfo) Name() string       { return "." }
-func (rootsInfo) Size() int64        { return 0 }
-func (rootsInfo) Mode() fs.FileMode  { return fs.ModeDir | 0o555 }
-func (rootsInfo) ModTime() time.Time { return time.Time{} }
-func (rootsInfo) IsDir() bool        { return true }
-func (rootsInfo) Sys() any           { return nil }
+func (rootsInfo) Name() string {
+	return "."
+}
+
+func (rootsInfo) Size() int64 {
+	return 0
+}
+
+func (rootsInfo) Mode() fs.FileMode {
+	return fs.ModeDir | 0o555
+}
+
+func (rootsInfo) ModTime() time.Time {
+	return time.Time{}
+}
+
+func (rootsInfo) IsDir() bool {
+	return true
+}
+
+func (rootsInfo) Sys() any {
+	return nil
+}
