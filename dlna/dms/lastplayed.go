@@ -6,8 +6,8 @@ import (
 	"strings"
 )
 
-// LastPlayedMark marks, in each folder, what a renderer played last in it:
-// the file, or the folder holding it (with MarkLastPlayed).
+// LastPlayedMark marks the file a renderer played last in its folder (with
+// MarkLastPlayed).
 const LastPlayedMark = "▶"
 
 // A title's leading number (an episode's: "03", "S01E03", "1x03") and the

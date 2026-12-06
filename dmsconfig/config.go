@@ -63,8 +63,9 @@ type Config struct {
 	// Positions under this many seconds remove a bookmark (stopped right at
 	// the start, or played to the end).
 	BookmarkMinSeconds int
-	// Mark, in each folder, what each renderer played last in it: the file,
-	// or the folder holding it ("03 ▶ The War"); kept with the bookmarks.
+	// What each renderer played last shown: in its folder the file marked
+	// ("03 ▶ The War"), and above, the folders holding it first (not at the
+	// top); kept with the bookmarks.
 	MarkLastPlayed bool
 	// The folder of what is kept once made: ffprobe's results (ffprobe.json,
 	// unless FFprobeCachePath is given), thumbnails, embedded subtitles of

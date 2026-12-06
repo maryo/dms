@@ -172,8 +172,8 @@ type browseClient struct {
 
 // Turns the given entry and DMS host into a UPnP object. A nil object is
 // returned if the entry is not of interest.
-// titleFor is the object's title as the renderer is shown it: marked if
-// it is what it played last in its folder (see MarkLastPlayed).
+// titleFor is the file's title as the renderer is shown it: marked if it
+// is what it played last in its folder (see MarkLastPlayed).
 func (me *contentDirectoryService) titleFor(title string, o object, client *browseClient) string {
 	if me.MarkLastPlayed && client != nil && me.Bookmarks.lastPlayed(client.device, o.Path) {
 		return markTitle(title)
@@ -208,7 +208,7 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 	}
 	if fileInfo.IsDir() {
 		obj.Class = "object.container.storageFolder"
-		obj.Title = me.titleFor(fileInfo.Name(), cdsObject, client)
+		obj.Title = fileInfo.Name()
 		childCount := me.objectChildCount(cdsObject)
 		if childCount != 0 {
 			ret = upnpav.Container{Object: obj, ChildCount: childCount}
@@ -402,8 +402,21 @@ func (me *contentDirectoryService) readContainer(
 	if err != nil {
 		return
 	}
-	if !(path.Clean(o.Path) == "." && me.roots != nil) { // the folders served keep their order
+	top := path.Clean(o.Path) == "."
+	if !(top && me.roots != nil) { // the folders served keep their order
 		sort.Sort(sfis)
+	}
+	if me.MarkLastPlayed && !top && client != nil {
+		// the folder holding what the renderer played last first (a
+		// series, a season); not at the top (the folders served, or a
+		// library's sections: Movies, TV Shows)
+		for i, fi := range sfis.fileInfoSlice {
+			if fi.IsDir() && me.Bookmarks.lastPlayed(client.device, path.Join(o.Path, fi.Name())) {
+				copy(sfis.fileInfoSlice[1:i+1], sfis.fileInfoSlice[:i])
+				sfis.fileInfoSlice[0] = fi
+				break
+			}
+		}
 	}
 	for _, fi := range sfis.fileInfoSlice {
 		child := object{path.Join(o.Path, fi.Name()), me.RootObjectPath}

@@ -2039,8 +2039,8 @@ public:
     fs->Add(arrowButtons(share, upF, downF), 0, wxLEFT, 4);
     sideButtons = {langs->addButton(), langs->removeButton(), addF, renameF, removeF};
     s->Add(fs, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
-    markLast = new wxCheckBox(share, wxID_ANY, "Mark the last played in each folder");
-    markLast->SetToolTip(U("Devices show \"03 \u25B6 The War\", or \"\u25B6 Season 1\" for the folder holding it."));
+    markLast = new wxCheckBox(share, wxID_ANY, "Show what was played last");
+    markLast->SetToolTip(U("Devices show \"03 \u25B6 The War\", and its series and season first."));
     markLast->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent &) { changed(); });
     s->Add(markLast, 0, wxLEFT | wxRIGHT | wxTOP, 10);
 

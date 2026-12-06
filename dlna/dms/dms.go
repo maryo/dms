@@ -337,8 +337,9 @@ type Server struct {
 	roots *rootsFS
 	// Where renderers stopped playing; nil: not kept.
 	Bookmarks *Bookmarks
-	// Mark, in each folder, what a renderer played last in it (its own, in
-	// Bookmarks): the file, or the folder holding it.
+	// Show what a renderer played last (its own, in Bookmarks): the file
+	// marked in its folder, the folders holding it first above (not at the
+	// top).
 	MarkLastPlayed bool
 	// The devices seen and connected, for a settings GUI; nil: not kept.
 	KnownDevices *KnownDevices
