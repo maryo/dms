@@ -315,12 +315,15 @@ positions in `BookmarksPath`:
   "Devices": {
     "uuid:0a21fe81-…": {
       "Name": "[TV]Samsung LED55",
-      "Positions": {"TV Shows/Fargo/Season 4/01.mkv": 97}
+      "Positions": {"E:\\TV Shows\\Fargo\\Season 4\\01.mkv": 97}
     }
   },
   "Addresses": {"192.168.1.13": "uuid:0a21fe81-…"}
 }
 ```
+
+Positions are kept by the files' paths on the disk, so they stay when the
+folders served are set differently.
 
 A TV may reset the position itself near the end of a video.
 

@@ -80,3 +80,49 @@ func TestDeviceID(t *testing.T) {
 		t.Errorf("unknown: %q", got)
 	}
 }
+
+func TestBookmarksByFilePath(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "bookmarks.json")
+	// As an older dms kept them, serving the TV Shows folder alone.
+	os.WriteFile(p, []byte(`{"Devices": {"tv": {
+		"Positions": {"Fargo/01.mkv": 97},
+		"LastPlayed": {".": "Fargo", "Fargo": "Fargo/01.mkv"}
+	}}}`), 0o644)
+	tvShows := filepath.Join(dir, "TV Shows")
+	b, err := LoadBookmarks(p, DefaultBookmarkMinSeconds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.useFilePaths(func(objectPath string) string {
+		return filepath.Join(tvShows, filepath.FromSlash(safeFilePath(objectPath)))
+	})
+	if got := b.Get("tv", "Fargo/01.mkv"); got != 97 {
+		t.Errorf("moved over: %d, want 97", got)
+	}
+	if data, _ := os.ReadFile(p); strings.Contains(string(data), `"Fargo/01.mkv"`) {
+		t.Errorf("not saved by file path: %s", data)
+	}
+	// Then serving more folders, TV Shows as a top level folder.
+	again, err := LoadBookmarks(p, DefaultBookmarkMinSeconds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.useFilePaths(func(objectPath string) string {
+		rest, ok := strings.CutPrefix(safeFilePath(objectPath), "TV Shows")
+		if !ok {
+			return ""
+		}
+		return filepath.Join(tvShows, filepath.FromSlash(rest))
+	})
+	if got := again.Get("tv", "TV Shows/Fargo/01.mkv"); got != 97 {
+		t.Errorf("with the folders set differently: %d, want 97", got)
+	}
+	if !again.lastPlayed("tv", "TV Shows/Fargo/01.mkv") || !again.lastPlayed("tv", "TV Shows/Fargo") {
+		t.Error("last played not kept")
+	}
+	again.Set("tv", "TV Shows/Fargo/02.mkv", 300)
+	if got := again.Get("tv", "TV Shows/Fargo/02.mkv"); got != 300 {
+		t.Errorf("a new one: %d, want 300", got)
+	}
+}

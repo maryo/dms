@@ -52,9 +52,9 @@ func (b *Bookmarks) played(device, objectPath string) {
 	}
 	changed := false
 	for p := path.Clean(objectPath); p != "." && p != "/"; p = path.Dir(p) {
-		dir := path.Dir(p)
-		if d.LastPlayed[dir] != p {
-			d.LastPlayed[dir], changed = p, true
+		dir, key := b.keyOf(path.Dir(p)), b.keyOf(p)
+		if d.LastPlayed[dir] != key {
+			d.LastPlayed[dir], changed = key, true
 		}
 	}
 	if changed {
@@ -75,5 +75,5 @@ func (b *Bookmarks) lastPlayed(device, objectPath string) bool {
 		return false
 	}
 	p := path.Clean(objectPath)
-	return d.LastPlayed[path.Dir(p)] == p
+	return d.LastPlayed[b.keyOf(path.Dir(p))] == b.keyOf(p)
 }

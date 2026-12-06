@@ -1083,6 +1083,9 @@ func (srv *Server) Init() (err error) {
 	}
 	srv.rootPath = srv.RootObjectPath
 	srv.RootObjectPath = "./"
+	srv.Bookmarks.useFilePaths(func(objectPath string) string {
+		return srv.realFilePath(safeFilePath(objectPath))
+	})
 	srv.eventingLogger = srv.Logger.With(slog.String("subsystem", "eventing"))
 	srv.eventingLogger.Debug("eventing logger initialized")
 	if err = srv.initServices(); err != nil {

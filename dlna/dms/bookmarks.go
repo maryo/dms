@@ -30,6 +30,9 @@ type Bookmarks struct {
 	minSeconds int
 	mu         sync.Mutex
 	file       bookmarksFile
+	// key is the path on the disk of an object's file, which bookmarks are
+	// kept by (see useFilePaths); nil: by the object path itself.
+	key func(objectPath string) string
 }
 
 type bookmarksFile struct {
@@ -41,10 +44,10 @@ type bookmarksFile struct {
 
 type deviceBookmarks struct {
 	Name string `json:",omitempty"` // its friendly name, for reading the file
-	// Seconds by object path.
+	// Seconds by the file's path on the disk (by object path in older files).
 	Positions map[string]int
-	// What it played last in each folder (see MarkLastPlayed): the object
-	// path of a file or folder in it, by the folder's.
+	// What it played last in each folder (see MarkLastPlayed): a file or
+	// folder in it, by the folder's; paths as in Positions.
 	LastPlayed map[string]string `json:",omitempty"`
 }
 
@@ -75,6 +78,57 @@ func LoadBookmarks(path string, minSeconds int) (*Bookmarks, error) {
 	return b, nil
 }
 
+// useFilePaths keeps the bookmarks by their files' paths on the disk, as
+// key gives them, so that they stay when the folders served are set
+// differently (and their object paths change). Those kept by object path
+// (by an older dms) are moved over, as the folders are set now.
+func (b *Bookmarks) useFilePaths(key func(objectPath string) string) {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.key = key
+	moved := false
+	move := func(k string) string {
+		if filepath.IsAbs(k) {
+			return k
+		}
+		if p := key(k); p != "" {
+			moved = true
+			return p
+		}
+		return k
+	}
+	for _, d := range b.file.Devices {
+		if d.Positions != nil {
+			positions := make(map[string]int, len(d.Positions))
+			for k, v := range d.Positions {
+				positions[move(k)] = v
+			}
+			d.Positions = positions
+		}
+		if d.LastPlayed != nil {
+			last := make(map[string]string, len(d.LastPlayed))
+			for k, v := range d.LastPlayed {
+				last[move(k)] = move(v)
+			}
+			d.LastPlayed = last
+		}
+	}
+	if moved {
+		b.save()
+	}
+}
+
+// keyOf is what the object's bookmarks are kept by.
+func (b *Bookmarks) keyOf(objectPath string) string {
+	if b.key == nil {
+		return objectPath
+	}
+	return b.key(objectPath)
+}
+
 // Get is the renderer's position in seconds; 0 for none.
 func (b *Bookmarks) Get(device, objectPath string) int {
 	if b == nil || device == "" {
@@ -83,7 +137,7 @@ func (b *Bookmarks) Get(device, objectPath string) int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if d := b.file.Devices[device]; d != nil {
-		return d.Positions[objectPath]
+		return d.Positions[b.keyOf(objectPath)]
 	}
 	return 0
 }
@@ -93,15 +147,16 @@ func (b *Bookmarks) Get(device, objectPath string) int {
 func (b *Bookmarks) Set(device, objectPath string, seconds int) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	key := b.keyOf(objectPath)
 	d := b.file.Devices[device]
 	if seconds < b.minSeconds || seconds <= 0 {
 		if d == nil {
 			return nil
 		}
-		if _, ok := d.Positions[objectPath]; !ok {
+		if _, ok := d.Positions[key]; !ok {
 			return nil
 		}
-		delete(d.Positions, objectPath)
+		delete(d.Positions, key)
 	} else {
 		if d == nil {
 			d = &deviceBookmarks{}
@@ -110,7 +165,7 @@ func (b *Bookmarks) Set(device, objectPath string, seconds int) error {
 		if d.Positions == nil {
 			d.Positions = map[string]int{}
 		}
-		d.Positions[objectPath] = seconds
+		d.Positions[key] = seconds
 	}
 	return b.save()
 }
