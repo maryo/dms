@@ -6,29 +6,31 @@ import (
 	"testing"
 )
 
-func TestMediaPaths(t *testing.T) {
+func TestFolders(t *testing.T) {
 	for _, c := range []struct {
 		json string
-		want MediaPaths
+		want Folders
 	}{
-		{`"/media"`, MediaPaths{Single: "/media"}},
-		{`[]`, MediaPaths{Roots: []Root{}}},
-		{`{}`, MediaPaths{Roots: []Root{}}},
-		{`["/tv", "/films"]`, MediaPaths{Roots: []Root{{Path: "/tv"}, {Path: "/films"}}}},
-		{`{"/tv": "Seriály", "/films": "", "/other": null, "/a": "A"}`, MediaPaths{Roots: []Root{
-			{Path: "/tv", Label: "Seriály"}, {Path: "/films"}, {Path: "/other"}, {Path: "/a", Label: "A"}}}},
+		{`null`, nil},
+		{`[]`, Folders{}},
+		{`{}`, Folders{}},
+		{`["/tv", "/films"]`, Folders{{Path: "/tv"}, {Path: "/films"}}},
+		{`{"/tv": "Seriály", "/films": "", "/other": null, "/a": "A"}`, Folders{
+			{Path: "/tv", Label: "Seriály"}, {Path: "/films"}, {Path: "/other"}, {Path: "/a", Label: "A"}}},
 	} {
-		var got struct{ Path MediaPaths }
-		if err := json.Unmarshal([]byte(`{"Path": `+c.json+`}`), &got); err != nil {
+		var got struct{ Folders Folders }
+		if err := json.Unmarshal([]byte(`{"Folders": `+c.json+`}`), &got); err != nil {
 			t.Errorf("%s: %v", c.json, err)
 			continue
 		}
-		if !reflect.DeepEqual(got.Path, c.want) {
-			t.Errorf("%s: got %+v, want %+v", c.json, got.Path, c.want)
+		if !reflect.DeepEqual(got.Folders, c.want) {
+			t.Errorf("%s: got %+v, want %+v", c.json, got.Folders, c.want)
 		}
 	}
-	var bad struct{ Path MediaPaths }
-	if err := json.Unmarshal([]byte(`{"Path": 1}`), &bad); err == nil {
-		t.Error("a number: error")
+	for _, bad := range []string{`1`, `"/media"`} {
+		var got struct{ Folders Folders }
+		if err := json.Unmarshal([]byte(`{"Folders": `+bad+`}`), &got); err == nil {
+			t.Errorf("%s: error", bad)
+		}
 	}
 }

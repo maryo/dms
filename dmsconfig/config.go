@@ -17,7 +17,8 @@ import (
 
 // Config is the config file's settings.
 type Config struct {
-	Path            MediaPaths
+	Path            string
+	Folders         Folders
 	IfName          string
 	Http            string
 	FriendlyName    string

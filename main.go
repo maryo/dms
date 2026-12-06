@@ -122,7 +122,7 @@ func main() {
 }
 
 func mainErr() error {
-	path := flag.String("path", config.Path.Single, "browse root path (several, named: the JSON config)")
+	path := flag.String("path", config.Path, "browse root path (several, named: Folders in the JSON config)")
 	ifName := flag.String("ifname", config.IfName, "specific SSDP network interface")
 	http := flag.String("http", config.Http, "http server port")
 	friendlyName := flag.String("friendlyName", config.FriendlyName, "server friendly name")
@@ -158,7 +158,7 @@ func mainErr() error {
 
 	logger := slog.Default()
 
-	config.Path.Single, _ = filepath.Abs(*path)
+	config.Path, _ = filepath.Abs(*path)
 	config.IfName = *ifName
 	config.Http = *http
 	config.FriendlyName = *friendlyName
@@ -182,15 +182,15 @@ func mainErr() error {
 	slog.SetLogLoggerLevel(config.LogLevel)
 	logger.Info("device icon sizes", "sizes", config.DeviceIconSizes)
 	logger.Info("allowed ip nets", "nets", config.AllowedIpNets)
-	if config.Path.Roots != nil {
-		for _, r := range config.Path.Roots {
+	if config.Folders != nil {
+		for _, r := range config.Folders {
 			logger.Info("serving folder", "path", r.Path, "name", r.Label)
 		}
-		if len(config.Path.Roots) == 0 {
+		if len(config.Folders) == 0 {
 			logger.Info("serving no folder")
 		}
 	} else {
-		logger.Info("serving folder", "path", config.Path.Single)
+		logger.Info("serving folder", "path", config.Path)
 	}
 	if config.AllowDynamicStreams {
 		logger.Info("dynamic streams ARE allowed")
@@ -308,8 +308,8 @@ func mainErr() error {
 			return conn
 		}(),
 		FriendlyName:        config.FriendlyName,
-		RootObjectPath:      filepath.Clean(config.Path.Single),
-		Roots:               servedRoots(config.Path.Roots),
+		RootObjectPath:      filepath.Clean(config.Path),
+		Roots:               servedRoots(config.Folders),
 		FFProbeCache:        cache,
 		LogHeaders:          config.LogHeaders,
 		NoTranscode:         config.NoTranscode,

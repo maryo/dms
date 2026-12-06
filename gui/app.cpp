@@ -983,11 +983,14 @@ struct Settings {
   bool anyNetwork = true;
   bool markLastPlayed = false;
   std::vector<std::pair<std::string, std::string>> networks; // router, name
+  bool inPath = false, inFolders = false; // where the config has the folders
   bool operator==(const Settings &o) const {
     return friendlyName == o.friendlyName && charset == o.charset && languages == o.languages && folders == o.folders &&
            anyNetwork == o.anyNetwork && networks == o.networks && markLastPlayed == o.markLastPlayed;
   }
   bool operator!=(const Settings &o) const { return !(*this == o); }
+  // One folder, unnamed: its content, as Path; else Folders.
+  bool folderAsPath() const { return folders.size() == 1 && folders[0].second.empty(); }
 };
 
 // A device's own settings: a profile for it alone (Uuid, else Ip).
@@ -1762,10 +1765,12 @@ class Frame : public wxFrame {
       Settings s;
       s.friendlyName = c["FriendlyName"].str();
       s.charset = c["SubtitleFallbackCharset"].str();
-      const Json &path = c["Path"];
-      if (path.type == Json::String) s.folders.emplace_back(path.s, "");
-      for (auto &f : path.items) s.folders.emplace_back(f.str(), "");
-      for (auto &m : path.members) s.folders.emplace_back(m.first, m.second.str());
+      const Json &path = c["Path"], &folders = c["Folders"];
+      s.inPath = path.type != Json::Null;
+      s.inFolders = folders.type != Json::Null;
+      if (!s.inFolders && path.type == Json::String) s.folders.emplace_back(path.s, "");
+      for (auto &f : folders.items) s.folders.emplace_back(f.str(), "");
+      for (auto &m : folders.members) s.folders.emplace_back(m.first, m.second.str());
       // unnamed ones named as the system shows them, if the computer is
       // on them
       bool present = false;
@@ -1833,12 +1838,15 @@ class Frame : public wxFrame {
     setOrUnset("FriendlyName", saved.friendlyName, s.friendlyName);
     setOrUnset("SubtitleFallbackCharset", saved.charset, s.charset);
     if (s.folders != saved.folders) {
-      // one folder: its content; several: side by side; named: folder: name
+      // one folder: its content (Path); several, side by side, or named:
+      // Folders, a list or folder: name
       bool named = false;
       for (auto &f : s.folders) named = named || !f.second.empty();
       std::string v;
-      if (s.folders.size() == 1 && !named) v = jsonString(s.folders[0].first);
-      else if (!named) {
+      if (s.folderAsPath()) {
+        cmds.push_back({"config", "set", "Path", U(jsonString(s.folders[0].first).c_str())});
+        if (saved.inFolders) cmds.push_back({"config", "unset", "Folders"});
+      } else if (!named) {
         for (auto &f : s.folders) v += (v.empty() ? "[" : ", ") + jsonString(f.first);
         v += "]";
       } else {
@@ -1846,7 +1854,10 @@ class Frame : public wxFrame {
         v += "}";
       }
       if (s.folders.empty()) v = "[]"; // none shared
-      cmds.push_back({"config", "set", "Path", U(v.c_str())});
+      if (!v.empty()) {
+        cmds.push_back({"config", "set", "Folders", U(v.c_str())});
+        if (saved.inPath) cmds.push_back({"config", "unset", "Path"});
+      }
     }
     if (s.markLastPlayed != saved.markLastPlayed) {
       if (s.markLastPlayed) cmds.push_back({"config", "set", "MarkLastPlayed", "true"});
@@ -1873,7 +1884,7 @@ class Frame : public wxFrame {
   // defaults, no folder shared yet, dms's data beside it.
   std::vector<std::vector<wxString>> newConfigCommands(const Settings &s) const {
     auto cmds = saveCommands(s, Settings());
-    if (s.folders.empty()) cmds.push_back({"config", "set", "Path", "[]"});
+    if (s.folders.empty()) cmds.push_back({"config", "set", "Folders", "[]"});
     cmds.push_back({"config", "set", "DataPath", "\".\""});
     return cmds;
   }
@@ -1903,7 +1914,8 @@ class Frame : public wxFrame {
 
   // Saves the settings; false: not saved.
   bool save() {
-    auto cmds = wxFileExists(configFile) ? saveCommands(current(), saved) : newConfigCommands(current());
+    bool fresh = !wxFileExists(configFile);
+    auto cmds = fresh ? newConfigCommands(current()) : saveCommands(current(), saved);
     if (!cmds.empty()) {
       LibResult r = applyToConfig(changesOf(cmds));
       if (!r.ok) {
@@ -1913,7 +1925,14 @@ class Frame : public wxFrame {
         return false;
       }
     }
+    Settings was = saved;
     saved = current();
+    saved.inPath = was.inPath;
+    saved.inFolders = was.inFolders;
+    if (fresh || saved.folders != was.folders) {
+      saved.inPath = saved.folderAsPath();
+      saved.inFolders = !saved.inPath;
+    }
     devEdits.clear();
     changed();
     if (closeAfterSave) {

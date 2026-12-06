@@ -34,8 +34,9 @@ the settings and dms's data stay in that folder (portable).
 
 What to serve:
 
-- `Path`: the folder served. Several folders can be served side by side, as
-  top-level folders: a list (`["E:\\TV Shows", "E:\\Movies"]`, named as they
+- `Path`: the folder served; its content is shown at the top level.
+- `Folders`: several folders served side by side instead, each shown as a
+  top-level folder: a list (`["E:\\TV Shows", "E:\\Movies"]`, named as they
   are), or an object of folder and name, in its order
   (`{"/srv/tv": "TV", "/srv/films": ""}`, an empty name: as the folder is
   named). An empty list (`[]`) serves nothing.
@@ -396,7 +397,7 @@ A minimal config:
 
 ```jsonc
 {
-  "Path": ["D:\\Videos", "E:\\Films"],
+  "Folders": ["D:\\Videos", "E:\\Films"],
   "FriendlyName": "Home",
   "SubtitleFallbackCharset": "windows-1250",
   "Profiles": {

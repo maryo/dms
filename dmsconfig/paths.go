@@ -13,37 +13,31 @@ type Root struct {
 	Path  string
 }
 
-// MediaPaths is the config's Path: a folder whose content is served, or
-// folders served side by side as top level folders: a list (named as they
-// are) or an object of folder: name, in its order (an empty name: as the
-// folder is named). An empty list or object serves nothing (Roots empty,
-// not nil).
-type MediaPaths struct {
-	Single string
-	Roots  []Root
-}
+// Folders is the config's Folders: folders served side by side as top
+// level folders, a list (named as they are) or an object of folder: name,
+// in its order (an empty name: as the folder is named). An empty list or
+// object serves nothing (empty, not nil); without it, Path is served.
+type Folders []Root
 
-func (m *MediaPaths) UnmarshalJSON(b []byte) error {
-	*m = MediaPaths{}
+func (f *Folders) UnmarshalJSON(b []byte) error {
+	*f = nil
 	b = bytes.TrimSpace(b)
 	switch {
 	case bytes.HasPrefix(b, []byte("null")):
 		return nil
-	case bytes.HasPrefix(b, []byte(`"`)):
-		return json.Unmarshal(b, &m.Single)
 	case bytes.HasPrefix(b, []byte("[")):
 		var paths []string
 		if err := json.Unmarshal(b, &paths); err != nil {
 			return err
 		}
-		m.Roots = []Root{}
+		*f = Folders{}
 		for _, p := range paths {
-			m.Roots = append(m.Roots, Root{Path: p})
+			*f = append(*f, Root{Path: p})
 		}
 		return nil
 	case bytes.HasPrefix(b, []byte("{")):
 		// a map would lose the order
-		m.Roots = []Root{}
+		*f = Folders{}
 		d := json.NewDecoder(bytes.NewReader(b))
 		d.Token() // {
 		for d.More() {
@@ -53,15 +47,15 @@ func (m *MediaPaths) UnmarshalJSON(b []byte) error {
 			}
 			var label *string
 			if err := d.Decode(&label); err != nil {
-				return fmt.Errorf("Path %q: %w", t, err)
+				return fmt.Errorf("Folders %q: %w", t, err)
 			}
 			r := Root{Path: t.(string)}
 			if label != nil {
 				r.Label = *label
 			}
-			m.Roots = append(m.Roots, r)
+			*f = append(*f, r)
 		}
 		return nil
 	}
-	return fmt.Errorf("Path: a folder, a list of folders or an object of folder: name")
+	return fmt.Errorf("Folders: a list of folders or an object of folder: name")
 }
