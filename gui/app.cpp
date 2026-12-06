@@ -2113,12 +2113,16 @@ public:
     nb->AddPage(share, "Sharing");
 
     addF->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
-      wxDirDialog d(this, "A folder to share", "", wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
+      wxDirDialog d(this, "Folders to share", "", wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST | wxDD_MULTIPLE);
       if (d.ShowModal() != wxID_OK) return;
-      wxVector<wxVariant> row;
-      row.push_back(wxVariant(d.GetPath()));
-      row.push_back(wxVariant(wxString()));
-      folders->AppendItem(row);
+      wxArrayString paths;
+      d.GetPaths(paths);
+      for (auto &p : paths) {
+        wxVector<wxVariant> row;
+        row.push_back(wxVariant(p));
+        row.push_back(wxVariant(wxString()));
+        folders->AppendItem(row);
+      }
       changed();
     });
     renameF->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
