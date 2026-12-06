@@ -48,8 +48,8 @@ What to serve:
 
 The server:
 
-- `FriendlyName`: the name renderers show (default: dms, the user's and the
-  computer's name).
+- `FriendlyName`: the name renderers show (default: dms on the computer's
+  name, such as `dms on DESKTOP-1`).
 - `Http`: the address to listen on (default `:1338`).
 - `IfName`: the only network interface to announce on.
 - `AllowedIps`: clients allowed, comma-separated IPs and CIDR ranges.

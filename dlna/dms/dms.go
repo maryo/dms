@@ -15,7 +15,6 @@ import (
 	"net/http/pprof"
 	"net/url"
 	"os"
-	"os/user"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -558,32 +557,18 @@ func init() {
 	startTime = time.Now()
 }
 
-// DefaultFriendlyName is the name devices show when none is given: dms,
-// the user's name and the computer's.
+// DefaultFriendlyName is the name devices show when none is given: dms on
+// the computer's name. Not the user's: as a service dms runs as a system
+// account (on Windows "NT AUTHORITY\LOCAL SERVICE").
 func DefaultFriendlyName() string { return getDefaultFriendlyName() }
 
 func getDefaultFriendlyName() string {
-	return fmt.Sprintf("%s: %s on %s",
-		rootDeviceModelName,
-		func() string {
-			user, err := user.Current()
-			if err != nil {
-				slog.Error("getDefaultFriendlyName could not get username", "error", err)
-				panic(err)
-			}
-			if user.Name == "" {
-				return user.Username // no full name
-			}
-			return user.Name
-		}(),
-		func() string {
-			name, err := os.Hostname()
-			if err != nil {
-				slog.Error("getDefaultFriendlyName could not get hostname", "error", err)
-				panic(err)
-			}
-			return name
-		}())
+	name, err := os.Hostname()
+	if err != nil {
+		slog.Error("getDefaultFriendlyName could not get hostname", "error", err)
+		panic(err)
+	}
+	return userAgentProduct + " on " + name
 }
 
 func xmlMarshalOrPanic(value interface{}) []byte {

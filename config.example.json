@@ -7,7 +7,7 @@
   // folders served side by side, or folders with names: {"folder": "name"}.
   // "Path": ".",
 
-  // The name TVs show (default: dms, your name and the computer's).
+  // The name TVs show (default: dms on the computer's name).
   // "FriendlyName": "",
 
   // Leave out hidden or unreadable files and folders, and folders of these
