@@ -73,7 +73,13 @@ func (r *rootsFS) realPath(name string) (string, error) {
 
 func (r *rootsFS) Open(name string) (fs.File, error) {
 	if name == "." {
-		return &rootsDir{r: r}, nil
+		d := &rootsDir{}
+		for _, name := range r.names {
+			if fi, err := fs.Stat(r, name); err == nil {
+				d.entries = append(d.entries, fs.FileInfoToDirEntry(fi))
+			}
+		}
+		return d, nil
 	}
 	dir, rest, err := r.split(name)
 	if err != nil {
@@ -117,20 +123,10 @@ func (i namedInfo) Name() string {
 // rootsDir is the top level. It isn't a folder on the disk, so it
 // implements what fs.FS needs of a directory itself.
 type rootsDir struct {
-	r       *rootsFS
 	entries []fs.DirEntry
-	read    bool
 }
 
 func (d *rootsDir) ReadDir(n int) ([]fs.DirEntry, error) {
-	if !d.read {
-		d.read = true
-		for _, name := range d.r.names {
-			if fi, err := fs.Stat(d.r, name); err == nil {
-				d.entries = append(d.entries, fs.FileInfoToDirEntry(fi))
-			}
-		}
-	}
 	if n <= 0 {
 		ret := d.entries
 		d.entries = nil

@@ -1071,15 +1071,16 @@ func (s *Server) initServices() (err error) {
 }
 
 func (srv *Server) Init() (err error) {
-	if srv.FS == nil && srv.Roots != nil {
-		if srv.roots, err = newRootsFS(srv.Roots); err != nil {
-			return
-		}
-		srv.FS = srv.roots
-	}
 	if srv.FS == nil {
-		fsys := os.DirFS(srv.RootObjectPath)
-		srv.FS = fsys
+		if srv.Roots != nil {
+			if srv.roots, err = newRootsFS(srv.Roots); err != nil {
+				return
+			}
+			srv.FS = srv.roots
+		} else {
+			fsys := os.DirFS(srv.RootObjectPath)
+			srv.FS = fsys
+		}
 	}
 	srv.rootPath = srv.RootObjectPath
 	srv.RootObjectPath = "./"
