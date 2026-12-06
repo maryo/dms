@@ -2060,9 +2060,9 @@ public:
     nets = table(share, wxDV_SINGLE, wxSize(-1, -1));
     nets->AppendTextColumn("Network", wxDATAVIEW_CELL_EDITABLE, 280);
     nets->AppendTextColumn("Router", wxDATAVIEW_CELL_INERT, 180);
-    nets->SetToolTip("The networks dms serves on, told by their routers; elsewhere, as in a café, devices\n"
-                     "don't see it. Networks without a router (VPNs) are served still. Double-click or F2\n"
-                     "to rename one, Delete to remove it.");
+    nets->SetToolTip(U("The networks dms serves on, told by their routers; elsewhere, as in a café, devices\n"
+                       "don't see it. Networks without a router (VPNs) are served still. Double-click or F2\n"
+                       "to rename one, Delete to remove it."));
     nets->SetMinSize(wxSize(-1, nets->GetCharHeight() * 2 + 3 * (nets->GetCharHeight() + nets->FromDIP(8))));
     nl->Add(nets, 1, wxEXPAND | wxALL, edge(share));
     ns->Add(nl, 1, wxEXPAND);
@@ -2075,7 +2075,7 @@ public:
     ns->AddSpacer(4 + std::max(upF->GetBestSize().x, upF->GetMinSize().x));
     s->Add(ns, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
     anyNet = new wxCheckBox(share, wxID_ANY, "Serve on any network");
-    anyNet->SetToolTip("Not only on the networks above: elsewhere too, as in a café, devices see dms.");
+    anyNet->SetToolTip(U("Not only on the networks above: elsewhere too, as in a café, devices see dms."));
     s->Add(anyNet, 0, wxALL, 10);
     sideButtons.push_back(removeNet);
     share->SetSizer(s);
