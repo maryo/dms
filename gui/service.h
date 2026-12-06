@@ -514,6 +514,9 @@ static std::string uninstall(bool firewallToo) {
 // profiles]; its exit code 0 when done, else the error in the file.
 static int elevated(int argc, wxChar **argv) {
   if (argc < 5) return 1;
+  // given the foreground by UAC: the window asking may take it back (a
+  // window it shows then comes to the front, not behind others)
+  AllowSetForegroundWindow(ASFW_ANY);
   serviceName() = argv[2];
   wxString action = argv[3], errFile = argv[4];
   std::string err;

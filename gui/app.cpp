@@ -1269,8 +1269,10 @@ class Frame : public wxFrame {
       if (err.empty() && thenWindow && self->fw.allowed && (current & service::fwPublic) &&
           !(self->fw.allowed & service::fwPublic))
         self->CallAfter([self] {
-        if (self) self->firewallDialog();
-      });
+          if (!self) return;
+          self->Raise(); // to the front again after UAC, the window over it
+          self->firewallDialog();
+        });
     });
   }
 #else
