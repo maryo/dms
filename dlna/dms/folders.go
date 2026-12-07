@@ -11,12 +11,10 @@ import (
 	"time"
 )
 
-// foldersFS serves several folders side by side, each as a top level folder
-// under its name. It maps the names to the folders.
+// foldersFS serves several folders side by side. It maps their names to
+// them.
 type foldersFS map[string]string
 
-// newFoldersFS takes the folders and their names, an empty name for the
-// folder's own.
 func newFoldersFS(folders map[string]string) (foldersFS, error) {
 	r := make(foldersFS)
 	for dir, name := range folders {
@@ -35,8 +33,6 @@ func newFoldersFS(folders map[string]string) (foldersFS, error) {
 	return r, nil
 }
 
-// split returns the folder of the path's top level folder, and the rest of
-// the path in it.
 func (r foldersFS) split(name string) (dir, rest string, err error) {
 	if !fs.ValidPath(name) {
 		return "", "", fs.ErrInvalid
@@ -52,7 +48,6 @@ func (r foldersFS) split(name string) (dir, rest string, err error) {
 	return dir, rest, nil
 }
 
-// realPath returns the path on the real filesystem for a path in r.
 func (r foldersFS) realPath(name string) (string, error) {
 	dir, rest, err := r.split(name)
 	if err != nil {
@@ -90,8 +85,7 @@ func (r foldersFS) Open(name string) (fs.File, error) {
 	return namedDir{f.(fs.ReadDirFile), name}, nil
 }
 
-// namedDir is a top level folder, which has its name in r rather than its
-// own.
+// namedDir gives a top level folder its name in r.
 type namedDir struct {
 	fs.ReadDirFile
 	name string
@@ -114,8 +108,7 @@ func (i namedInfo) Name() string {
 	return i.name
 }
 
-// virtualRoot is the top level. It isn't a folder on the disk, so it
-// implements what fs.FS needs of a directory itself.
+// virtualRoot is the top level, which isn't a folder on the disk.
 type virtualRoot struct {
 	entries []fs.DirEntry
 }
