@@ -11,14 +11,14 @@ import (
 	"time"
 )
 
-// rootsFS serves several folders side by side, each as a top level folder
+// foldersFS serves several folders side by side, each as a top level folder
 // under its name. It maps the names to the folders.
-type rootsFS map[string]string
+type foldersFS map[string]string
 
-// newRootsFS takes the folders and their names, an empty name for the
+// newFoldersFS takes the folders and their names, an empty name for the
 // folder's own.
-func newRootsFS(folders map[string]string) (rootsFS, error) {
-	r := make(rootsFS)
+func newFoldersFS(folders map[string]string) (foldersFS, error) {
+	r := make(foldersFS)
 	for dir, name := range folders {
 		dir = filepath.Clean(dir)
 		if name == "" {
@@ -37,7 +37,7 @@ func newRootsFS(folders map[string]string) (rootsFS, error) {
 
 // split returns the folder of the path's top level folder, and the rest of
 // the path in it.
-func (r rootsFS) split(name string) (dir, rest string, err error) {
+func (r foldersFS) split(name string) (dir, rest string, err error) {
 	if !fs.ValidPath(name) {
 		return "", "", fs.ErrInvalid
 	}
@@ -53,7 +53,7 @@ func (r rootsFS) split(name string) (dir, rest string, err error) {
 }
 
 // realPath returns the path on the real filesystem for a path in r.
-func (r rootsFS) realPath(name string) (string, error) {
+func (r foldersFS) realPath(name string) (string, error) {
 	dir, rest, err := r.split(name)
 	if err != nil {
 		return "", err
@@ -61,9 +61,9 @@ func (r rootsFS) realPath(name string) (string, error) {
 	return filepath.Join(dir, filepath.FromSlash(rest)), nil
 }
 
-func (r rootsFS) Open(name string) (fs.File, error) {
+func (r foldersFS) Open(name string) (fs.File, error) {
 	if name == "." {
-		d := &rootsDir{}
+		d := &virtualRoot{}
 		for name := range r {
 			if fi, err := fs.Stat(r, name); err == nil {
 				d.entries = append(d.entries, fs.FileInfoToDirEntry(fi))
@@ -114,13 +114,13 @@ func (i namedInfo) Name() string {
 	return i.name
 }
 
-// rootsDir is the top level. It isn't a folder on the disk, so it
+// virtualRoot is the top level. It isn't a folder on the disk, so it
 // implements what fs.FS needs of a directory itself.
-type rootsDir struct {
+type virtualRoot struct {
 	entries []fs.DirEntry
 }
 
-func (d *rootsDir) ReadDir(n int) ([]fs.DirEntry, error) {
+func (d *virtualRoot) ReadDir(n int) ([]fs.DirEntry, error) {
 	if n <= 0 {
 		ret := d.entries
 		d.entries = nil
@@ -135,40 +135,40 @@ func (d *rootsDir) ReadDir(n int) ([]fs.DirEntry, error) {
 	return ret, nil
 }
 
-func (d *rootsDir) Stat() (fs.FileInfo, error) {
-	return rootsInfo{}, nil
+func (d *virtualRoot) Stat() (fs.FileInfo, error) {
+	return virtualRootInfo{}, nil
 }
 
-func (d *rootsDir) Close() error {
+func (d *virtualRoot) Close() error {
 	return nil
 }
 
-func (d *rootsDir) Read([]byte) (int, error) {
+func (d *virtualRoot) Read([]byte) (int, error) {
 	return 0, &fs.PathError{Op: "read", Path: ".", Err: errors.New("is a directory")}
 }
 
-type rootsInfo struct{}
+type virtualRootInfo struct{}
 
-func (rootsInfo) Name() string {
+func (virtualRootInfo) Name() string {
 	return "."
 }
 
-func (rootsInfo) Size() int64 {
+func (virtualRootInfo) Size() int64 {
 	return 0
 }
 
-func (rootsInfo) Mode() fs.FileMode {
+func (virtualRootInfo) Mode() fs.FileMode {
 	return fs.ModeDir | 0o555
 }
 
-func (rootsInfo) ModTime() time.Time {
+func (virtualRootInfo) ModTime() time.Time {
 	return time.Time{}
 }
 
-func (rootsInfo) IsDir() bool {
+func (virtualRootInfo) IsDir() bool {
 	return true
 }
 
-func (rootsInfo) Sys() any {
+func (virtualRootInfo) Sys() any {
 	return nil
 }

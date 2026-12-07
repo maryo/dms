@@ -7,7 +7,7 @@ import (
 	"testing/fstest"
 )
 
-func TestRootsFS(t *testing.T) {
+func TestFoldersFS(t *testing.T) {
 	dir := t.TempDir()
 	music := filepath.Join(dir, "music")
 	videos := filepath.Join(dir, "a", "videos")
@@ -19,7 +19,7 @@ func TestRootsFS(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	r, err := newRootsFS(map[string]string{music: "audio", videos: ""})
+	r, err := newFoldersFS(map[string]string{music: "audio", videos: ""})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestRootsFS(t *testing.T) {
 	if _, err := r.Open("other/x"); err == nil {
 		t.Error("expected an error for an unknown folder")
 	}
-	if _, err := newRootsFS(map[string]string{music: "", videos: "music"}); err == nil {
+	if _, err := newFoldersFS(map[string]string{music: "", videos: "music"}); err == nil {
 		t.Error("expected an error for two folders named music")
 	}
 }

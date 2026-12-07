@@ -335,7 +335,6 @@ type Server struct {
 	// (empty: the folder's own), instead of RootObjectPath's content; empty
 	// (not nil): none.
 	Folders map[string]string
-	roots   rootsFS
 	// Where renderers stopped playing; nil: not kept.
 	Bookmarks *Bookmarks
 	// Show what a renderer played last (its own, in Bookmarks): the file
@@ -762,8 +761,8 @@ func (s *Server) filePath(_path string) string {
 // realFilePath returns the path on the real filesystem for a path returned by
 // filePath, for external tools that don't read through Server.FS.
 func (s *Server) realFilePath(fsPath string) string {
-	if s.roots != nil {
-		p, err := s.roots.realPath(fsPath)
+	if f, ok := s.FS.(foldersFS); ok {
+		p, err := f.realPath(fsPath)
 		if err != nil {
 			return "" // nothing there
 		}
@@ -1074,10 +1073,9 @@ func (s *Server) initServices() (err error) {
 func (srv *Server) Init() (err error) {
 	if srv.FS == nil {
 		if srv.Folders != nil {
-			if srv.roots, err = newRootsFS(srv.Folders); err != nil {
+			if srv.FS, err = newFoldersFS(srv.Folders); err != nil {
 				return
 			}
-			srv.FS = srv.roots
 		} else {
 			fsys := os.DirFS(srv.RootObjectPath)
 			srv.FS = fsys
