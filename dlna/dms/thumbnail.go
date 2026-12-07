@@ -68,9 +68,8 @@ func (me *Server) serveIcon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "image/"+format)
-	// DLNA's headers for images, as Jellyfin gives them (an older Samsung
-	// TV stretched thumbnails to its tiles without them): the transfer mode
-	// asked echoed, and the content features when asked
+	// DLNA's headers for images, as MiniDLNA and Jellyfin give them: the
+	// transfer mode asked echoed, and the content features when asked
 	if tm := r.Header.Get(dlna.TransferModeDomain); tm != "" {
 		w.Header().Set(dlna.TransferModeDomain, tm)
 	}
