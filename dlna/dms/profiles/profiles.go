@@ -63,6 +63,10 @@ type Profile struct {
 	// (<i>, <font ...>, {\an8}): for renderers that show it as text, or
 	// show none of it anyway.
 	PlainSubtitles bool `json:",omitempty"`
+	// The line break of text subtitles in videos (Matroska files), for
+	// renderers that take only that one: "cr" or "lf"; empty to keep them as
+	// they are.
+	EmbeddedSubtitleLineBreak string `json:",omitempty"`
 	// The character set subtitle files are sent in (e.g. "windows-1250"),
 	// for renderers that don't take UTF-8: when all of the text fits in
 	// it, else UTF-8 (rather than characters lost). UTF-8 when empty.
@@ -248,6 +252,17 @@ func (p *Profile) specificity(userAgent string, devices []DeviceDescription) int
 	return 0
 }
 
+// LineBreak is EmbeddedSubtitleLineBreak's line break; nil for none.
+func (p *Profile) LineBreak() []byte {
+	switch strings.ToLower(p.EmbeddedSubtitleLineBreak) {
+	case "cr":
+		return []byte("\r")
+	case "lf":
+		return []byte("\n")
+	}
+	return nil
+}
+
 func (p *Profile) validate() error {
 	var errs []error
 	switch p.TranscodeFormat() {
@@ -264,6 +279,9 @@ func (p *Profile) validate() error {
 		if slices.Contains(f.Containers, "*") {
 			errs = append(errs, fmt.Errorf("Supported[%d]: Containers \"*\": leave Containers out for any", i))
 		}
+	}
+	if p.LineBreak() == nil && p.EmbeddedSubtitleLineBreak != "" {
+		errs = append(errs, fmt.Errorf("EmbeddedSubtitleLineBreak %q: not \"cr\" or \"lf\"", p.EmbeddedSubtitleLineBreak))
 	}
 	if p.PreferredSubtitleCharset != "" {
 		if _, err := htmlindex.Get(p.PreferredSubtitleCharset); err != nil {

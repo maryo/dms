@@ -10,11 +10,11 @@ import (
 	"github.com/anacrolix/dms/srt"
 )
 
-// A text subtitle block is found by markup in its text (as srt.Plain
-// takes it out), then its header before it: a
+// A text subtitle block is found by what is to change in its text (markup
+// as srt.Plain takes it out, line breaks), then its header before it: a
 // Block of a text track in a BlockGroup, not laced, whose frame holds the
 // mark (see frameAt). The block is changed in place, so that the file keeps its size:
-// its frame without the markup, the block that much shorter and an EBML
+// its frame changed, the block that much shorter and an EBML
 // Void element after it, in the room left. If there is too little room for
 // one (a byte), the lines are padded with spaces instead, on both sides,
 // so that they stay centred. Anything that doesn't fit is left as it is:
@@ -40,8 +40,8 @@ type textTrack struct {
 }
 
 // textTracks are the file's text subtitle tracks that can be changed, by
-// their numbers.
-func textTracks(t *Tracks) map[uint64]textTrack {
+// their numbers; ASS ones only if ass (their line breaks are their own).
+func textTracks(t *Tracks, ass bool) map[uint64]textTrack {
 	m := map[uint64]textTrack{}
 	for _, e := range t.Entries {
 		if e.Track.Type != "subtitle" || e.Encoded || e.Number == 0 {
@@ -51,24 +51,33 @@ func textTracks(t *Tracks) map[uint64]textTrack {
 		case "S_TEXT/UTF8":
 			m[e.Number] = textTrack{stripped: e.Stripped}
 		case "S_TEXT/ASS", "S_TEXT/SSA":
+			if !ass {
+				continue
+			}
 			m[e.Number] = textTrack{ass: true, stripped: e.Stripped}
 		}
 	}
 	return m
 }
 
-// PlainText reads a Matroska file with its text subtitles without markup.
-type PlainText struct {
+// Subtitles reads a Matroska file with its text subtitles changed: without
+// markup, with other line breaks.
+type Subtitles struct {
 	r      io.ReadSeeker
 	tracks map[uint64]textTrack
+	plain  bool
+	eol    []byte // the line break; nil as they are
 	size   int64
 	pos    int64
 	at     int64  // where buf is in the file
 	buf    []byte // read and changed
 }
 
-func newPlainText(r io.ReadSeeker, t *Tracks) (*PlainText, bool, error) {
-	tracks := textTracks(t)
+func newSubtitles(r io.ReadSeeker, t *Tracks, plain bool, eol []byte) (*Subtitles, bool, error) {
+	if !plain && eol == nil {
+		return nil, false, nil
+	}
+	tracks := textTracks(t, plain)
 	if len(tracks) == 0 {
 		return nil, false, nil
 	}
@@ -76,10 +85,10 @@ func newPlainText(r io.ReadSeeker, t *Tracks) (*PlainText, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	return &PlainText{r: r, tracks: tracks, size: size}, true, nil
+	return &Subtitles{r: r, tracks: tracks, plain: plain, eol: eol, size: size}, true, nil
 }
 
-func (p *PlainText) Read(b []byte) (int, error) {
+func (p *Subtitles) Read(b []byte) (int, error) {
 	if p.pos >= p.size {
 		return 0, io.EOF
 	}
@@ -95,7 +104,7 @@ func (p *PlainText) Read(b []byte) (int, error) {
 
 // load reads a chunk from start, with enough around it to see whole
 // blocks, and changes it.
-func (p *PlainText) load(start int64) error {
+func (p *Subtitles) load(start int64) error {
 	end := min(start+chunk, p.size)
 	from := max(start-margin, 0)
 	to := min(end+margin, p.size)
@@ -111,31 +120,33 @@ func (p *PlainText) load(start int64) error {
 	return nil
 }
 
-// mark says whether b[i:] starts as markup may: "{\", or "<" and what
-// tags start with.
-func mark(b []byte, i int) bool {
+// mark says whether b[i:] starts with what may change: markup ("{\", or
+// "<" and what tags start with), a line break.
+func (p *Subtitles) mark(b []byte, i int) bool {
 	if i+1 >= len(b) {
 		return false
 	}
 	switch next := b[i+1]; b[i] {
 	case '{':
-		return next == '\\'
+		return p.plain && next == '\\'
 	case '<':
-		return next == '/' || bytes.IndexByte([]byte("ibusfrcvIBUSFRCV"), next) >= 0
+		return p.plain && (next == '/' || bytes.IndexByte([]byte("ibusfrcvIBUSFRCV"), next) >= 0)
+	case '\r', '\n':
+		return p.eol != nil
 	}
 	return false
 }
 
-// change takes the markup out of the text subtitle frames in b.
-func (p *PlainText) change(b []byte) {
+// change changes the text subtitle frames in b.
+func (p *Subtitles) change(b []byte) {
 	done := 0 // changed up to here
 	for {
-		i := bytes.IndexAny(b[done:], "{<")
+		i := bytes.IndexAny(b[done:], "{<\r\n")
 		if i < 0 {
 			return
 		}
 		m := done + i
-		if !mark(b, m) {
+		if !p.mark(b, m) {
 			done = m + 1
 			continue
 		}
@@ -145,7 +156,7 @@ func (p *PlainText) change(b []byte) {
 			continue
 		}
 		frame := append(append([]byte(nil), track.stripped...), b[start:end]...)
-		plain := plainFrame(frame, track.ass, shorter)
+		plain := p.frame(frame, track.ass, shorter)
 		// the stripped start can't change
 		if k := len(frame) - len(plain); plain != nil && k >= 2 && voids && bytes.HasPrefix(plain, track.stripped) {
 			void, err := voidElement(int64(k))
@@ -156,9 +167,9 @@ func (p *PlainText) change(b []byte) {
 				continue
 			}
 		}
-		plain = plainFrame(frame, track.ass, centred)
+		plain = p.frame(frame, track.ass, centred)
 		if !bytes.HasPrefix(plain, track.stripped) {
-			plain = plainFrame(frame, track.ass, padded)
+			plain = p.frame(frame, track.ass, padded)
 		}
 		if plain != nil && bytes.HasPrefix(plain, track.stripped) {
 			copy(b[start:end], plain[len(track.stripped):])
@@ -173,7 +184,7 @@ func (p *PlainText) change(b []byte) {
 // their durations) that is all there, the group's other elements after it
 // to its end, and a frame of text: random bytes of a video hardly ever look
 // so.
-func (p *PlainText) frameAt(b []byte, m int) (h, n, start, end int, track textTrack, ok bool) {
+func (p *Subtitles) frameAt(b []byte, m int) (h, n, start, end int, track textTrack, ok bool) {
 	for h = m - 1; h >= 0 && h >= m-maxFrame-24; h-- {
 		if b[h] != idBlock {
 			continue
@@ -279,11 +290,11 @@ const (
 // them; else their lines are padded.
 var voids = true
 
-// plainFrame is the subtitle frame without markup, made up for as fill
-// says; nil if nothing changes. ASS frames keep the fields before their
-// text, and lose only their override blocks ({\an8}, {\i1}) and comments:
-// their line breaks (\N) and hard spaces (\h) are as ASS has them.
-func plainFrame(frame []byte, ass bool, fill int) []byte {
+// frame is the subtitle frame changed, made up for as fill says; nil if
+// nothing changes. ASS frames keep the fields before their text, and lose
+// only their override blocks ({\an8}, {\i1}) and comments: their line
+// breaks (\N) and hard spaces (\h) are as ASS has them.
+func (p *Subtitles) frame(frame []byte, ass bool, fill int) []byte {
 	head, text := []byte(nil), frame
 	if ass {
 		// ReadOrder, Layer, Style, Name, MarginL, MarginR, MarginV, Effect,
@@ -299,21 +310,22 @@ func plainFrame(frame []byte, ass bool, fill int) []byte {
 		head, text = frame[:i], frame[i:]
 	}
 	var out []byte
-	sep := []byte("\n")
-	if ass {
-		sep = []byte(`\N`)
-	}
-	for _, line := range bytes.SplitAfter(text, sep) {
-		body := bytes.TrimSuffix(line, sep)
-		if !ass {
-			body = bytes.TrimRight(body, "\r")
+	for _, line := range lines(text, ass) {
+		body, eol := line[0], line[1]
+		plain := body
+		if p.plain {
+			plain = srt.Plain(body)
+			if ass {
+				plain = assOverride.ReplaceAll(body, nil)
+			}
 		}
-		eol := line[len(body):]
-		plain := srt.Plain(body)
-		if ass {
-			plain = assOverride.ReplaceAll(body, nil)
+		if p.eol != nil && len(eol) > 0 && !ass {
+			eol = p.eol
 		}
-		pad, left := len(body)-len(plain), 0
+		pad, left := len(line[0])+len(line[1])-len(plain)-len(eol), 0
+		if pad < 0 {
+			return nil // no room
+		}
 		switch fill {
 		case shorter:
 			pad = 0
@@ -332,7 +344,32 @@ func plainFrame(frame []byte, ass bool, fill int) []byte {
 	return out
 }
 
-func (p *PlainText) Seek(offset int64, whence int) (int64, error) {
+// lines are the text's lines and their line breaks: srt's "\r\n", "\n"
+// or "\r"; ASS's "\N".
+func lines(text []byte, ass bool) [][2][]byte {
+	var ret [][2][]byte
+	for len(text) > 0 {
+		i, n := -1, 0
+		if ass {
+			if i = bytes.Index(text, []byte(`\N`)); i >= 0 {
+				n = 2
+			}
+		} else if i = bytes.IndexAny(text, "\r\n"); i >= 0 {
+			n = 1
+			if text[i] == '\r' && i+1 < len(text) && text[i+1] == '\n' {
+				n = 2
+			}
+		}
+		if i < 0 {
+			i = len(text)
+		}
+		ret = append(ret, [2][]byte{text[:i], text[i : i+n]})
+		text = text[i+n:]
+	}
+	return ret
+}
+
+func (p *Subtitles) Seek(offset int64, whence int) (int64, error) {
 	var base int64
 	switch whence {
 	case io.SeekStart:

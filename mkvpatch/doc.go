@@ -9,7 +9,7 @@
 // out are still in the clusters; Matroska players skip blocks of tracks
 // they don't know.
 //
-// For renderers that show the markup of text subtitles as text, the
-// subtitles' blocks are sent without it, padded with spaces (see
-// plaintext.go).
+// For renderers that show the markup of text subtitles as text, or take
+// other line breaks, the subtitles' blocks are sent changed (see
+// subtitles.go).
 package mkvpatch

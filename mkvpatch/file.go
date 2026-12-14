@@ -24,6 +24,9 @@ type Options struct {
 	Rules
 	// Text subtitles without markup, for renderers that show it as text.
 	PlainText bool
+	// The line break of srt subtitles, for renderers that take only that
+	// one ("\r"); nil to keep them as they are.
+	LineBreak []byte
 }
 
 // Open reads the file changed as the options say; ok is false when it
@@ -48,16 +51,14 @@ func Open(r io.ReadSeeker, o Options) (f io.ReadSeeker, ok bool, err error) {
 		}
 		f, ok = NewFile(r, t.Offset, content), true
 	}
-	if o.PlainText {
-		// the blocks are after the Tracks element: the rewrite doesn't
-		// reach them
-		p, plain, err := newPlainText(f, t)
-		if err != nil {
-			return nil, false, err
-		}
-		if plain {
-			f, ok = p, true
-		}
+	// the blocks are after the Tracks element: the rewrite doesn't reach
+	// them
+	s, changed, err := newSubtitles(f, t, o.PlainText, o.LineBreak)
+	if err != nil {
+		return nil, false, err
+	}
+	if changed {
+		f, ok = s, true
 	}
 	if !ok {
 		return nil, false, nil

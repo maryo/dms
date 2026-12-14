@@ -9,11 +9,12 @@ import (
 
 // serveMatroska serves the Matroska file changed for the profile named in
 // the request: with fewer tracks if it takes fewer than the file has, its
-// text subtitles without markup if it wants them plain. False if it served
+// text subtitles without markup if it wants them plain, with its line
+// break. False if it served
 // nothing (the file is to be served as it is).
 func (s *Server) serveMatroska(w http.ResponseWriter, r *http.Request, path string) bool {
 	p := s.profileByName(r.URL.Query().Get("profile"))
-	if p.MaxTracks <= 0 && !p.PlainSubtitles {
+	if p.MaxTracks <= 0 && !p.PlainSubtitles && p.LineBreak() == nil {
 		return false
 	}
 	f, err := s.FS.Open(path)
@@ -32,6 +33,7 @@ func (s *Server) serveMatroska(w http.ResponseWriter, r *http.Request, path stri
 	patched, ok, err := mkvpatch.Open(rs, mkvpatch.Options{
 		Rules:     mkvpatch.Rules{MaxTracks: p.MaxTracks, PreferredSubtitleLanguages: p.PreferredSubtitleLanguages},
 		PlainText: p.PlainSubtitles,
+		LineBreak: p.LineBreak(),
 	})
 	if err != nil {
 		s.Logger.Info("matroska: serving the file as it is", "path", path, "error", err)

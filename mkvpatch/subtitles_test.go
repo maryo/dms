@@ -45,7 +45,12 @@ func matroska(tracks [][]byte, blocks ...[]byte) []byte {
 
 func plainRead(t *testing.T, f []byte) []byte {
 	t.Helper()
-	r, ok, err := Open(bytes.NewReader(f), Options{PlainText: true})
+	return readOpts(t, f, Options{PlainText: true})
+}
+
+func readOpts(t *testing.T, f []byte, o Options) []byte {
+	t.Helper()
+	r, ok, err := Open(bytes.NewReader(f), o)
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}
@@ -151,5 +156,29 @@ func TestPlainTextWithTrackLimit(t *testing.T) {
 	tr, err := ReadTracks(bytes.NewReader(got))
 	if err != nil || len(tr.Entries) != 2 {
 		t.Errorf("tracks %v, %v", tr, err)
+	}
+}
+
+func TestLineBreak(t *testing.T) {
+	for _, c := range []struct {
+		o           Options
+		block, want []byte
+	}{
+		// LF for CR: the same length
+		{Options{LineBreak: []byte("\r")}, block(2, "- Ahoj.\n- Čau."), block(2, "- Ahoj.\r- Čau.")},
+		// a byte shorter: a space, no room for a Void
+		{Options{LineBreak: []byte("\r")}, block(2, "- Ahoj.\r\n- Čau."), block(2, "- Ahoj. \r- Čau.")},
+		{Options{LineBreak: []byte("\r")}, block(2, "a\r\nb\r\nc"), voided(2, "a\rb\rc", 2)},
+		{Options{LineBreak: []byte("\r"), PlainText: true}, block(2, "{\\an8}- Ahoj.\r\n<i>- Čau.</i>"), voided(2, "- Ahoj.\r- Čau.", 14)},
+		// no room for a longer one
+		{Options{LineBreak: []byte("\r\n")}, block(2, "a\nb"), block(2, "a\nb")},
+		// ASS has its own
+		{Options{LineBreak: []byte("\r")}, block(3, "1,0,Default,,0,0,0,,a\\Nb\nc"), block(3, "1,0,Default,,0,0,0,,a\\Nb\nc")},
+	} {
+		f := matroska(plainTracks, block(1, "video"), c.block)
+		got := readOpts(t, f, c.o)
+		if want := matroska(plainTracks, block(1, "video"), c.want); !bytes.Equal(got, want) {
+			t.Errorf("%q: got\n%q\nwant\n%q", c.block, got, want)
+		}
 	}
 }

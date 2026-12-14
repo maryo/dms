@@ -8,6 +8,8 @@
   "maxTracks": 32,
   // it hides <i> and the like, and shows {\i1} as text
   "plainSubtitles": true,
+  // in Matroska files it breaks subtitle lines only at a CR
+  "embeddedSubtitleLineBreak": "cr",
   "supported": [
     {
       "video": [

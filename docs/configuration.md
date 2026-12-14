@@ -216,6 +216,9 @@ profiles for the same device) is logged; the other profiles still apply.
 - `plainSubtitles`: subtitles without markup (`<i>`, `{\an8}`), for devices
   that show it as text; also those in Matroska files (the files themselves
   aren't changed).
+- `embeddedSubtitleLineBreak`: `"cr"` or `"lf"`, for devices that break the
+  lines of subtitles in a video only at that one (the Samsung UE55H6200:
+  `"cr"`). For now in Matroska files only.
 - `preferredSubtitleCharset`: the character set subtitle files are sent in,
   for devices that don't take UTF-8; subtitles with characters it hasn't go
   as UTF-8.
@@ -423,6 +426,8 @@ A profile in the profiles folder, `profiles/samsung-ue55h6200.json`:
   "maxTracks": 32,
   // it hides <i> and the like, and shows {\i1} as text
   "plainSubtitles": true,
+  // in Matroska files it breaks subtitle lines only at a CR
+  "embeddedSubtitleLineBreak": "cr",
   "supported": [
     {
       "video": [
