@@ -64,25 +64,32 @@ type Subtitles struct {
 	tracks map[uint64]textTrack
 	plain  bool
 	eol    []byte // the line break; nil as they are
+	// Text tracks left out of the Tracks element (see Plan), whose blocks
+	// are hidden: players may skip the rest of a cluster at a block of a
+	// track they don't know.
+	hidden map[uint64]bool
 	size   int64
 	pos    int64
 	at     int64  // where buf is in the file
 	buf    []byte // read and changed
 }
 
-func newSubtitles(r io.ReadSeeker, t *Tracks, plain bool, eol []byte) (*Subtitles, bool, error) {
-	if !plain && eol == nil {
-		return nil, false, nil
-	}
+func newSubtitles(r io.ReadSeeker, t *Tracks, plain bool, eol []byte, left []uint64) (*Subtitles, bool, error) {
 	tracks := textTracks(t)
-	if len(tracks) == 0 {
+	hidden := map[uint64]bool{}
+	for _, n := range left {
+		if _, ok := tracks[n]; ok {
+			hidden[n] = true
+		}
+	}
+	if len(tracks) == 0 || !plain && eol == nil && len(hidden) == 0 {
 		return nil, false, nil
 	}
 	size, err := r.Seek(0, io.SeekEnd)
 	if err != nil {
 		return nil, false, err
 	}
-	return &Subtitles{r: r, tracks: tracks, plain: plain, eol: eol, size: size}, true, nil
+	return &Subtitles{r: r, tracks: tracks, plain: plain, eol: eol, hidden: hidden, size: size}, true, nil
 }
 
 func (p *Subtitles) Read(b []byte) (int, error) {
@@ -138,6 +145,10 @@ func (p *Subtitles) mark(b []byte, i int) bool {
 
 // change changes the text subtitle frames in b.
 func (p *Subtitles) change(b []byte) {
+	p.hide(b)
+	if !p.plain && p.eol == nil {
+		return
+	}
 	done := 0 // changed up to here
 	for {
 		i := bytes.IndexAny(b[done:], "{<\r\n\\")
@@ -177,6 +188,70 @@ func (p *Subtitles) change(b []byte) {
 	}
 }
 
+// hide makes the BlockGroups of hidden tracks in b Void elements: one
+// byte, their ID, changed.
+func (p *Subtitles) hide(b []byte) {
+	if len(p.hidden) == 0 {
+		return
+	}
+	for g := 0; ; g++ {
+		i := bytes.IndexByte(b[g:], idBlockGroup)
+		if i < 0 {
+			return
+		}
+		g += i
+		_, _, _, groupEnd, number, ok := p.block(b, g+1+vintLen(b, g+1))
+		if !ok || !p.hidden[number] {
+			continue
+		}
+		b[g] = idVoid
+		g = groupEnd - 1
+	}
+}
+
+// vintLen is the length of the EBML size at b[i:]; 0 if there is none.
+func vintLen(b []byte, i int) int {
+	if i >= len(b) {
+		return 0
+	}
+	n, err := vintLength(b[i:], 8)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// block reads the text subtitle block at b[h:] (see frameAt): the length
+// of its ID and size, its frame's bounds and its track's number.
+func (p *Subtitles) block(b []byte, h int) (n, start, end, groupEnd int, number uint64, ok bool) {
+	if h >= len(b) || b[h] != idBlock {
+		return
+	}
+	_, size, n, err := elementHeader(b[h:])
+	if err != nil || size < 4 || h+n >= len(b) {
+		return
+	}
+	tn, err := vintLength(b[h+n:], 8)
+	if err != nil {
+		return
+	}
+	number = uint64(b[h+n] & (0xFF >> tn))
+	for _, c := range b[h+n+1 : h+n+tn] {
+		number = number<<8 | uint64(c)
+	}
+	t, known := p.tracks[number]
+	start = h + n + tn + 3 // timecode, flags
+	end = h + n + int(size)
+	if !known || end > len(b) || start > end || end-start > maxFrame || b[start-1]&0x06 != 0 {
+		return
+	}
+	groupEnd, inside := inGroup(b, h, end)
+	if !inside || !isText(append(append([]byte(nil), t.stripped...), b[start:end]...)) {
+		return
+	}
+	return n, start, end, groupEnd, number, true
+}
+
 // frameAt finds the block whose frame holds b[m:m+2]: where it starts in
 // b, the length of its ID and size, its frame's bounds and its track. It
 // takes only a Block in a BlockGroup (text subtitles are stored so, for
@@ -185,40 +260,17 @@ func (p *Subtitles) change(b []byte) {
 // so.
 func (p *Subtitles) frameAt(b []byte, m int) (h, n, start, end int, track textTrack, ok bool) {
 	for h = m - 1; h >= 0 && h >= m-maxFrame-24; h-- {
-		if b[h] != idBlock {
-			continue
+		n, start, end, _, number, found := p.block(b, h)
+		if found && start <= m && m+2 <= end {
+			return h, n, start, end, p.tracks[number], true
 		}
-		var size int64
-		var err error
-		_, size, n, err = elementHeader(b[h:])
-		if err != nil || size < 4 {
-			continue
-		}
-		tn, err := vintLength(b[h+n:], 8)
-		if err != nil {
-			continue
-		}
-		number := uint64(b[h+n] & (0xFF >> tn))
-		for _, c := range b[h+n+1 : h+n+tn] {
-			number = number<<8 | uint64(c)
-		}
-		t, known := p.tracks[number]
-		start = h + n + tn + 3 // timecode, flags
-		end = h + n + int(size)
-		if !known || start > m || end < m+2 || end > len(b) || end-start > maxFrame || b[start-1]&0x06 != 0 {
-			continue
-		}
-		if !inGroup(b, h, end) || !isText(append(append([]byte(nil), t.stripped...), b[start:end]...)) {
-			continue
-		}
-		return h, n, start, end, t, true
 	}
 	return 0, 0, 0, 0, textTrack{}, false
 }
 
 // inGroup says whether the block from h to end is the first element of a
 // BlockGroup, followed by whole elements to the group's end, all in b.
-func inGroup(b []byte, h, end int) bool {
+func inGroup(b []byte, h, end int) (groupEnd int, ok bool) {
 	for l := 1; l <= 8; l++ {
 		g := h - 1 - l
 		if g < 0 || b[g] != idBlockGroup {
@@ -234,7 +286,7 @@ func inGroup(b []byte, h, end int) bool {
 		}
 		for e := end; e <= gend; {
 			if e == gend {
-				return true
+				return gend, true
 			}
 			_, size, n, err := elementHeader(b[e:gend])
 			if err != nil || size < 0 || e+n+int(size) > gend {
@@ -243,7 +295,7 @@ func inGroup(b []byte, h, end int) bool {
 			e += n + int(size)
 		}
 	}
-	return false
+	return 0, false
 }
 
 // isText says whether the frame is UTF-8 text, without control characters

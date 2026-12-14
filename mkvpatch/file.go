@@ -44,16 +44,26 @@ func Open(r io.ReadSeeker, o Options) (f io.ReadSeeker, ok bool, err error) {
 	for i, e := range t.Entries {
 		tracks[i] = e.Track
 	}
+	var left []uint64
 	if plan, needed := MakePlan(tracks, o.Rules); needed {
 		content, err := t.Rewrite(plan)
 		if err != nil {
 			return nil, false, err
 		}
 		f, ok = NewFile(r, t.Offset, content), true
+		kept := map[int]bool{}
+		for _, i := range plan.Keep {
+			kept[i] = true
+		}
+		for i, e := range t.Entries {
+			if !kept[i] {
+				left = append(left, e.Number)
+			}
+		}
 	}
 	// the blocks are after the Tracks element: the rewrite doesn't reach
 	// them
-	s, changed, err := newSubtitles(f, t, o.PlainText, o.LineBreak)
+	s, changed, err := newSubtitles(f, t, o.PlainText, o.LineBreak, left)
 	if err != nil {
 		return nil, false, err
 	}

@@ -183,3 +183,14 @@ func TestLineBreak(t *testing.T) {
 		}
 	}
 }
+
+func TestHiddenTracks(t *testing.T) {
+	tracks := [][]byte{track(1, 1, "V_MPEG4/ISO/AVC"), track(2, 0x11, "S_TEXT/UTF8"), track(3, 0x11, "S_TEXT/UTF8")}
+	left := block(3, "Left out")
+	f := matroska(tracks, block(1, "video"), left, block(2, "Kept"), block(3, "{\\an8}x"))
+	got := readOpts(t, f, Options{Rules: Rules{MaxTracks: 2}})
+	hidden := append([]byte{idVoid}, left[1:]...)
+	if !bytes.Contains(got, append(append(append([]byte(nil), hidden...), block(2, "Kept")...), idVoid)) {
+		t.Errorf("got %q", got)
+	}
+}
