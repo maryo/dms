@@ -400,7 +400,7 @@ func (p *Subtitles) frame(frame []byte, ass bool, fill int) []byte {
 func lines(text []byte, ass bool) [][2][]byte {
 	var ret [][2][]byte
 	for len(text) > 0 {
-		i, n := -1, 0
+		var i, n int
 		if ass {
 			if i = bytes.Index(text, []byte(`\N`)); i >= 0 {
 				n = 2
