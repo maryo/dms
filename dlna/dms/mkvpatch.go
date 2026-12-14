@@ -1,0 +1,45 @@
+package dms
+
+import (
+	"io"
+	"net/http"
+
+	"github.com/anacrolix/dms/mkvpatch"
+)
+
+// serveMatroska serves the Matroska file changed for the profile named in
+// the request: with fewer tracks if it takes fewer than the file has, its
+// text subtitles without markup if it wants them plain. False if it served
+// nothing (the file is to be served as it is).
+func (s *Server) serveMatroska(w http.ResponseWriter, r *http.Request, path string) bool {
+	p := s.profileByName(r.URL.Query().Get("profile"))
+	if p.MaxTracks <= 0 && !p.PlainSubtitles {
+		return false
+	}
+	f, err := s.FS.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	rs, ok := f.(io.ReadSeeker)
+	if !ok {
+		return false
+	}
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() {
+		return false
+	}
+	patched, ok, err := mkvpatch.Open(rs, mkvpatch.Options{
+		Rules:     mkvpatch.Rules{MaxTracks: p.MaxTracks, PreferredSubtitleLanguages: p.PreferredSubtitleLanguages},
+		PlainText: p.PlainSubtitles,
+	})
+	if err != nil {
+		s.Logger.Info("matroska: serving the file as it is", "path", path, "error", err)
+		return false
+	}
+	if !ok {
+		return false
+	}
+	http.ServeContent(w, r, fi.Name(), fi.ModTime(), patched)
+	return true
+}

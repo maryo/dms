@@ -1,4 +1,4 @@
-package tracklimit
+package mkvpatch
 
 import (
 	"bytes"
@@ -14,6 +14,8 @@ const (
 	idCluster       = 0x1F43B675
 	idTracks        = 0x1654AE6B
 	idTrackEntry    = 0xAE
+	idTrackNumber   = 0xD7
+	idCodecID       = 0x86
 	idTrackType     = 0x83
 	idFlagDefault   = 0x88
 	idFlagForced    = 0x55AA
@@ -21,6 +23,15 @@ const (
 	idLanguage      = 0x22B59C
 	idLanguageBCP47 = 0x22B59D
 	idVoid          = 0xEC
+	idEncodings     = 0x6D80
+	idEncoding      = 0x6240
+	idEncodingScope = 0x5032
+	idCompression   = 0x5034
+	idCompAlgo      = 0x4254
+	idCompSettings  = 0x4255
+	idEncryption    = 0x5035
+	idBlockGroup    = 0xA0
+	idBlock         = 0xA1
 	idCRC32         = 0xBF
 )
 
@@ -38,8 +49,15 @@ type Tracks struct {
 
 // Entry is a TrackEntry element as it is in the file.
 type Entry struct {
-	Raw   []byte // the whole element: ID, size and content
-	Track Track
+	Raw    []byte // the whole element: ID, size and content
+	Track  Track
+	Number uint64
+	Codec  string // CodecID, e.g. S_TEXT/UTF8
+	// The bytes stripped from the start of each frame (header stripping);
+	// Encoded says whether the frames are otherwise compressed or
+	// encrypted.
+	Stripped []byte
+	Encoded  bool
 }
 
 // ErrNotMatroska is returned for files that aren't Matroska (or WebM), or
@@ -119,6 +137,12 @@ func parseEntries(content []byte) ([]Entry, error) {
 					e.Track.Forced = uintValue(c.data) == 1
 				case idFlagHearing:
 					e.Track.SDH = uintValue(c.data) == 1
+				case idTrackNumber:
+					e.Number = uintValue(c.data)
+				case idCodecID:
+					e.Codec = string(bytes.TrimRight(c.data, "\x00"))
+				case idEncodings:
+					e.Stripped, e.Encoded = encodings(c.data)
 				}
 			}
 			if bcp47 != "" {
@@ -168,6 +192,47 @@ func withFlagDefault(raw []byte, value byte) []byte {
 	}
 	content = append(content, idFlagDefault, 0x81, value)
 	return append(append(encodeID(idTrackEntry), encodeSize(int64(len(content)))...), content...)
+}
+
+// encodings reads ContentEncodings: what is stripped from each frame, and
+// whether the frames are encoded otherwise.
+func encodings(content []byte) (stripped []byte, encoded bool) {
+	for _, enc := range children(content) {
+		if enc.id != idEncoding {
+			continue
+		}
+		scope := uint64(1)
+		for _, c := range children(enc.data) {
+			if c.id == idEncodingScope {
+				scope = uintValue(c.data)
+			}
+		}
+		if scope&1 == 0 {
+			continue // not the frames
+		}
+		for _, c := range children(enc.data) {
+			switch c.id {
+			case idEncryption:
+				encoded = true
+			case idCompression:
+				algo, settings := uint64(0), []byte(nil)
+				for _, cc := range children(c.data) {
+					switch cc.id {
+					case idCompAlgo:
+						algo = uintValue(cc.data)
+					case idCompSettings:
+						settings = cc.data
+					}
+				}
+				if algo == 3 && stripped == nil {
+					stripped = settings
+				} else {
+					encoded = true
+				}
+			}
+		}
+	}
+	return stripped, encoded
 }
 
 // voidElement is a Void element of exactly n bytes.

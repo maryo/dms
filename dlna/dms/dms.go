@@ -977,7 +977,7 @@ func (server *Server) initMux(mux *http.ServeMux) {
 			if mimeType.IsVideo() {
 				server.setCaptionInfoHeader(w, r, filePath)
 			}
-			if mimeType.IsVideo() && server.serveTrackLimited(w, r, filePath) {
+			if mimeType.IsVideo() && server.serveMatroska(w, r, filePath) {
 				return
 			}
 			http.ServeFileFS(w, r, server.FS, filePath)

@@ -1,12 +1,4 @@
-// Package tracklimit serves Matroska files to renderers that take fewer
-// tracks than the files have (an older Samsung TV crashes on seeking in a
-// file with more than 32), without copying anything: the Tracks element at
-// the start of the file is sent rewritten, with fewer subtitle tracks and
-// an EBML Void element where the rest were, so that the file keeps its size
-// and everything after the Tracks element stays where it was. The blocks of
-// the tracks left out are still in the clusters; Matroska players skip
-// blocks of tracks they don't know.
-package tracklimit
+package mkvpatch
 
 import (
 	"fmt"

@@ -57,10 +57,11 @@ type Profile struct {
 	IP   string `json:"Ip,omitempty"`
 
 	// The most tracks in one Matroska file; files with more are served with
-	// fewer subtitle tracks (see package tracklimit). 0 for no limit.
+	// fewer subtitle tracks (see package mkvpatch). 0 for no limit.
 	MaxTracks int `json:",omitempty"`
-	// Subtitle files without markup (<i>, <font ...>, {\an8}): for
-	// renderers that show it as text, or show none of it anyway.
+	// Subtitle files, and text subtitles in Matroska files, without markup
+	// (<i>, <font ...>, {\an8}): for renderers that show it as text, or
+	// show none of it anyway.
 	PlainSubtitles bool `json:",omitempty"`
 	// The character set subtitle files are sent in (e.g. "windows-1250"),
 	// for renderers that don't take UTF-8: when all of the text fits in

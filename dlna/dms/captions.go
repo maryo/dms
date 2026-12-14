@@ -23,6 +23,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/anacrolix/dms/languages"
+	"github.com/anacrolix/dms/srt"
 )
 
 // A caption is a subtitle file next to a video: named as the video, then
@@ -238,7 +239,7 @@ func (me *Server) serveSubtitle(w http.ResponseWriter, r *http.Request) {
 	}
 	charset := "utf-8"
 	if p.PlainSubtitles && c.captionType() == "srt" {
-		text = plainSRT(text)
+		text = srt.Plain(text)
 	}
 	if p.PreferredSubtitleCharset != "" {
 		if text, charset, err = fromUTF8(text, p.PreferredSubtitleCharset); err != nil {
@@ -376,20 +377,6 @@ func fromUTF8(text []byte, charset string) ([]byte, string, error) {
 		return text, "utf-8", nil
 	}
 	return out, name, nil
-}
-
-// Markup in srt files: the tags players take (<i>, <font color="...">,
-// WebVTT's <c.yellow> and <v Name>), opening or closing, paired or not,
-// and ASS override blocks ({\an8}, {\i1}). Other text in angle brackets
-// is text: srt has no escapes.
-var (
-	srtTags     = regexp.MustCompile(`(?i)</?(?:i|b|u|s|font|span|ruby|rt|c|v)(?:[\s.][^<>]*)?>`)
-	srtOverride = regexp.MustCompile(`\{\\[^{}]*\}`)
-)
-
-// plainSRT is srt without markup, for renderers that show it as text.
-func plainSRT(srt []byte) []byte {
-	return srtOverride.ReplaceAll(srtTags.ReplaceAll(srt, nil), nil)
 }
 
 // setCaptionInfoHeader answers a Samsung renderer's getCaptionInfo.sec

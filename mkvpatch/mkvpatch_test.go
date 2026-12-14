@@ -1,4 +1,4 @@
-package tracklimit
+package mkvpatch
 
 import (
 	"bytes"
@@ -74,7 +74,7 @@ func TestReadTracks(t *testing.T) {
 
 func TestPatched(t *testing.T) {
 	f := file("v", "a", "s:fre:forced", "s:cze:forced", "s:spa", "s:eng:sdh", "s:und", "s:cze:sdh", "s:eng", "s:ger")
-	p, ok, err := Patched(bytes.NewReader(f), Rules{MaxTracks: 9, PreferredSubtitleLanguages: []string{"cze", "eng"}})
+	p, ok, err := Open(bytes.NewReader(f), Options{Rules: Rules{MaxTracks: 9, PreferredSubtitleLanguages: []string{"cze", "eng"}}})
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}
@@ -112,10 +112,10 @@ func TestPatched(t *testing.T) {
 
 func TestNotNeeded(t *testing.T) {
 	f := file("v", "a", "s:eng")
-	if _, ok, err := Patched(bytes.NewReader(f), Rules{MaxTracks: 3}); ok || err != nil {
+	if _, ok, err := Open(bytes.NewReader(f), Options{Rules: Rules{MaxTracks: 3}}); ok || err != nil {
 		t.Error(ok, err)
 	}
-	if _, ok, err := Patched(strings.NewReader("not a matroska file"), Rules{MaxTracks: 1}); ok || err != nil {
+	if _, ok, err := Open(strings.NewReader("not a matroska file"), Options{Rules: Rules{MaxTracks: 1}, PlainText: true}); ok || err != nil {
 		t.Error(ok, err)
 	}
 }

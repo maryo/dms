@@ -1,4 +1,4 @@
-package tracklimit
+package mkvpatch
 
 import (
 	"errors"
@@ -19,9 +19,16 @@ func NewFile(r io.ReadSeeker, at int64, patch []byte) *File {
 	return &File{r: r, at: at, patch: patch}
 }
 
-// Patched reads the file with its Tracks element as planned; ok is false
-// when it needs no change (or it isn't a Matroska file we can change).
-func Patched(r io.ReadSeeker, rules Rules) (f *File, ok bool, err error) {
+// Options say how files are changed.
+type Options struct {
+	Rules
+	// Text subtitles without markup, for renderers that show it as text.
+	PlainText bool
+}
+
+// Open reads the file changed as the options say; ok is false when it
+// needs no change (or it isn't a Matroska file we can change).
+func Open(r io.ReadSeeker, o Options) (f io.ReadSeeker, ok bool, err error) {
 	t, err := ReadTracks(r)
 	if err != nil {
 		if errors.Is(err, ErrNotMatroska) {
@@ -29,22 +36,36 @@ func Patched(r io.ReadSeeker, rules Rules) (f *File, ok bool, err error) {
 		}
 		return nil, false, err
 	}
+	f = r
 	tracks := make([]Track, len(t.Entries))
 	for i, e := range t.Entries {
 		tracks[i] = e.Track
 	}
-	plan, needed := MakePlan(tracks, rules)
-	if !needed {
+	if plan, needed := MakePlan(tracks, o.Rules); needed {
+		content, err := t.Rewrite(plan)
+		if err != nil {
+			return nil, false, err
+		}
+		f, ok = NewFile(r, t.Offset, content), true
+	}
+	if o.PlainText {
+		// the blocks are after the Tracks element: the rewrite doesn't
+		// reach them
+		p, plain, err := newPlainText(f, t)
+		if err != nil {
+			return nil, false, err
+		}
+		if plain {
+			f, ok = p, true
+		}
+	}
+	if !ok {
 		return nil, false, nil
 	}
-	content, err := t.Rewrite(plan)
-	if err != nil {
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return nil, false, err
 	}
-	if _, err := r.Seek(0, io.SeekStart); err != nil {
-		return nil, false, err
-	}
-	return NewFile(r, t.Offset, content), true, nil
+	return f, true, nil
 }
 
 func (f *File) Read(b []byte) (int, error) {

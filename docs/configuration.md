@@ -213,8 +213,9 @@ profiles for the same device) is logged; the other profiles still apply.
   most wanted, in the order below.
 - `preferredSubtitleLanguages`: subtitle languages wanted first, ISO 639
   (`["cze", "eng"]`).
-- `plainSubtitles`: subtitle files without markup (`<i>`, `{\an8}`), for
-  devices that show it as text.
+- `plainSubtitles`: subtitles without markup (`<i>`, `{\an8}`), for devices
+  that show it as text; also those in Matroska files (the files themselves
+  aren't changed).
 - `preferredSubtitleCharset`: the character set subtitle files are sent in,
   for devices that don't take UTF-8; subtitles with characters it hasn't go
   as UTF-8.
