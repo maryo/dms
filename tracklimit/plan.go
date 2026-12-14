@@ -20,7 +20,7 @@ type Rules struct {
 	// The most tracks in one file; 0 for no limit.
 	MaxTracks int
 	// Subtitle languages to keep first, in this order (ISO 639-2, e.g.
-	// "cze", "eng"); the others follow in the file's order.
+	// "cze", "eng"); untagged ones follow, then the others.
 	PreferredSubtitleLanguages []string
 }
 
@@ -29,6 +29,7 @@ type Track struct {
 	Type     string // video, audio, subtitle, other
 	Language string
 	Forced   bool
+	SDH      bool // for the deaf and hard of hearing
 }
 
 // Plan is the tracks to keep, as indexes into the file's tracks, in the
@@ -41,9 +42,11 @@ type Plan struct {
 }
 
 // MakePlan says whether the file needs fewer tracks under the rules, and
-// which to keep: all video and audio (and other) tracks, then subtitles:
-// the forced ones, then the preferred languages in their order, then the
-// rest in the file's order, as many as fit.
+// which to keep: all video and audio (and other) tracks, then subtitles,
+// as many as fit: the preferred languages in their order, then untagged,
+// then the others; within a language full ones before SDH before forced
+// (forced ones translate only a few lines and signs), else in the file's
+// order.
 func MakePlan(tracks []Track, r Rules) (p Plan, needed bool) {
 	if r.MaxTracks <= 0 || len(tracks) <= r.MaxTracks {
 		return Plan{}, false
@@ -56,18 +59,28 @@ func MakePlan(tracks []Track, r Rules) (p Plan, needed bool) {
 			p.Keep = append(p.Keep, i)
 		}
 	}
-	rank := func(i int) int {
-		t := tracks[i]
-		if t.Forced {
-			return 0
-		}
-		lang := canonicalLanguage(t.Language)
+	preferred := len(r.PreferredSubtitleLanguages)
+	language := func(i int) int {
+		lang := canonicalLanguage(tracks[i].Language)
 		for n, l := range r.PreferredSubtitleLanguages {
 			if canonicalLanguage(l) == lang {
-				return 1 + n
+				return n
 			}
 		}
-		return 1 + len(r.PreferredSubtitleLanguages)
+		if lang == "" || lang == "und" {
+			return preferred
+		}
+		return preferred + 1
+	}
+	rank := func(i int) int {
+		kind := 0
+		switch {
+		case tracks[i].Forced:
+			kind = 2
+		case tracks[i].SDH:
+			kind = 1
+		}
+		return language(i)*3 + kind
 	}
 	// insertion sort: stable, and the lists are short
 	for i := 1; i < len(subs); i++ {
@@ -83,8 +96,9 @@ func MakePlan(tracks []Track, r Rules) (p Plan, needed bool) {
 		subs = subs[:room]
 	}
 	p.DefaultSubtitle = -1
+	// a forced one has its own flag
 	for _, i := range subs {
-		if rk := rank(i); rk > 0 && rk <= len(r.PreferredSubtitleLanguages) {
+		if language(i) < preferred && !tracks[i].Forced {
 			p.DefaultSubtitle = i
 			break
 		}

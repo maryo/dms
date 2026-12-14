@@ -209,7 +209,8 @@ profiles for the same device) is logged; the other profiles still apply.
     that take only another one.
 - `maxTracks`: the most tracks a Matroska file may have; files with more are
   served with fewer subtitle tracks (the file itself isn't changed), for TVs
-  that crash seeking in files with many tracks.
+  that crash seeking in files with many tracks. The subtitles kept are the
+  most wanted, in the order below.
 - `preferredSubtitleLanguages`: subtitle languages wanted first, ISO 639
   (`["cze", "eng"]`).
 - `plainSubtitles`: subtitle files without markup (`<i>`, `{\an8}`), for

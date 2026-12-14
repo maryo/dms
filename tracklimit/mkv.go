@@ -17,6 +17,7 @@ const (
 	idTrackType     = 0x83
 	idFlagDefault   = 0x88
 	idFlagForced    = 0x55AA
+	idFlagHearing   = 0x55AB
 	idLanguage      = 0x22B59C
 	idLanguageBCP47 = 0x22B59D
 	idVoid          = 0xEC
@@ -116,6 +117,8 @@ func parseEntries(content []byte) ([]Entry, error) {
 					bcp47 = string(bytes.TrimRight(c.data, "\x00"))
 				case idFlagForced:
 					e.Track.Forced = uintValue(c.data) == 1
+				case idFlagHearing:
+					e.Track.SDH = uintValue(c.data) == 1
 				}
 			}
 			if bcp47 != "" {

@@ -26,6 +26,9 @@ func entry(n byte, spec string) []byte {
 	if len(parts) > 2 && parts[2] == "forced" {
 		c = append(c, uintEl(idFlagForced, 1))
 	}
+	if len(parts) > 2 && parts[2] == "sdh" {
+		c = append(c, uintEl(idFlagHearing, 1))
+	}
 	return el(idTrackEntry, c...)
 }
 
@@ -48,7 +51,7 @@ func file(specs ...string) []byte {
 }
 
 func TestReadTracks(t *testing.T) {
-	f := file("v", "a:cze", "s:eng", "s:", "s:ger:forced")
+	f := file("v", "a:cze", "s:eng:sdh", "s:", "s:ger:forced")
 	tr, err := ReadTracks(bytes.NewReader(f))
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +63,7 @@ func TestReadTracks(t *testing.T) {
 	want := []Track{
 		{Type: "video", Language: "eng"}, // no Language element: English
 		{Type: "audio", Language: "cze"},
-		{Type: "subtitle", Language: "eng"},
+		{Type: "subtitle", Language: "eng", SDH: true},
 		{Type: "subtitle", Language: "eng"},
 		{Type: "subtitle", Language: "ger", Forced: true},
 	}
@@ -70,8 +73,8 @@ func TestReadTracks(t *testing.T) {
 }
 
 func TestPatched(t *testing.T) {
-	f := file("v", "a", "s:fre", "s:cze", "s:eng", "s:ger:forced", "s:spa")
-	p, ok, err := Patched(bytes.NewReader(f), Rules{MaxTracks: 5, PreferredSubtitleLanguages: []string{"cze", "eng"}})
+	f := file("v", "a", "s:fre:forced", "s:cze:forced", "s:spa", "s:eng:sdh", "s:und", "s:cze:sdh", "s:eng", "s:ger")
+	p, ok, err := Patched(bytes.NewReader(f), Rules{MaxTracks: 9, PreferredSubtitleLanguages: []string{"cze", "eng"}})
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}
@@ -101,7 +104,7 @@ func TestPatched(t *testing.T) {
 		}
 		langs = append(langs, e.Track.Type+":"+e.Track.Language+":"+def)
 	}
-	want := []string{"video:eng:-", "audio:eng:-", "subtitle:ger:-", "subtitle:cze:default", "subtitle:eng:-"}
+	want := []string{"video:eng:-", "audio:eng:-", "subtitle:cze:default", "subtitle:cze:-", "subtitle:eng:-", "subtitle:eng:-", "subtitle:und:-", "subtitle:spa:-", "subtitle:ger:-"}
 	if !reflect.DeepEqual(langs, want) {
 		t.Errorf("got %v\nwant %v", langs, want)
 	}
