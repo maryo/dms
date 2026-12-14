@@ -172,8 +172,9 @@ func TestLineBreak(t *testing.T) {
 		{Options{LineBreak: []byte("\r"), PlainText: true}, block(2, "{\\an8}- Ahoj.\r\n<i>- Čau.</i>"), voided(2, "- Ahoj.\r- Čau.", 14)},
 		// no room for a longer one
 		{Options{LineBreak: []byte("\r\n")}, block(2, "a\nb"), block(2, "a\nb")},
-		// ASS has its own
-		{Options{LineBreak: []byte("\r")}, block(3, "1,0,Default,,0,0,0,,a\\Nb\nc"), block(3, "1,0,Default,,0,0,0,,a\\Nb\nc")},
+		// ASS's \N too
+		{Options{LineBreak: []byte("\r")}, block(3, "1,0,Default,,0,0,0,,- Ahoj.\\N- Čau."), block(3, "1,0,Default,,0,0,0,,- Ahoj. \r- Čau.")},
+		{Options{LineBreak: []byte("\r"), PlainText: true}, block(3, "1,0,Default,,0,0,0,,{\\an8}a\\Nb\\hc"), voided(3, "1,0,Default,,0,0,0,,a\rb\\hc", 7)},
 	} {
 		f := matroska(plainTracks, block(1, "video"), c.block)
 		got := readOpts(t, f, c.o)

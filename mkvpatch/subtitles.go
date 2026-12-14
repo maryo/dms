@@ -40,8 +40,8 @@ type textTrack struct {
 }
 
 // textTracks are the file's text subtitle tracks that can be changed, by
-// their numbers; ASS ones only if ass (their line breaks are their own).
-func textTracks(t *Tracks, ass bool) map[uint64]textTrack {
+// their numbers.
+func textTracks(t *Tracks) map[uint64]textTrack {
 	m := map[uint64]textTrack{}
 	for _, e := range t.Entries {
 		if e.Track.Type != "subtitle" || e.Encoded || e.Number == 0 {
@@ -51,9 +51,6 @@ func textTracks(t *Tracks, ass bool) map[uint64]textTrack {
 		case "S_TEXT/UTF8":
 			m[e.Number] = textTrack{stripped: e.Stripped}
 		case "S_TEXT/ASS", "S_TEXT/SSA":
-			if !ass {
-				continue
-			}
 			m[e.Number] = textTrack{ass: true, stripped: e.Stripped}
 		}
 	}
@@ -77,7 +74,7 @@ func newSubtitles(r io.ReadSeeker, t *Tracks, plain bool, eol []byte) (*Subtitle
 	if !plain && eol == nil {
 		return nil, false, nil
 	}
-	tracks := textTracks(t, plain)
+	tracks := textTracks(t)
 	if len(tracks) == 0 {
 		return nil, false, nil
 	}
@@ -121,7 +118,7 @@ func (p *Subtitles) load(start int64) error {
 }
 
 // mark says whether b[i:] starts with what may change: markup ("{\", or
-// "<" and what tags start with), a line break.
+// "<" and what tags start with), a line break (ASS's "\N").
 func (p *Subtitles) mark(b []byte, i int) bool {
 	if i+1 >= len(b) {
 		return false
@@ -133,6 +130,8 @@ func (p *Subtitles) mark(b []byte, i int) bool {
 		return p.plain && (next == '/' || bytes.IndexByte([]byte("ibusfrcvIBUSFRCV"), next) >= 0)
 	case '\r', '\n':
 		return p.eol != nil
+	case '\\':
+		return p.eol != nil && next == 'N'
 	}
 	return false
 }
@@ -141,7 +140,7 @@ func (p *Subtitles) mark(b []byte, i int) bool {
 func (p *Subtitles) change(b []byte) {
 	done := 0 // changed up to here
 	for {
-		i := bytes.IndexAny(b[done:], "{<\r\n")
+		i := bytes.IndexAny(b[done:], "{<\r\n\\")
 		if i < 0 {
 			return
 		}
@@ -292,8 +291,8 @@ var voids = true
 
 // frame is the subtitle frame changed, made up for as fill says; nil if
 // nothing changes. ASS frames keep the fields before their text, and lose
-// only their override blocks ({\an8}, {\i1}) and comments: their line
-// breaks (\N) and hard spaces (\h) are as ASS has them.
+// only their override blocks ({\an8}, {\i1}) and comments; their line
+// breaks (\N) are changed as srt's are, their hard spaces (\h) kept.
 func (p *Subtitles) frame(frame []byte, ass bool, fill int) []byte {
 	head, text := []byte(nil), frame
 	if ass {
@@ -319,7 +318,7 @@ func (p *Subtitles) frame(frame []byte, ass bool, fill int) []byte {
 				plain = assOverride.ReplaceAll(body, nil)
 			}
 		}
-		if p.eol != nil && len(eol) > 0 && !ass {
+		if p.eol != nil && len(eol) > 0 {
 			eol = p.eol
 		}
 		pad, left := len(line[0])+len(line[1])-len(plain)-len(eol), 0
