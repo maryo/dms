@@ -159,13 +159,25 @@ func (me *Server) serveHTTP() error {
 				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}
-			if strings.HasPrefix(r.URL.Path, resPath) || strings.HasPrefix(r.URL.Path, subtitlePath) {
+			media := strings.HasPrefix(r.URL.Path, resPath) || strings.HasPrefix(r.URL.Path, subtitlePath)
+			if media {
 				me.noteConnected(r, "")
 			}
-			me.httpServeMux.ServeHTTP(&mitmRespWriter{
+			mw := &mitmRespWriter{
 				ResponseWriter: w,
 				logHeader:      me.LogHeaders,
-			}, r)
+			}
+			// what renderers fetch and when, to see what they did (when a
+			// TV stopped, say)
+			debug := media && slog.Default().Enabled(r.Context(), slog.LevelDebug)
+			start := time.Now()
+			if debug {
+				slog.Debug("request", "client", r.RemoteAddr, "method", r.Method, "path", r.URL.Query().Get("path"), "range", r.Header.Get("Range"))
+			}
+			me.httpServeMux.ServeHTTP(mw, r)
+			if debug {
+				slog.Debug("response", "client", r.RemoteAddr, "path", r.URL.Query().Get("path"), "status", mw.status, "bytes", mw.written, "seconds", time.Since(start).Round(time.Millisecond).Seconds(), "error", r.Context().Err())
+			}
 		}),
 	}
 	err := srv.Serve(me.HTTPConn)
@@ -589,9 +601,14 @@ type mitmRespWriter struct {
 	http.ResponseWriter
 	loggedHeader bool
 	logHeader    bool
+	status       int   // the response's
+	written      int64 // bytes of the body
 }
 
 func (me *mitmRespWriter) WriteHeader(code int) {
+	if me.status == 0 {
+		me.status = code
+	}
 	me.doLogHeader(code)
 	me.ResponseWriter.WriteHeader(code)
 }
@@ -612,7 +629,12 @@ func (me *mitmRespWriter) Write(b []byte) (int, error) {
 	if !me.loggedHeader {
 		me.doLogHeader(200)
 	}
-	return me.ResponseWriter.Write(b)
+	if me.status == 0 {
+		me.status = http.StatusOK
+	}
+	n, err := me.ResponseWriter.Write(b)
+	me.written += int64(n)
+	return n, err
 }
 
 func (me *mitmRespWriter) CloseNotify() <-chan bool {

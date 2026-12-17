@@ -70,7 +70,7 @@ The server:
 - `stallEventSubscribe`: never answer event subscriptions (some renderers
   misbehave with them; it applies to all renderers).
 - `logHeaders`: log every HTTP request's and response's headers.
-- `logLevel`: `"debug"`, `"info"` (the default), `"warn"` or `"error"`.
+- `logLevel`: `"debug"`, `"info"` (the default), `"warn"` or `"error"`. With `"debug"`, each request for a video or subtitles is logged too: when, which part, and how much was sent.
 
 Media handling:
 
