@@ -4,13 +4,6 @@
 #include <wx/wx.h>
 #include <wx/notebook.h>
 #include <wx/dataview.h>
-#include <wx/dcclient.h>
-#ifdef __WXQT__
-#include <QFrame>
-#include <QPainter>
-#include <QStyle>
-#include <QStyleOptionFrame>
-#endif
 #include <wx/choicdlg.h>
 #include <wx/dirdlg.h>
 #include <wx/artprov.h>
@@ -317,59 +310,14 @@ static wxTextCtrl *textField(wxWindow *parent, long style = 0) {
   return t;
 }
 
-#ifdef __WXQT__
-// wxQt draws no border (it ignores the border style), so a table drawn by
-// wx itself is put in the style's frame, as Qt's own lists have.
-class TableFrame : public wxPanel {
-public:
-  explicit TableFrame(wxWindow *parent) : wxPanel(parent) {
-    SetBackgroundStyle(wxBG_STYLE_PAINT);
-    Bind(wxEVT_PAINT, [this](wxPaintEvent &) {
-      wxPaintDC dc(this);
-      auto *painter = static_cast<QPainter *>(dc.GetHandle());
-      QWidget *w = GetHandle();
-      QStyleOptionFrame o;
-      o.initFrom(w);
-      o.state |= QStyle::State_Sunken;
-      o.frameShape = QFrame::StyledPanel;
-      o.lineWidth = w->style()->pixelMetric(QStyle::PM_DefaultFrameWidth, &o, w);
-      // no widget: the style draws a frame for any, not as for this one
-      w->style()->drawPrimitive(QStyle::PE_Frame, &o, painter, nullptr);
-    });
-  }
-  // the frame's width, where the table goes
-  int width() const {
-    QWidget *w = GetHandle();
-    return w->style()->pixelMetric(QStyle::PM_DefaultFrameWidth, nullptr, w);
-  }
-};
-#endif
-
-// What a table is laid out as: its frame where it has one.
-static wxWindow *outer(wxWindow *t) {
-#ifdef __WXQT__
-  if (auto *f = dynamic_cast<TableFrame *>(t->GetParent())) return f;
-#endif
-  return t;
-}
-
 // A table (one column: a list); on Windows rows as high as text fields.
-// Laid out as outer(table).
 static wxDataViewListCtrl *table(wxWindow *parent, long style = 0, const wxSize &size = wxDefaultSize) {
-#ifdef __WXQT__
-  auto *frame = new TableFrame(parent);
-  auto *t = new wxDataViewListCtrl(frame, wxID_ANY, wxDefaultPosition, size, style);
-  auto *fs = new wxBoxSizer(wxVERTICAL);
-  fs->Add(t, 1, wxEXPAND | wxALL, frame->width());
-  frame->SetSizer(fs);
-#else
   auto *t = new wxDataViewListCtrl(parent, wxID_ANY, wxDefaultPosition, size, style);
-#endif
 #ifdef __WXMSW__
   t->SetRowHeight(t->FromDIP(fieldHeight));
 #endif
 #ifdef __WXQT__
-  // wxQt gives every window the palette's window colour, also this table
+  // wxQt gives every control the palette's window colour, also this table
   // drawn by wx itself; lists have the base colour
   t->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_LISTBOX));
 #endif
@@ -552,7 +500,7 @@ public:
     auto *arrows = arrowButtons(this, up, down);
     auto *top = new wxBoxSizer(wxHORIZONTAL);
     int e = edge(this);
-    top->Add(outer(list), 1, wxEXPAND | wxALL, e);
+    top->Add(list, 1, wxEXPAND | wxALL, e);
     if (below) {
       top->Add(arrows, 0, wxLEFT, 6 - e);
       // at least as wide as the buttons under it
@@ -967,7 +915,7 @@ public:
     list->AppendTextColumn("Last connected", wxDATAVIEW_CELL_INERT, 110);
     list->SetToolTip("Devices dms has seen. Green ones are browsing or playing now.\n"
                      "Delete forgets one until it is seen again.");
-    sizer->Add(outer(list), 0, wxEXPAND | wxALL, 10 + edge(this));
+    sizer->Add(list, 0, wxEXPAND | wxALL, 10 + edge(this));
     box = new wxStaticBoxSizer(wxVERTICAL, this, "No device selected");
     settings(box);
     sizer->Add(box, 0, wxEXPAND | wxLEFT | wxRIGHT, 10);
@@ -2262,7 +2210,7 @@ public:
     folders->AppendTextColumn("Display name", wxDATAVIEW_CELL_EDITABLE, 180);
     folders->SetToolTip("Devices show the display name, else the folder's.\n"
                         "Double-click to change it.");
-    fs->Add(outer(folders), 1, wxEXPAND | wxALL, edge(share));
+    fs->Add(folders, 1, wxEXPAND | wxALL, edge(share));
     auto *fb = new wxBoxSizer(wxVERTICAL);
     auto *addF = button(share, "Add...");
     auto *renameF = button(share, "Rename");
@@ -2306,7 +2254,7 @@ public:
     nets->SetToolTip("dms serves only on these networks, told by their routers;\n"
                      "on ones without a router (VPNs) too. Double-click to rename.");
     nets->SetMinSize(wxSize(-1, nets->GetCharHeight() * 2 + 3 * (nets->GetCharHeight() + nets->FromDIP(8))));
-    nl->Add(outer(nets), 1, wxEXPAND | wxALL, edge(share));
+    nl->Add(nets, 1, wxEXPAND | wxALL, edge(share));
     ns->Add(nl, 1, wxEXPAND);
     removeNet = button(share, "Remove");
     auto *nb2 = new wxBoxSizer(wxVERTICAL);
