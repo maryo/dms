@@ -130,6 +130,26 @@ func MakePlan(tracks []Track, r Rules) (p Plan, needed bool) {
 	return p, limit || p.changes(tracks)
 }
 
+// PreferredAudio is the audio track (an index into tracks) played under
+// the rules, as MakePlan orders them; -1 if there are no audio rules (or no
+// audio tracks): the file's default then.
+func PreferredAudio(tracks []Track, r Rules) int {
+	if !r.PreferOriginalAudio && len(r.PreferredAudioLanguages) == 0 && len(r.AvoidedAudioLanguages) == 0 {
+		return -1
+	}
+	var audio []int
+	for i, t := range tracks {
+		if t.Type == "audio" {
+			audio = append(audio, i)
+		}
+	}
+	if len(audio) == 0 {
+		return -1
+	}
+	sortBy(audio, audioRank(tracks, r))
+	return audio[0]
+}
+
 // changes says whether the plan changes the file's tracks: their order or
 // default flags.
 func (p Plan) changes(tracks []Track) bool {

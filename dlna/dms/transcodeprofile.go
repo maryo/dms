@@ -13,6 +13,7 @@ import (
 
 	"github.com/anacrolix/dms/dlna"
 	"github.com/anacrolix/dms/misc"
+	"github.com/anacrolix/dms/mkvpatch"
 	"github.com/anacrolix/dms/transcode"
 	"github.com/anacrolix/dms/upnpav"
 )
@@ -121,6 +122,9 @@ func (s *Server) planTranscode(path string, p *Profile) (plan transcodePlan, ok 
 	}
 	var videoCodec, videoProfile string
 	var videoLevel int
+	// the audio streams, to pick one by the profile's rules
+	var audio []mkvpatch.Track
+	var audioStreams []map[string]interface{}
 	for _, st := range info.Streams {
 		index := int(number(st["index"]))
 		switch st["codec_type"] {
@@ -136,8 +140,15 @@ func (s *Server) planTranscode(path string, p *Profile) (plan transcodePlan, ok 
 			videoProfile, _ = st["profile"].(string)
 			videoLevel = int(number(st["level"]))
 		case "audio":
-			// the default one, else the first
 			disp, _ := st["disposition"].(map[string]interface{})
+			tags, _ := st["tags"].(map[string]interface{})
+			lang, _ := tags["language"].(string)
+			name, _ := tags["title"].(string)
+			audio = append(audio, mkvpatch.Track{Type: "audio", Language: lang, Name: name,
+				Default: number(disp["default"]) == 1, Original: number(disp["original"]) == 1})
+			audioStreams = append(audioStreams, st)
+			// the default one, else the first
+
 			if plan.audio >= 0 && (plan.audioDefault || number(disp["default"]) != 1) {
 				continue
 			}
@@ -145,6 +156,12 @@ func (s *Server) planTranscode(path string, p *Profile) (plan transcodePlan, ok 
 			plan.audioDefault = number(disp["default"]) == 1
 			plan.audioCodec, _ = st["codec_name"].(string)
 		}
+	}
+	// as played without transcoding (see serveMatroska)
+	if i := mkvpatch.PreferredAudio(audio, audioRules(p)); i >= 0 {
+		st := audioStreams[i]
+		plan.audio = int(number(st["index"]))
+		plan.audioCodec, _ = st["codec_name"].(string)
 	}
 	if plan.video < 0 {
 		return plan, false

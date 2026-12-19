@@ -15,13 +15,9 @@ import (
 // served nothing (the file is to be served as it is).
 func (s *Server) serveMatroska(w http.ResponseWriter, r *http.Request, path string) bool {
 	p := s.profileByName(r.URL.Query().Get("profile"))
-	rules := mkvpatch.Rules{
-		MaxTracks:                  p.MaxTracks,
-		PreferredSubtitleLanguages: p.PreferredSubtitleLanguages,
-		PreferOriginalAudio:        p.PreferOriginalAudio,
-		PreferredAudioLanguages:    p.PreferredAudioLanguages,
-		AvoidedAudioLanguages:      p.AvoidedAudioLanguages,
-	}
+	rules := audioRules(p)
+	rules.MaxTracks = p.MaxTracks
+	rules.PreferredSubtitleLanguages = p.PreferredSubtitleLanguages
 	if reflect.ValueOf(rules).IsZero() && !p.PlainSubtitles && p.LineBreak() == nil {
 		return false
 	}
@@ -52,4 +48,13 @@ func (s *Server) serveMatroska(w http.ResponseWriter, r *http.Request, path stri
 	}
 	http.ServeContent(w, r, fi.Name(), fi.ModTime(), patched)
 	return true
+}
+
+// audioRules are the profile's rules for the audio played.
+func audioRules(p *Profile) mkvpatch.Rules {
+	return mkvpatch.Rules{
+		PreferOriginalAudio:     p.PreferOriginalAudio,
+		PreferredAudioLanguages: p.PreferredAudioLanguages,
+		AvoidedAudioLanguages:   p.AvoidedAudioLanguages,
+	}
 }

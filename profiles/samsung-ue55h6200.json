@@ -25,7 +25,8 @@
         { "codec": "wmv2" },
         { "codec": "wmv3" }
       ],
-      "audio": ["aac", "ac3", "eac3", "mp3", "dts", "mp2", "wmav2", "wmapro", "flac"]
+      // FLAC only in audio files (they aren't transcoded), not in videos
+      "audio": ["aac", "ac3", "eac3", "mp3", "dts", "mp2", "wmav2", "wmapro"]
     }
   ],
   // it seeks in transcodes only by bytes

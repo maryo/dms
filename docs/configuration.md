@@ -449,7 +449,8 @@ A profile in the profiles folder, `profiles/samsung-ue55h6200.json`:
         { "codec": "mpeg2video" },
         { "codec": "vc1" }
       ],
-      "audio": ["aac", "ac3", "eac3", "mp3", "dts", "mp2", "flac"]
+      // FLAC only in audio files (they aren't transcoded), not in videos
+      "audio": ["aac", "ac3", "eac3", "mp3", "dts", "mp2"]
     }
   ],
   // it seeks in transcodes only by bytes
