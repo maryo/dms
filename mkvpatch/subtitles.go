@@ -134,7 +134,7 @@ func (p *Subtitles) mark(b []byte, i int) bool {
 	case '{':
 		return p.plain && next == '\\'
 	case '<':
-		return p.plain && (next == '/' || bytes.IndexByte([]byte("ibusfrcvIBUSFRCV"), next) >= 0)
+		return p.plain && (next == '/' || bytes.IndexByte([]byte("ibusfrcvlIBUSFRCVL0123456789"), next) >= 0)
 	case '\r', '\n':
 		return p.eol != nil
 	case '\\':
