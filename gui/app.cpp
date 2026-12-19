@@ -1657,11 +1657,13 @@ class Frame : public wxFrame {
         l += (l.empty() ? "" : ", ") + n.BeforeFirst(' ');
       }
       box->SetLabel(l.empty() ? wxString("Use defaults (none)") : "Use defaults (" + l + ")");
-      devicesPage->Layout();
     };
     label(devUseDefaults, langs, "preferredSubtitleLanguages");
     label(devPrefDefaults, audioPref, "preferredAudioLanguages");
     label(devAvoidDefaults, audioAvoid, "avoidedAudioLanguages");
+    // a longer label makes the window wider
+    devicesPage->Layout();
+    relayout();
   }
 
   void showDevice(const std::string &key) {
@@ -2219,7 +2221,8 @@ public:
     s->Add(g, 0, wxEXPAND | wxALL, 10);
 
     // the languages side by side, each named over it
-    auto *lr = new wxBoxSizer(wxHORIZONTAL);
+    // the columns as wide as each other
+    auto *lr = new wxGridSizer(1, 3, 0, 12);
     auto column = [share, lr](const wxString &label, const wxString &tip) {
       auto *c = new wxBoxSizer(wxVERTICAL);
       auto *l = new wxStaticText(share, wxID_ANY, label);
@@ -2228,7 +2231,7 @@ public:
       auto *list = new LanguageList(share, true);
       list->SetToolTip(tip);
       c->Add(list, 1, wxEXPAND);
-      lr->Add(c, 1, wxEXPAND | (lr->IsEmpty() ? 0 : wxLEFT), 12);
+      lr->Add(c, 1, wxEXPAND);
       return list;
     };
     langs = column("Preferred subtitle languages:", langTip);
@@ -2379,7 +2382,8 @@ public:
       auto *bp = devBox;
       // the languages side by side, each named over it; the choices
       // below, two to a row
-      auto *lr = new wxBoxSizer(wxHORIZONTAL);
+      // the columns as wide as each other
+      auto *lr = new wxGridSizer(1, 3, 0, 12);
       auto *cg = new wxFlexGridSizer(4, 8, 8);
       cg->AddGrowableCol(1);
       cg->AddGrowableCol(3);
@@ -2404,7 +2408,7 @@ public:
         list->onChange = [this] { deviceChanged(); };
         c->Add(useDefaults);
         c->Add(list, 1, wxEXPAND | wxTOP, 4);
-        lr->Add(c, 1, wxEXPAND | (lr->IsEmpty() ? 0 : wxLEFT), 12);
+        lr->Add(c, 1, wxEXPAND);
       };
       ownList("Preferred subtitle languages:", langTip, devUseDefaults, devLangs);
       ownList("Preferred audio languages:", prefAudioTip, devPrefDefaults, devAudioPref);
