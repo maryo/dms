@@ -2150,7 +2150,10 @@ public:
     fwState = new wxStaticText(root, wxID_ANY, "");
     fwB = button(root, "Allow access"); // the longer label sizes it
     fwRow->Add(fwState, 1, wxALIGN_CENTER_VERTICAL);
-    fwRow->Add(fwB, 0, wxRESERVE_SPACE_EVEN_IF_HIDDEN); // hidden (Linux): the row as high still
+    fwRow->Add(fwB);
+    // the button hidden (Linux): the row as high still; not by reserving the
+    // button's space, which would keep the hidden row's
+    fwRow->SetMinSize(wxSize(-1, fwB->GetBestSize().y));
     rs->Add(fwRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
     fwB->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { firewallDialog(); });
 #ifndef __WXMSW__
