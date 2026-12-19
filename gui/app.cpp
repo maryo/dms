@@ -402,10 +402,11 @@ static wxButton *arrowButton(wxWindow *parent, bool isUp) {
 #ifdef __WXMSW__
   auto *b = new wxButton(parent, wxID_ANY, U(isUp ? "▲" : "▼"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
 #else
-  // a push button with the theme's chevron icon, framed as buttons are (an
-  // icon-only bitmap button may be drawn flat)
+  // a push button with the theme's arrow icon (arrow-up: a chevron in most
+  // themes; go-up is the navigation's), framed as buttons are (an icon-only
+  // bitmap button may be drawn flat)
   auto *b = new wxButton(parent, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
-  wxBitmapBundle icon = wxArtProvider::GetBitmapBundle(isUp ? "pan-up-symbolic" : "pan-down-symbolic", wxART_BUTTON);
+  wxBitmapBundle icon = wxArtProvider::GetBitmapBundle(isUp ? "arrow-up" : "arrow-down", wxART_BUTTON);
   if (!icon.IsOk()) icon = wxArtProvider::GetBitmapBundle(isUp ? wxART_GO_UP : wxART_GO_DOWN, wxART_BUTTON);
   b->SetBitmap(icon);
 #endif
