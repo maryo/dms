@@ -12,7 +12,7 @@ index 243d92d..7f138d2 100644
          {
              state |= wxCONTROL_DIRTY;
 diff --git a/src/qt/renderer.cpp b/src/qt/renderer.cpp
-index 5d268c9..3257abf 100644
+index 5d268c9..906195c 100644
 --- a/src/qt/renderer.cpp
 +++ b/src/qt/renderer.cpp
 @@ -185,6 +185,17 @@ wxRendererQt::DrawHeaderButton(wxWindow *win,  wxDC& dc, const wxRect& rect, int
@@ -20,7 +20,7 @@ index 5d268c9..3257abf 100644
      option.rect = wxQtConvertRect(rect);
  
 +    // wxCONTROL_SPECIAL and wxCONTROL_DIRTY mark the first and the last
-+    // section, as for wxGTK. Styles don't draw the separator after the last.
++    // section, as for wxGTK.
 +    if ( (flags & wxCONTROL_SPECIAL) && (flags & wxCONTROL_DIRTY) )
 +        option.position = QStyleOptionHeader::OnlyOneSection;
 +    else if ( flags & wxCONTROL_SPECIAL )
