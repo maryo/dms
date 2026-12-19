@@ -1,0 +1,18 @@
+--- a/src/qt/renderer.cpp
++++ b/src/qt/renderer.cpp
+@@ -185,6 +185,15 @@
+     option.initFrom(qtWidget);
+     option.rect = wxQtConvertRect(rect);
+ 
++    // where the section is, as QHeaderView tells it: styles leave out the
++    // separator after the last one, which would be beside the frame
++    const int width = win->GetClientSize().x;
++    const bool first = rect.GetLeft() <= 0, last = rect.GetRight() >= width - 1;
++    option.position = first && last ? QStyleOptionHeader::OnlyOneSection
++                    : first        ? QStyleOptionHeader::Beginning
++                    : last         ? QStyleOptionHeader::End
++                                   : QStyleOptionHeader::Middle;
++
+     if ( flags & wxCONTROL_DISABLED )
+     {
+         option.palette.setCurrentColorGroup(QPalette::Disabled);

@@ -23,6 +23,10 @@ features=(--disable-debug --enable-optimise --disable-sys-libs
   --disable-fontdlg --disable-coldlg --disable-finddlg --disable-numberdlg --disable-printarch
   --disable-postscript --disable-prefseditor --disable-uiactionsim --disable-taskbarbutton
   --disable-notifmsg --disable-mdi --disable-docview --disable-tarstream --disable-fswatcher)
+# our fixes to wxWidgets 3.3 (wx-patches, upstream candidates), once
+for p in "$(dirname "$(realpath "$0")")"/wx-patches/*.patch; do
+  patch -d "$src33" -p1 -R -s -f --dry-run <"$p" >/dev/null 2>&1 || patch -d "$src33" -p1 -s <"$p"
+done
 size=(CFLAGS="-Os -ffunction-sections -fdata-sections -fPIC" CXXFLAGS="-Os -ffunction-sections -fdata-sections -fPIC")
 build() { # name, wx source, configure args...
   local name=$1 src=$2; shift 2

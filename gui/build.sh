@@ -23,7 +23,10 @@ if [[ -n ${WX_GTK:-} && -n ${WX_QT:-} ]]; then
     # wxQt's list has Qt libraries the window doesn't use
     read -ra wx <<<"$("${!var}/bin/wx-config" --cxxflags --libs core,base | tr '\n' ' ' |
       sed -E 's/-lQt6(OpenGL[A-Za-z]*|Test)\b//g')"
-    g++ "${flags[@]}" -fPIC -shared -fvisibility=hidden -DDMS_GUI_MODULE app.cpp -o "$tmp/module-$tk.so" \
+    # the Qt module asks Qt itself a few things
+    qt=()
+    [[ $tk == qt ]] && read -ra qt <<<"$(pkg-config --cflags Qt6Widgets)"
+    g++ "${flags[@]}" "${qt[@]}" -fPIC -shared -fvisibility=hidden -DDMS_GUI_MODULE app.cpp -o "$tmp/module-$tk.so" \
       "${wx[@]}" -Wl,--gc-sections -Wl,--exclude-libs,ALL -s
     zstd -q -19 "$tmp/module-$tk.so" -o "$tmp/module-$tk.so.zst"
   done

@@ -82,7 +82,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: gui/.wx
-          key: wx-${{ hashFiles('gui/ci.sh', 'gui/wx-configure.sh', 'gui/Dockerfile') }}
+          key: wx-${{ hashFiles('gui/ci.sh', 'gui/wx-configure.sh', 'gui/wx-patches/*', 'gui/Dockerfile') }}
 
       - name: Build dms-gui
         run: |

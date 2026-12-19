@@ -4,6 +4,9 @@
 #include <wx/wx.h>
 #include <wx/notebook.h>
 #include <wx/dataview.h>
+#ifdef __WXQT__
+#include <QTreeWidget>
+#endif
 #include <wx/choicdlg.h>
 #include <wx/dirdlg.h>
 #include <wx/artprov.h>
@@ -310,7 +313,22 @@ static wxTextCtrl *textField(wxWindow *parent, long style = 0) {
   return t;
 }
 
-// A table (one column: a list); on Windows rows as high as text fields.
+#ifdef __WXQT__
+// A row as high as the style makes Qt's own lists' rows (wxQt's tables,
+// drawn by wx, don't ask it).
+static int themeRowHeight() {
+  static int h = [] {
+    QTreeWidget probe;
+    new QTreeWidgetItem(&probe, QStringList{"Ag"});
+    probe.ensurePolished();
+    return probe.sizeHintForRow(0);
+  }();
+  return h;
+}
+#endif
+
+// A table (one column: a list); on Windows rows as high as text fields,
+// on Qt as the style's lists.
 static wxDataViewListCtrl *table(wxWindow *parent, long style = 0, const wxSize &size = wxDefaultSize) {
   auto *t = new wxDataViewListCtrl(parent, wxID_ANY, wxDefaultPosition, size, style);
 #ifdef __WXMSW__
@@ -320,6 +338,7 @@ static wxDataViewListCtrl *table(wxWindow *parent, long style = 0, const wxSize 
   // wxQt gives every control the palette's window colour, also this table
   // drawn by wx itself; lists have the base colour
   t->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_LISTBOX));
+  t->SetRowHeight(themeRowHeight());
 #endif
   return t;
 }
@@ -463,8 +482,10 @@ class LanguageList : public wxPanel {
 
   // As high as n rows: three show the usual languages, it scrolls with more.
   int rowsHigh(int n) const {
-#ifdef __WXMSW__
+#if defined(__WXMSW__)
     int row = FromDIP(fieldHeight);
+#elif defined(__WXQT__)
+    int row = themeRowHeight();
 #else
     int row = list->GetCharHeight() + FromDIP(8); // about the theme's
 #endif
