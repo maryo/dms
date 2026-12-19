@@ -381,31 +381,36 @@ private:
 // Icons on 11, Segoe MDL2 Assets on 10), else a plain arrow; elsewhere
 // the theme's icon.
 static wxButton *arrowButton(wxWindow *parent, bool isUp) {
+  // square, as high as buttons with text
 #ifdef __WXMSW__
+  int h = parent->FromDIP(buttonHeight);
+#else
+  auto *text = new wxButton(parent, wxID_ANY, "Add...");
+  int h = text->GetBestSize().y;
+  text->Destroy();
+#endif
+  // chevrons as Windows' own (where its icon font is, as in floe)
   for (const char *face : {"Segoe Fluent Icons", "Segoe MDL2 Assets"}) {
     if (wxFontEnumerator::IsValidFacename(face)) {
       auto *b = new wxButton(parent, wxID_ANY, wxString(wxUniChar(isUp ? 0xE70E : 0xE70D)), wxDefaultPosition,
                              wxDefaultSize, wxBU_EXACTFIT);
       b->SetFont(wxFont(wxFontInfo(9).FaceName(face)));
-      b->SetMinSize(b->FromDIP(wxSize(buttonHeight, buttonHeight)));
+      b->SetMinSize(wxSize(h, h));
       return b;
     }
   }
+#ifdef __WXMSW__
   auto *b = new wxButton(parent, wxID_ANY, U(isUp ? "▲" : "▼"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
-  b->SetMinSize(b->FromDIP(wxSize(buttonHeight, buttonHeight)));
-  return b;
 #else
-  // a push button with the icon, framed as buttons are (an icon-only
-  // bitmap button may be drawn flat)
+  // a push button with the theme's chevron icon, framed as buttons are (an
+  // icon-only bitmap button may be drawn flat)
   auto *b = new wxButton(parent, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
-  b->SetBitmap(wxArtProvider::GetBitmapBundle(isUp ? wxART_GO_UP : wxART_GO_DOWN, wxART_BUTTON));
-  // square, as high as the theme's buttons with text beside it
-  auto *text = new wxButton(parent, wxID_ANY, "Add...");
-  int h = text->GetBestSize().y;
-  text->Destroy();
+  wxBitmapBundle icon = wxArtProvider::GetBitmapBundle(isUp ? "pan-up-symbolic" : "pan-down-symbolic", wxART_BUTTON);
+  if (!icon.IsOk()) icon = wxArtProvider::GetBitmapBundle(isUp ? wxART_GO_UP : wxART_GO_DOWN, wxART_BUTTON);
+  b->SetBitmap(icon);
+#endif
   b->SetMinSize(wxSize(h, h));
   return b;
-#endif
 }
 
 // Up and down arrows, one under the other.
