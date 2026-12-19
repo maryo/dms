@@ -101,7 +101,9 @@ func WriteFile(path string, data []byte) error {
 // the devices file has them) gets without a profile of its own (by Uuid or
 // Ip), as dms with the config of the file would give them:
 // {"Transcode": true, "BurnInSubtitles": "image",
-// "PreferredSubtitleLanguages": ["cze"]}.
+// "PreferredSubtitleLanguages": ["cze"], "PreferOriginalAudio": true,
+// "PreferredAudioLanguages": [], "AvoidedAudioLanguages": ["cze"],
+// "PlainSubtitles": true, "EmbeddedSubtitleLineBreak": "cr"}.
 func DeviceDefaults(configPath, device string) (map[string]any, error) {
 	data, err := os.ReadFile(configPath)
 	if errors.Is(err, os.ErrNotExist) {
@@ -150,14 +152,22 @@ func DeviceDefaults(configPath, device string) (map[string]any, error) {
 			userAgent = k.UserAgent
 		}
 	}
-	transcode, burnIn, languages := ps.DeviceDefaults(userAgent, desc)
-	if languages == nil {
-		languages = []string{}
+	s := ps.DeviceDefaults(userAgent, desc)
+	list := func(l []string) []string {
+		if l == nil {
+			return []string{}
+		}
+		return l
 	}
 	return map[string]any{
-		"Transcode":                  transcode && !c.NoTranscode,
-		"BurnInSubtitles":            burnIn,
-		"PreferredSubtitleLanguages": languages,
+		"Transcode":                  s.Transcode && !c.NoTranscode,
+		"BurnInSubtitles":            s.BurnInSubtitles,
+		"PreferredSubtitleLanguages": list(s.PreferredSubtitleLanguages),
+		"PreferOriginalAudio":        s.PreferOriginalAudio,
+		"PreferredAudioLanguages":    list(s.PreferredAudioLanguages),
+		"AvoidedAudioLanguages":      list(s.AvoidedAudioLanguages),
+		"PlainSubtitles":             s.PlainSubtitles,
+		"EmbeddedSubtitleLineBreak":  s.EmbeddedSubtitleLineBreak,
 	}, nil
 }
 

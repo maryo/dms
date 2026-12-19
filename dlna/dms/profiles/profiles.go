@@ -805,17 +805,37 @@ func SortKnownDevices(devices []KnownDevice) {
 	})
 }
 
+// DeviceSettings are the settings a GUI offers per device.
+type DeviceSettings struct {
+	Transcode                  bool
+	BurnInSubtitles            string
+	PreferredSubtitleLanguages []string
+	PreferOriginalAudio        bool
+	PreferredAudioLanguages    []string
+	AvoidedAudioLanguages      []string
+	PlainSubtitles             bool
+	EmbeddedSubtitleLineBreak  string
+}
+
 // DeviceDefaults are what a device gets of the settings a GUI offers
 // beside the defaults, from the profiles (those of the device alone, by
-// Uuid or Ip, left out of them by the caller): whether it is given
-// transcodes, which subtitles are burnt in, the languages preferred.
-func (ps *Profiles) DeviceDefaults(userAgent string, d DeviceDescription) (transcode bool, burnIn string, languages []string) {
+// Uuid or Ip, left out of them by the caller).
+func (ps *Profiles) DeviceDefaults(userAgent string, d DeviceDescription) DeviceSettings {
 	var devices []DeviceDescription
 	if d.UDN != "" || d.ModelName != "" || d.Manufacturer != "" {
 		devices = append(devices, d)
 	}
 	p, _ := ps.ForDevice(userAgent, "", devices)
-	return p.Transcode.IsEnabled(), p.BurnInMode(), p.PreferredSubtitleLanguages
+	return DeviceSettings{
+		Transcode:                  p.Transcode.IsEnabled(),
+		BurnInSubtitles:            p.BurnInMode(),
+		PreferredSubtitleLanguages: p.PreferredSubtitleLanguages,
+		PreferOriginalAudio:        p.PreferOriginalAudio,
+		PreferredAudioLanguages:    p.PreferredAudioLanguages,
+		AvoidedAudioLanguages:      p.AvoidedAudioLanguages,
+		PlainSubtitles:             p.PlainSubtitles,
+		EmbeddedSubtitleLineBreak:  p.EmbeddedSubtitleLineBreak,
+	}
 }
 
 // None are no profiles: every device served alike.

@@ -190,8 +190,8 @@ func dmscfg_forget_device(config, device *C.char, errOut **C.char) C.int {
 }
 
 // dmscfg_device_defaults are the settings the device (its UDN, else its
-// address) gets without a profile of its own, as JSON: {"Transcode":
-// true, "BurnInSubtitles": "image", "PreferredSubtitleLanguages": […]}.
+// address) gets without a profile of its own, as JSON (see
+// dmsconfig.DeviceDefaults).
 //
 //export dmscfg_device_defaults
 func dmscfg_device_defaults(config, device *C.char, errOut **C.char) *C.char {

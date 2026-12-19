@@ -960,7 +960,12 @@ public:
                           wxTE_MULTILINE | wxTE_READONLY | wxHSCROLL | wxTE_DONTWRAP);
     text->SetFont(wxFont(wxFontInfo(9).Family(wxFONTFAMILY_TELETYPE)));
     sizer->Add(text, 1, wxEXPAND | wxALL, 10 + edge(this));
+    debug = new wxCheckBox(this, wxID_ANY, "Log every request for a video");
+    debug->SetToolTip("When each part of a video was asked for and sent: to see what a TV did\n"
+                      "(when it stopped, say). The log is kept small: older lines go.");
+    sizer->Add(debug, 0, wxLEFT | wxRIGHT | wxBOTTOM, 10);
   }
+  wxCheckBox *debug; // LogLevel debug
 };
 
 // The config file the window changes: -config's, else the installed
@@ -982,11 +987,17 @@ struct Settings {
   // on those allowed (AllowedNetworks)
   bool anyNetwork = true;
   bool markLastPlayed = false;
+  // the audio, of the profile for all devices
+  bool preferOriginal = false;
+  std::vector<std::string> audioPreferred, audioAvoided;
+  bool debugLog = false; // LogLevel debug
   std::vector<std::pair<std::string, std::string>> networks; // router, name
   bool inPath = false, inFolders = false; // where the config has the folders
   bool operator==(const Settings &o) const {
     return friendlyName == o.friendlyName && charset == o.charset && languages == o.languages && folders == o.folders &&
-           anyNetwork == o.anyNetwork && networks == o.networks && markLastPlayed == o.markLastPlayed;
+           anyNetwork == o.anyNetwork && networks == o.networks && markLastPlayed == o.markLastPlayed &&
+           preferOriginal == o.preferOriginal && audioPreferred == o.audioPreferred &&
+           audioAvoided == o.audioAvoided && debugLog == o.debugLog;
   }
   bool operator!=(const Settings &o) const { return !(*this == o); }
   // One folder, unnamed: its content, as Path; else Folders.
@@ -997,17 +1008,26 @@ struct Settings {
 struct DeviceSettings {
   bool ownLanguages = false;
   std::vector<std::string> languages;
+  int original = 0; // default, on, off
+  bool ownPreferred = false, ownAvoided = false;
+  std::vector<std::string> audioPreferred, audioAvoided;
   int transcode = 0; // default, on, off
   int burnIn = 0;    // default, image, all, none
+  int plain = 0;     // default, on, off
+  int lineBreak = 0; // default, as in the file, cr, lf
   bool remove = false; // its own settings removed, all of them
   bool operator==(const DeviceSettings &o) const {
     return ownLanguages == o.ownLanguages && (!ownLanguages || languages == o.languages) &&
-           transcode == o.transcode && burnIn == o.burnIn && remove == o.remove;
+           original == o.original && ownPreferred == o.ownPreferred &&
+           (!ownPreferred || audioPreferred == o.audioPreferred) && ownAvoided == o.ownAvoided &&
+           (!ownAvoided || audioAvoided == o.audioAvoided) && transcode == o.transcode && burnIn == o.burnIn &&
+           plain == o.plain && lineBreak == o.lineBreak && remove == o.remove;
   }
   bool operator!=(const DeviceSettings &o) const { return !(*this == o); }
   bool defaults() const { return *this == DeviceSettings(); }
 };
 static const char *burnInValues[] = {"", "image", "all", "none"};
+static const char *lineBreakValues[] = {nullptr, "", "cr", "lf"};
 
 // A device as the Devices page told it.
 struct DeviceRef {
@@ -1052,6 +1072,8 @@ class Frame : public wxFrame {
   wxChoice *charset;
   wxDataViewListCtrl *folders;
   // the networks served on
+  wxCheckBox *preferOriginal;
+  LanguageList *audioPref, *audioAvoid;
   wxCheckBox *anyNet; // not only on those listed
   wxCheckBox *markLast; // MarkLastPlayed
   wxDataViewListCtrl *nets; // name, router
@@ -1068,9 +1090,9 @@ class Frame : public wxFrame {
 
   // the selected device's settings
   wxStaticBox *devBox;
-  wxCheckBox *devUseDefaults;
-  LanguageList *devLangs;
-  wxChoice *devTranscode, *devBurnIn;
+  wxCheckBox *devUseDefaults, *devPrefDefaults, *devAvoidDefaults;
+  LanguageList *devLangs, *devAudioPref, *devAudioAvoid;
+  wxChoice *devOriginal, *devTranscode, *devBurnIn, *devPlain, *devLineBreak;
   wxButton *devRemove;
   std::string devKey; // the device shown; "" none
   std::map<std::string, DeviceRef> devRefs;
@@ -1498,6 +1520,20 @@ class Frame : public wxFrame {
       ds.ownLanguages = true;
       for (auto &c : l.items) ds.languages.push_back(c.str());
     }
+    const Json &ap = (*p)["preferredAudioLanguages"], &aa = (*p)["avoidedAudioLanguages"];
+    if (ap.type == Json::Array) {
+      ds.ownPreferred = true;
+      for (auto &c : ap.items) ds.audioPreferred.push_back(c.str());
+    }
+    if (aa.type == Json::Array) {
+      ds.ownAvoided = true;
+      for (auto &c : aa.items) ds.audioAvoided.push_back(c.str());
+    }
+    if ((*p)["preferOriginalAudio"].type == Json::Bool) ds.original = (*p)["preferOriginalAudio"].b ? 1 : 2;
+    if ((*p)["plainSubtitles"].type == Json::Bool) ds.plain = (*p)["plainSubtitles"].b ? 1 : 2;
+    const Json &lb = (*p)["embeddedSubtitleLineBreak"];
+    for (int i = 1; i < 4; i++)
+      if (lb.type == Json::String && lb.s == lineBreakValues[i]) ds.lineBreak = i;
     const Json &t = (*p)["transcode"];
     if (t["enabled"].type == Json::Bool) ds.transcode = t["enabled"].b ? 1 : 2;
     for (int i = 1; i < 4; i++)
@@ -1509,8 +1545,15 @@ class Frame : public wxFrame {
     DeviceSettings ds;
     ds.ownLanguages = !devUseDefaults->GetValue();
     if (ds.ownLanguages) ds.languages = devLangs->codes();
+    ds.original = devOriginal->GetSelection();
+    ds.ownPreferred = !devPrefDefaults->GetValue();
+    if (ds.ownPreferred) ds.audioPreferred = devAudioPref->codes();
+    ds.ownAvoided = !devAvoidDefaults->GetValue();
+    if (ds.ownAvoided) ds.audioAvoided = devAudioAvoid->codes();
     ds.transcode = devTranscode->GetSelection();
     ds.burnIn = devBurnIn->GetSelection();
+    ds.plain = devPlain->GetSelection();
+    ds.lineBreak = devLineBreak->GetSelection();
     return ds;
   }
 
@@ -1521,6 +1564,10 @@ class Frame : public wxFrame {
 
   void askDeviceDefaults() {
     devDefaults = Json();
+    // until told: what the settings for all devices say
+    devOriginal->SetString(0, preferOriginal->GetValue() ? "Default (on)" : "Default (off)");
+    devPlain->SetString(0, "Default");
+    devLineBreak->SetString(0, "Default");
     showDefaultLanguages();
     if (devKey.empty()) return;
     LibResult r = deviceDefaults(devKey);
@@ -1530,22 +1577,34 @@ class Frame : public wxFrame {
     devTranscode->SetString(0, d["transcode"].b ? "Default (on)" : "Default (off)");
     std::string b = d["burnInSubtitles"].str();
     devBurnIn->SetString(0, b == "all" ? "Default (all)" : b == "none" ? "Default (none)" : "Default (image only)");
+    devOriginal->SetString(0, d["preferOriginalAudio"].b ? "Default (on)" : "Default (off)");
+    devPlain->SetString(0, d["plainSubtitles"].b ? "Default (on)" : "Default (off)");
+    std::string lb = d["embeddedSubtitleLineBreak"].str();
+    devLineBreak->SetString(0, lb == "cr" ? "Default (CR)" : lb == "lf" ? "Default (LF)" : "Default (as in the file)");
     showDefaultLanguages();
   }
 
+  // "Use defaults (Czech, English)": the languages the device gets
+  // without its own, from the config's key; the list for all devices until
+  // told.
   void showDefaultLanguages() {
-    std::vector<std::string> codes = langs->codes();
-    if (devDefaults.type == Json::Object) {
-      codes.clear();
-      for (auto &c : devDefaults["preferredSubtitleLanguages"].items) codes.push_back(c.str());
-    }
-    wxString l;
-    for (auto &c : codes) {
-      wxString n = languageName(c);
-      l += (l.empty() ? "" : ", ") + n.BeforeFirst(' ');
-    }
-    devUseDefaults->SetLabel(l.empty() ? wxString("Use defaults (none)") : "Use defaults (" + l + ")");
-    devUseDefaults->GetParent()->Layout();
+    auto label = [this](wxCheckBox *box, const LanguageList *all, const char *key) {
+      std::vector<std::string> codes = all->codes();
+      if (devDefaults.type == Json::Object) {
+        codes.clear();
+        for (auto &c : devDefaults[key].items) codes.push_back(c.str());
+      }
+      wxString l;
+      for (auto &c : codes) {
+        wxString n = languageName(c);
+        l += (l.empty() ? "" : ", ") + n.BeforeFirst(' ');
+      }
+      box->SetLabel(l.empty() ? wxString("Use defaults (none)") : "Use defaults (" + l + ")");
+      devicesPage->Layout();
+    };
+    label(devUseDefaults, langs, "preferredSubtitleLanguages");
+    label(devPrefDefaults, audioPref, "preferredAudioLanguages");
+    label(devAvoidDefaults, audioAvoid, "avoidedAudioLanguages");
   }
 
   void showDevice(const std::string &key) {
@@ -1555,12 +1614,22 @@ class Frame : public wxFrame {
     devUseDefaults->SetValue(!ds.ownLanguages);
     // own languages start from the defaults
     devLangs->setCodes(ds.ownLanguages ? ds.languages : langs->codes());
-    devLangs->Enable2(!key.empty() && ds.ownLanguages);
+    devPrefDefaults->SetValue(!ds.ownPreferred);
+    devAudioPref->setCodes(ds.ownPreferred ? ds.audioPreferred : audioPref->codes());
+    devAvoidDefaults->SetValue(!ds.ownAvoided);
+    devAudioAvoid->setCodes(ds.ownAvoided ? ds.audioAvoided : audioAvoid->codes());
+    devOriginal->SetSelection(ds.original);
     devTranscode->SetSelection(ds.transcode);
     devBurnIn->SetSelection(ds.burnIn);
-    for (wxWindow *w : std::initializer_list<wxWindow *>{devUseDefaults, devTranscode, devBurnIn}) w->Enable(!key.empty());
+    devPlain->SetSelection(ds.plain);
+    devLineBreak->SetSelection(ds.lineBreak);
+    for (wxWindow *w : std::initializer_list<wxWindow *>{devUseDefaults, devPrefDefaults, devAvoidDefaults, devOriginal,
+                                                         devTranscode, devBurnIn, devPlain, devLineBreak})
+      w->Enable(!key.empty());
     devBox->Enable(!key.empty());
-    if (!key.empty()) devLangs->Enable2(ds.ownLanguages);
+    devLangs->Enable2(!key.empty() && ds.ownLanguages);
+    devAudioPref->Enable2(!key.empty() && ds.ownPreferred);
+    devAudioAvoid->Enable2(!key.empty() && ds.ownAvoided);
     devRemove->Enable(!key.empty() && !ds.remove && devRefs.count(key) && ownProfile(devRefs[key]).second);
   }
 
@@ -1591,7 +1660,12 @@ class Frame : public wxFrame {
             more = more || (!Json::sameName(t.first, "enabled") && !Json::sameName(t.first, "burnInSubtitles"));
         } else
           more = more || (!Json::sameName(m.first, "uuid") && !Json::sameName(m.first, "ip") &&
-                          !Json::sameName(m.first, "preferredSubtitleLanguages"));
+                          !Json::sameName(m.first, "preferredSubtitleLanguages") &&
+                          !Json::sameName(m.first, "preferOriginalAudio") &&
+                          !Json::sameName(m.first, "preferredAudioLanguages") &&
+                          !Json::sameName(m.first, "avoidedAudioLanguages") &&
+                          !Json::sameName(m.first, "plainSubtitles") &&
+                          !Json::sameName(m.first, "embeddedSubtitleLineBreak"));
       }
       if (!more) {
         cmds.push_back({"config", "unset", U(("profiles.\"" + name + "\"").c_str())});
@@ -1608,13 +1682,29 @@ class Frame : public wxFrame {
                       U(jsonString(d.udn.empty() ? d.address : d.udn).c_str())});
     }
     wxString at = U(("profiles.\"" + name + "\".").c_str());
-    if (e.ownLanguages != s.ownLanguages || (e.ownLanguages && e.languages != s.languages)) {
-      if (!e.ownLanguages) cmds.push_back({"config", "unset", at + "preferredSubtitleLanguages"});
+    auto languages = [&](const char *key, bool own, bool wasOwn, const std::vector<std::string> &l,
+                         const std::vector<std::string> &was) {
+      if (own == wasOwn && (!own || l == was)) return;
+      if (!own) cmds.push_back({"config", "unset", at + key});
       else {
         std::string v;
-        for (auto &l : e.languages) v += (v.empty() ? "" : ", ") + jsonString(l);
-        cmds.push_back({"config", "set", at + "preferredSubtitleLanguages", U(("[" + v + "]").c_str())});
+        for (auto &c : l) v += (v.empty() ? "" : ", ") + jsonString(c);
+        cmds.push_back({"config", "set", at + key, U(("[" + v + "]").c_str())});
       }
+    };
+    auto onOff = [&](const char *key, int v, int was) {
+      if (v == was) return;
+      if (v == 0) cmds.push_back({"config", "unset", at + key});
+      else cmds.push_back({"config", "set", at + key, v == 1 ? "true" : "false"});
+    };
+    languages("preferredSubtitleLanguages", e.ownLanguages, s.ownLanguages, e.languages, s.languages);
+    onOff("preferOriginalAudio", e.original, s.original);
+    languages("preferredAudioLanguages", e.ownPreferred, s.ownPreferred, e.audioPreferred, s.audioPreferred);
+    languages("avoidedAudioLanguages", e.ownAvoided, s.ownAvoided, e.audioAvoided, s.audioAvoided);
+    onOff("plainSubtitles", e.plain, s.plain);
+    if (e.lineBreak != s.lineBreak) {
+      if (e.lineBreak == 0) cmds.push_back({"config", "unset", at + "embeddedSubtitleLineBreak"});
+      else cmds.push_back({"config", "set", at + "embeddedSubtitleLineBreak", U(jsonString(lineBreakValues[e.lineBreak]).c_str())});
     }
     if (e.transcode != s.transcode) {
       if (e.transcode == 0) cmds.push_back({"config", "unset", at + "transcode.enabled"});
@@ -1634,6 +1724,10 @@ class Frame : public wxFrame {
     int c = charset->GetSelection();
     s.charset = c <= 0 ? "" : utf8(charset->GetString(c));
     s.languages = langs->codes();
+    s.preferOriginal = preferOriginal->GetValue();
+    s.audioPreferred = audioPref->codes();
+    s.audioAvoided = audioAvoid->codes();
+    s.debugLog = logPage->debug->GetValue();
     for (unsigned i = 0; i < (unsigned)folders->GetItemCount(); i++)
       s.folders.emplace_back(utf8(folders->GetTextValue(i, 0)), utf8(folders->GetTextValue(i, 1)));
     s.anyNetwork = anyNet->GetValue();
@@ -1733,6 +1827,10 @@ class Frame : public wxFrame {
   void showSettings(const Settings &s) {
     name->ChangeValue(U(s.friendlyName.c_str()));
     langs->setCodes(s.languages);
+    preferOriginal->SetValue(s.preferOriginal);
+    audioPref->setCodes(s.audioPreferred);
+    audioAvoid->setCodes(s.audioAvoided);
+    logPage->debug->SetValue(s.debugLog);
     int c = s.charset.empty() ? 0 : charset->FindString(U(s.charset.c_str()), true);
     if (c == wxNOT_FOUND) c = charset->Append(U(s.charset.c_str()));
     charset->SetSelection(c);
@@ -1780,6 +1878,7 @@ class Frame : public wxFrame {
       allowedNetworks(s.networks, present);
       s.anyNetwork = !present;
       s.markLastPlayed = c["markLastPlayed"].b;
+      s.debugLog = wxString(U(c["logLevel"].str().c_str())).IsSameAs("debug", false);
       self->nowNets = currentNetworks();
       for (auto &n : s.networks)
         if (n.second.empty())
@@ -1792,6 +1891,9 @@ class Frame : public wxFrame {
         if (all) {
           self->allProfile = p.first;
           for (auto &l : p.second["preferredSubtitleLanguages"].items) s.languages.push_back(l.str());
+          s.preferOriginal = p.second["preferOriginalAudio"].b;
+          for (auto &l : p.second["preferredAudioLanguages"].items) s.audioPreferred.push_back(l.str());
+          for (auto &l : p.second["avoidedAudioLanguages"].items) s.audioAvoided.push_back(l.str());
           break;
         }
       }
@@ -1866,15 +1968,28 @@ class Frame : public wxFrame {
       if (s.markLastPlayed) cmds.push_back({"config", "set", "markLastPlayed", "true"});
       else cmds.push_back({"config", "unset", "markLastPlayed"});
     }
-    if (s.languages != saved.languages) {
-      std::string profile = allProfile.empty() ? "All devices" : allProfile;
-      wxString path = U(("profiles.\"" + profile + "\".preferredSubtitleLanguages").c_str());
-      if (s.languages.empty()) cmds.push_back({"config", "unset", path});
+    std::string profile = allProfile.empty() ? "All devices" : allProfile;
+    auto languages = [&](const char *key, const std::vector<std::string> &l, const std::vector<std::string> &was) {
+      if (l == was) return;
+      wxString path = U(("profiles.\"" + profile + "\"." + key).c_str());
+      if (l.empty()) cmds.push_back({"config", "unset", path});
       else {
         std::string v;
-        for (auto &l : s.languages) v += (v.empty() ? "[" : ", ") + jsonString(l);
+        for (auto &c : l) v += (v.empty() ? "[" : ", ") + jsonString(c);
         cmds.push_back({"config", "set", path, U((v + "]").c_str())});
       }
+    };
+    languages("preferredSubtitleLanguages", s.languages, saved.languages);
+    if (s.preferOriginal != saved.preferOriginal) {
+      wxString path = U(("profiles.\"" + profile + "\".preferOriginalAudio").c_str());
+      if (s.preferOriginal) cmds.push_back({"config", "set", path, "true"});
+      else cmds.push_back({"config", "unset", path});
+    }
+    languages("preferredAudioLanguages", s.audioPreferred, saved.audioPreferred);
+    languages("avoidedAudioLanguages", s.audioAvoided, saved.audioAvoided);
+    if (s.debugLog != saved.debugLog) {
+      if (s.debugLog) cmds.push_back({"config", "set", "logLevel", "\"debug\""});
+      else cmds.push_back({"config", "unset", "logLevel"});
     }
     // on any network: the list kept, commented out
     if (s.anyNetwork != saved.anyNetwork || s.networks != saved.networks)
@@ -2019,7 +2134,14 @@ public:
     nb = new wxNotebook(root, wxID_ANY);
 #endif
     rs->Add(nb, 1, wxEXPAND);
-    const wxString langTip = "Offered first, in this order: some TVs show only the first subtitles.";
+    const wxString langTip = "Offered first, in this order: some TVs show only the first subtitles.\n"
+                             "In videos, the first is turned on, unless it is in the language of the audio.";
+    const wxString originalTip = "In videos with several audio tracks, the original one is played:\n"
+                                 "as the video marks it, or names it (\"English [Original]\").";
+    const wxString prefAudioTip = "In videos with several audio tracks, these languages are played next\n"
+                                  "(after the original, if preferred), in this order: to get dubbing, say.";
+    const wxString avoidAudioTip = "In videos with several audio tracks, these languages are played last:\n"
+                                   "those videos often have them dubbed.";
     const wxString burnTip = "Drawn into a converted video, subtitles are always shown.\n"
                              "Image only: Blu-ray and DVD subtitles (pictures, which devices can't take\n"
                              "as files), when there are no text ones in a preferred language.\n"
@@ -2032,14 +2154,33 @@ public:
     g->AddGrowableCol(1);
     name = textField(share);
     field(share, g, "Server name:", name, "");
-    langs = new LanguageList(share);
-    field(share, g, "Preferred subtitle languages:", langs, langTip, wxALIGN_TOP | wxTOP, langs->labelTop());
     wxString charsets[] = {"(none)", "windows-1250", "iso-8859-2", "windows-1252", "iso-8859-1", "windows-1251"};
     charset = new Choice(share, WXSIZEOF(charsets), charsets);
     charset->SetSelection(0);
     field(share, g, "Fallback subtitle charset:", charset,
           "For subtitle files neither UTF-8 nor UTF-16,\nsuch as older Czech ones (windows-1250).");
     s->Add(g, 0, wxEXPAND | wxALL, 10);
+
+    // the languages side by side, each named over it
+    auto *lr = new wxBoxSizer(wxHORIZONTAL);
+    auto column = [share, lr](const wxString &label, const wxString &tip) {
+      auto *c = new wxBoxSizer(wxVERTICAL);
+      auto *l = new wxStaticText(share, wxID_ANY, label);
+      l->SetToolTip(tip);
+      c->Add(l, 0, wxBOTTOM, 4);
+      auto *list = new LanguageList(share, true);
+      list->SetToolTip(tip);
+      c->Add(list, 1, wxEXPAND);
+      lr->Add(c, 1, wxEXPAND | (lr->IsEmpty() ? 0 : wxLEFT), 12);
+      return list;
+    };
+    langs = column("Preferred subtitle languages:", langTip);
+    audioPref = column("Preferred audio languages:", prefAudioTip);
+    audioAvoid = column("Avoided audio languages:", avoidAudioTip);
+    s->Add(lr, 0, wxEXPAND | wxLEFT | wxRIGHT, 10);
+    preferOriginal = new wxCheckBox(share, wxID_ANY, "Prefer the original audio");
+    preferOriginal->SetToolTip(originalTip);
+    s->Add(preferOriginal, 0, wxALL, 10);
 
     s->Add(new wxStaticText(share, wxID_ANY, "Folders:"), 0, wxLEFT | wxRIGHT, 10);
     auto *fs = new wxBoxSizer(wxHORIZONTAL);
@@ -2063,7 +2204,7 @@ public:
     int arrows = 4 + std::max(arrow->GetBestSize().x, arrow->GetMinSize().x);
     arrow->Destroy();
     fs->AddSpacer(arrows);
-    sideButtons = {langs->addButton(), langs->removeButton(), addF, renameF, removeF};
+    sideButtons = {addF, renameF, removeF};
     s->Add(fs, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
     markLast = new wxCheckBox(share, wxID_ANY, "Show what was played last");
     markLast->SetToolTip(U("Devices show \"03 (\u25B6) The War\", and \"(\u25B6) Season 1\" first."));
@@ -2168,41 +2309,78 @@ public:
       showDefaultLanguages();
       changed();
     };
+    audioPref->onChange = langs->onChange;
+    audioAvoid->onChange = langs->onChange;
+    preferOriginal->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent &) {
+      if (devDefaults.type != Json::Object) devOriginal->SetString(0, preferOriginal->GetValue() ? "Default (on)" : "Default (off)");
+      changed();
+    });
 
     // Devices
     devicesPage = new DevicesPage(nb, [&](wxStaticBoxSizer *box) {
       devBox = box->GetStaticBox();
       auto *bp = devBox;
-      auto *dg = new wxFlexGridSizer(2, 8, 8);
-      dg->AddGrowableCol(1);
-      auto *langPanel = new wxPanel(bp);
-      auto *lp = new wxBoxSizer(wxVERTICAL);
-      devUseDefaults = new wxCheckBox(langPanel, wxID_ANY, "Use defaults");
-      devUseDefaults->SetValue(true);
-      devLangs = new LanguageList(langPanel, true);
-      devLangs->Enable2(false);
-      devUseDefaults->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent &e) {
-        devLangs->Enable2(!e.IsChecked());
-        deviceChanged();
-      });
-      devLangs->onChange = [this] { deviceChanged(); };
-      lp->Add(devUseDefaults);
-      lp->Add(devLangs, 0, wxEXPAND | wxTOP, 4);
-      langPanel->SetSizer(lp);
-      field(bp, dg, "Preferred subtitle languages:", langPanel,
-            langTip + "\nFor this device, unless the defaults are used.", wxALIGN_TOP | wxTOP);
+      // the languages side by side, each named over it; the choices
+      // below, two to a row
+      auto *lr = new wxBoxSizer(wxHORIZONTAL);
+      auto *cg = new wxFlexGridSizer(4, 8, 8);
+      cg->AddGrowableCol(1);
+      cg->AddGrowableCol(3);
+      // a list of languages with "Use defaults" over it
+      auto ownList = [this, bp, lr](const wxString &label, const wxString &tip, wxCheckBox *&useDefaults,
+                                    LanguageList *&list) {
+        auto *c = new wxBoxSizer(wxVERTICAL);
+        auto *l = new wxStaticText(bp, wxID_ANY, label);
+        wxString t = tip + "\nFor this device, unless the defaults are used.";
+        l->SetToolTip(t);
+        c->Add(l, 0, wxBOTTOM, 4);
+        useDefaults = new wxCheckBox(bp, wxID_ANY, "Use defaults");
+        useDefaults->SetValue(true);
+        useDefaults->SetToolTip(t);
+        list = new LanguageList(bp, true);
+        list->Enable2(false);
+        LanguageList *ll = list;
+        useDefaults->Bind(wxEVT_CHECKBOX, [this, ll](wxCommandEvent &e) {
+          ll->Enable2(!e.IsChecked());
+          deviceChanged();
+        });
+        list->onChange = [this] { deviceChanged(); };
+        c->Add(useDefaults);
+        c->Add(list, 1, wxEXPAND | wxTOP, 4);
+        lr->Add(c, 1, wxEXPAND | (lr->IsEmpty() ? 0 : wxLEFT), 12);
+      };
+      ownList("Preferred subtitle languages:", langTip, devUseDefaults, devLangs);
+      ownList("Preferred audio languages:", prefAudioTip, devPrefDefaults, devAudioPref);
+      ownList("Avoided audio languages:", avoidAudioTip, devAvoidDefaults, devAudioAvoid);
       wxString onOff[] = {"Default (on)", "On", "Off"};
+      devOriginal = new Choice(bp, 3, onOff);
+      devOriginal->SetSelection(0);
+      field(bp, cg, "Prefer the original audio:", devOriginal,
+            originalTip + "\nDefault: by the settings for all devices.");
       devTranscode = new Choice(bp, 3, onOff);
       devTranscode->SetSelection(0);
-      field(bp, dg, "Transcode unsupported formats:", devTranscode,
+      field(bp, cg, "Transcode unsupported formats:", devTranscode,
             "Videos it can't play are converted while playing.\n"
             "Default: by its profile and the settings for all devices.");
       wxString burn[] = {"Default (image only)", "Image only", "All", "None"};
       devBurnIn = new Choice(bp, 4, burn);
       devBurnIn->SetSelection(0);
-      field(bp, dg, "Burn in subtitles when transcoding:", devBurnIn,
+      field(bp, cg, "Burn in subtitles when transcoding:", devBurnIn,
             burnTip + "\nDefault: by its profile and the settings for all devices.");
-      box->Add(dg, 0, wxEXPAND | wxALL, 8);
+      devPlain = new Choice(bp, 3, onOff);
+      devPlain->SetSelection(0);
+      field(bp, cg, "Plain subtitles:", devPlain,
+            "Subtitles without their markup (<i>, <font ...>, {\\an8}), for TVs that show it as text.\n"
+            "Default: by its profile and the settings for all devices.");
+      wxString breaks[] = {"Default (as in the file)", "As in the file", "CR", "LF"};
+      devLineBreak = new Choice(bp, 4, breaks);
+      devLineBreak->SetSelection(0);
+      field(bp, cg, "Subtitle line breaks in videos:", devLineBreak,
+            "For TVs that break the lines of subtitles in a video only at one of them,\n"
+            "joining them otherwise (some Samsung TVs: CR).\n"
+            "Default: by its profile and the settings for all devices.");
+      box->Add(lr, 0, wxEXPAND | wxALL, 8);
+      box->Add(cg, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
       devRemove = button(bp, "Remove settings");
       box->Add(devRemove, 0, wxALIGN_RIGHT | wxRIGHT | wxBOTTOM, 8);
       devRemove->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
@@ -2212,8 +2390,8 @@ public:
         showDevice(devKey);
         changed();
       });
-      devTranscode->Bind(wxEVT_CHOICE, [this](wxCommandEvent &) { deviceChanged(); });
-      devBurnIn->Bind(wxEVT_CHOICE, [this](wxCommandEvent &) { deviceChanged(); });
+      for (wxChoice *c : {devOriginal, devTranscode, devBurnIn, devPlain, devLineBreak})
+        c->Bind(wxEVT_CHOICE, [this](wxCommandEvent &) { deviceChanged(); });
     });
     devicesPage->onSelect = [this](const Json *d) {
       std::string key;
@@ -2227,6 +2405,7 @@ public:
     nb->AddPage(devicesPage, "Devices");
 
     logPage = new LogPage(nb);
+    logPage->debug->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent &) { changed(); });
     nb->AddPage(logPage, "Log");
 #ifdef __WXMSW__
     {

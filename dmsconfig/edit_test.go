@@ -95,8 +95,8 @@ func TestDeviceDefaults(t *testing.T) {
 		`[{"udn": "uuid:TV", "manufacturer": "Samsung Electronics", "address": "1.2.3.4", "seen": "NOW"}]`,
 		"NOW", time.Now().Format(time.RFC3339), 1)), 0o644)
 	for device, want := range map[string]string{
-		"uuid:TV": `{"BurnInSubtitles":"all","PreferredSubtitleLanguages":["cze"],"Transcode":true}`,
-		"5.6.7.8": `{"BurnInSubtitles":"image","PreferredSubtitleLanguages":["cze"],"Transcode":true}`,
+		"uuid:TV": `{"AvoidedAudioLanguages":[],"BurnInSubtitles":"all","EmbeddedSubtitleLineBreak":"","PlainSubtitles":false,"PreferOriginalAudio":false,"PreferredAudioLanguages":[],"PreferredSubtitleLanguages":["cze"],"Transcode":true}`,
+		"5.6.7.8": `{"AvoidedAudioLanguages":[],"BurnInSubtitles":"image","EmbeddedSubtitleLineBreak":"","PlainSubtitles":false,"PreferOriginalAudio":false,"PreferredAudioLanguages":[],"PreferredSubtitleLanguages":["cze"],"Transcode":true}`,
 	} {
 		d, err := DeviceDefaults(config, device)
 		if err != nil {
