@@ -45,12 +45,19 @@ func Open(r io.ReadSeeker, o Options) (f io.ReadSeeker, ok bool, err error) {
 		tracks[i] = e.Track
 	}
 	var left []uint64
-	if plan, needed := MakePlan(tracks, o.Rules); needed {
-		content, err := t.Rewrite(plan)
-		if err != nil {
+	plan, needed := MakePlan(tracks, o.Rules)
+	var content []byte
+	var at int64
+	if needed {
+		at, content, err = t.Patch(plan)
+		// only the order and default flags: no room for them is no error,
+		// the file is as good as it is
+		if err != nil && o.Rules.MaxTracks > 0 && len(tracks) > o.Rules.MaxTracks {
 			return nil, false, err
 		}
-		f, ok = NewFile(r, t.Offset, content), true
+	}
+	if content != nil {
+		f, ok = NewFile(r, at, content), true
 		kept := map[int]bool{}
 		for _, i := range plan.Keep {
 			kept[i] = true

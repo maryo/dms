@@ -61,11 +61,12 @@ func TestReadTracks(t *testing.T) {
 		got = append(got, e.Track)
 	}
 	want := []Track{
-		{Type: "video", Language: "eng"}, // no Language element: English
-		{Type: "audio", Language: "cze"},
-		{Type: "subtitle", Language: "eng", SDH: true},
-		{Type: "subtitle", Language: "eng"},
-		{Type: "subtitle", Language: "ger", Forced: true},
+		// no Language element: English; no FlagDefault: default
+		{Type: "video", Language: "eng", Default: true},
+		{Type: "audio", Language: "cze", Default: true},
+		{Type: "subtitle", Language: "eng", SDH: true, Default: true},
+		{Type: "subtitle", Language: "eng", Default: true},
+		{Type: "subtitle", Language: "ger", Forced: true, Default: true},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v\nwant %+v", got, want)
@@ -97,14 +98,12 @@ func TestPatched(t *testing.T) {
 	var langs []string
 	for _, e := range tr.Entries {
 		def := "-"
-		for _, c := range children(e.Raw[2:]) {
-			if c.id == idFlagDefault && uintValue(c.data) == 1 {
-				def = "default"
-			}
+		if e.Track.Default {
+			def = "default"
 		}
 		langs = append(langs, e.Track.Type+":"+e.Track.Language+":"+def)
 	}
-	want := []string{"video:eng:-", "audio:eng:-", "subtitle:cze:default", "subtitle:cze:-", "subtitle:eng:-", "subtitle:eng:-", "subtitle:und:-", "subtitle:spa:-", "subtitle:ger:-"}
+	want := []string{"video:eng:default", "audio:eng:default", "subtitle:cze:default", "subtitle:cze:-", "subtitle:eng:-", "subtitle:eng:-", "subtitle:und:-", "subtitle:spa:-", "subtitle:ger:-"}
 	if !reflect.DeepEqual(langs, want) {
 		t.Errorf("got %v\nwant %v", langs, want)
 	}

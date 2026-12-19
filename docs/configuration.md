@@ -212,7 +212,17 @@ profiles for the same device) is logged; the other profiles still apply.
   that crash seeking in files with many tracks. The subtitles kept are the
   most wanted, in the order below.
 - `preferredSubtitleLanguages`: subtitle languages wanted first, ISO 639
-  (`["cze", "eng"]`).
+  (`["cze", "eng"]`). In Matroska files they are also put first, and the
+  first is turned on, unless it is in the language of the audio played (or
+  in one listed after it): then only forced subtitles in that language are.
+- `preferOriginalAudio`: in Matroska files, the original audio first and
+  turned on: the track flagged so, or else one named so (`"English
+  [Original]"`, `"Noruego [V.O.]"`).
+- `preferredAudioLanguages`: audio languages next, ISO 639 (`["cze"]` to
+  get Czech dubbing).
+- `avoidedAudioLanguages`: audio languages last, as they are often dubbed
+  (`["cze", "slo"]` for originals rather than Czech or Slovak dubbing).
+  With none of these three, the audio is as in the file.
 - `plainSubtitles`: subtitles without markup (`<i>`, `{\an8}`), for devices
   that show it as text; also those in Matroska files (the files themselves
   aren't changed).

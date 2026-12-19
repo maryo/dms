@@ -75,6 +75,13 @@ type Profile struct {
 	// video's subtitles, offered first (renderers may show only the
 	// first), and kept first when MaxTracks leaves some out.
 	PreferredSubtitleLanguages []string `json:",omitempty"`
+	// The audio of Matroska files: the original first (the track flagged
+	// so, else named so), then the preferred languages (ISO 639-2), then
+	// the others, then the avoided languages (often dubbed); the first is
+	// the default. As in the file when none is set.
+	PreferOriginalAudio     bool     `json:",omitempty"`
+	PreferredAudioLanguages []string `json:",omitempty"`
+	AvoidedAudioLanguages   []string `json:",omitempty"`
 
 	// What it plays, by container; the rest is transcoded when the server
 	// transcodes. Empty: everything.

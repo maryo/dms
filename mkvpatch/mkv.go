@@ -20,6 +20,8 @@ const (
 	idFlagDefault   = 0x88
 	idFlagForced    = 0x55AA
 	idFlagHearing   = 0x55AB
+	idFlagOriginal  = 0x55AE
+	idName          = 0x536E
 	idLanguage      = 0x22B59C
 	idLanguageBCP47 = 0x22B59D
 	idVoid          = 0xEC
@@ -45,6 +47,10 @@ type Tracks struct {
 	// element's ID and size).
 	Offset, Length int64
 	Entries        []Entry
+	// The length of its size, before Offset; and of the Void element right
+	// after it (muxers leave room there for changes), 0 if there is none.
+	sizeLength int
+	spare      int64
 }
 
 // Entry is a TrackEntry element as it is in the file.
@@ -78,6 +84,7 @@ func ReadTracks(r io.ReadSeeker) (*Tracks, error) {
 		return nil, ErrNotMatroska
 	}
 	for br.pos < maxHeaderScan {
+		start := br.pos
 		id, size, err := br.header()
 		if err != nil {
 			return nil, ErrNotMatroska
@@ -94,13 +101,17 @@ func ReadTracks(r io.ReadSeeker) (*Tracks, error) {
 		if size > 16<<20 {
 			return nil, fmt.Errorf("Tracks element of %d bytes", size)
 		}
-		t := &Tracks{Offset: br.pos, Length: size}
+		t := &Tracks{Offset: br.pos, Length: size, sizeLength: int(br.pos-start) - 4}
 		content := make([]byte, size)
 		if _, err := io.ReadFull(br, content); err != nil {
 			return nil, err
 		}
 		if t.Entries, err = parseEntries(content); err != nil {
 			return nil, err
+		}
+		at := br.pos
+		if id, size, err := br.header(); err == nil && id == idVoid && size >= 0 {
+			t.spare = br.pos - at + size
 		}
 		return t, nil
 	}
@@ -116,7 +127,7 @@ func parseEntries(content []byte) ([]Entry, error) {
 		}
 		end := p + n + int(size)
 		if id == idTrackEntry {
-			e := Entry{Raw: content[p:end], Track: Track{Type: "other", Language: "eng"}}
+			e := Entry{Raw: content[p:end], Track: Track{Type: "other", Language: "eng", Default: true}}
 			bcp47 := ""
 			for _, c := range children(content[p+n : end]) {
 				switch c.id {
@@ -137,6 +148,12 @@ func parseEntries(content []byte) ([]Entry, error) {
 					e.Track.Forced = uintValue(c.data) == 1
 				case idFlagHearing:
 					e.Track.SDH = uintValue(c.data) == 1
+				case idFlagDefault:
+					e.Track.Default = uintValue(c.data) == 1
+				case idFlagOriginal:
+					e.Track.Original = uintValue(c.data) == 1
+				case idName:
+					e.Track.Name = string(bytes.TrimRight(c.data, "\x00"))
 				case idTrackNumber:
 					e.Number = uintValue(c.data)
 				case idCodecID:
@@ -157,40 +174,121 @@ func parseEntries(content []byte) ([]Entry, error) {
 }
 
 // Rewrite is the content of a Tracks element of the same length with only
-// the planned entries, in the planned order, and the subtitles' default
-// flags set as planned; the bytes left over are an EBML Void element.
+// the planned entries, in the planned order, and their default flags set as
+// planned; the bytes left over are an EBML Void element.
 func (t *Tracks) Rewrite(p Plan) ([]byte, error) {
+	return t.rewrite(p, t.Length, true, false)
+}
+
+// Patch is what to put at the offset at to serve the file with its tracks
+// as planned: the Tracks content rewritten (see Rewrite); if a flag written
+// out doesn't fit, with the size of Tracks before it, taking the Void
+// element after it too; if it still doesn't, the entries go without the
+// elements that say only what is so by default; and at last the flags are
+// set only where they are written out already (the order is as planned).
+func (t *Tracks) Patch(p Plan) (at int64, b []byte, err error) {
+	if b, err = t.Rewrite(p); err == nil {
+		return t.Offset, b, nil
+	}
+	room := t.Length + t.spare
+	size := make([]byte, t.sizeLength)
+	if t.spare == 0 || !putSize(size, int(room)) {
+		room, size = t.Length, nil
+	}
+	for _, how := range []struct{ add, shrink bool }{{true, false}, {true, true}, {false, false}, {false, true}} {
+		if b, err = t.rewrite(p, room, how.add, how.shrink); err == nil {
+			return t.Offset - int64(len(size)), append(size, b...), nil
+		}
+	}
+	return 0, nil, err
+}
+
+// rewrite is the entries planned, room bytes with a Void element after
+// them; their flags written out if add allows, the elements with default
+// values left out if shrink says so.
+func (t *Tracks) rewrite(p Plan, room int64, add, shrink bool) ([]byte, error) {
 	var out []byte
 	for _, i := range p.Keep {
-		e := t.Entries[i]
-		if e.Track.Type != "subtitle" {
-			out = append(out, e.Raw...)
-			continue
+		e := t.Entries[i].Raw
+		if shrink {
+			e = withoutDefaults(e)
 		}
-		var def byte
-		if i == p.DefaultSubtitle {
-			def = 1
+		switch typ := t.Entries[i].Track.Type; {
+		case p.Audio && typ == "audio":
+			e = withFlagDefault(e, i == p.DefaultAudio, add)
+		case p.Subtitles && typ == "subtitle":
+			e = withFlagDefault(e, i == p.DefaultSubtitle, add)
 		}
-		out = append(out, withFlagDefault(e.Raw, def)...)
+		out = append(out, e...)
 	}
-	void, err := voidElement(t.Length - int64(len(out)))
+	left := room - int64(len(out))
+	if left == 0 {
+		return out, nil
+	}
+	void, err := voidElement(left)
 	if err != nil {
 		return nil, err
 	}
 	return append(out, void...), nil
 }
 
-// withFlagDefault is the TrackEntry with its FlagDefault set (written out:
-// it is 1 when left out).
-func withFlagDefault(raw []byte, value byte) []byte {
+// defaultValues are the elements of a TrackEntry (their IDs) that may be
+// left out when they have these values, their defaults.
+var defaultValues = map[uint32][]byte{
+	0xB9:     {1}, // FlagEnabled
+	0x9C:     {1}, // FlagLacing
+	0xAA:     {1}, // CodecDecodeAll
+	0x55AA:   {0}, // FlagForced
+	0x55AB:   {0}, // FlagHearingImpaired
+	0x55AC:   {0}, // FlagVisualImpaired
+	0x55AD:   {0}, // FlagTextDescriptions
+	0x55AE:   {0}, // FlagOriginal
+	0x55AF:   {0}, // FlagCommentary
+	0x6DE7:   {0}, // MinCache
+	0x55EE:   {0}, // MaxBlockAdditionID
+	0x56AA:   {0}, // CodecDelay
+	0x56BB:   {0}, // SeekPreRoll
+	0x22B59C: []byte("eng"),
+}
+
+// withoutDefaults is the TrackEntry without the elements that have their
+// default values.
+func withoutDefaults(raw []byte) []byte {
 	_, _, n, _ := elementHeader(raw)
 	var content []byte
 	for _, c := range children(raw[n:]) {
-		if c.id != idFlagDefault {
-			content = append(content, c.raw...)
+		if d, ok := defaultValues[c.id]; ok {
+			if len(d) == 1 && len(c.data) <= 8 && uintValue(c.data) == uint64(d[0]) ||
+				len(d) > 1 && bytes.Equal(bytes.TrimRight(c.data, "\x00"), d) {
+				continue
+			}
 		}
+		content = append(content, c.raw...)
 	}
-	content = append(content, idFlagDefault, 0x81, value)
+	return append(append(encodeID(idTrackEntry), encodeSize(int64(len(content)))...), content...)
+}
+
+// withFlagDefault is the TrackEntry with its FlagDefault set: changed where
+// it is, else (it is 1 when left out) written out if 0 and add allows.
+func withFlagDefault(raw []byte, on, add bool) []byte {
+	var value byte
+	if on {
+		value = 1
+	}
+	_, _, n, _ := elementHeader(raw)
+	at := n
+	for _, c := range children(raw[n:]) {
+		if c.id == idFlagDefault && len(c.data) == 1 {
+			out := append([]byte(nil), raw...)
+			out[at+len(c.raw)-1] = value
+			return out
+		}
+		at += len(c.raw)
+	}
+	if on || !add {
+		return raw
+	}
+	content := append(append([]byte(nil), raw[n:]...), idFlagDefault, 0x81, value)
 	return append(append(encodeID(idTrackEntry), encodeSize(int64(len(content)))...), content...)
 }
 

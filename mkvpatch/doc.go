@@ -10,6 +10,11 @@
 // out are) are made Void elements too, as players may skip the rest of a
 // cluster at a block of a track they don't know.
 //
+// For the audio and subtitles wanted (see MakePlan), the Tracks element is
+// sent with its entries in another order and other default flags; flags
+// written out where they weren't take the room of the Void element muxers
+// leave after it.
+//
 // For renderers that show the markup of text subtitles as text, or take
 // other line breaks, the subtitles' blocks are sent changed (see
 // subtitles.go).
