@@ -1185,6 +1185,14 @@ class Frame : public wxFrame {
   void relayout() {
     // as big as all it holds: a row shown makes it taller
     wxSize best = root->GetBestSize(), now = GetClientSize();
+#ifdef __WXQT__
+    // wxQt sizes the tabs as their page and tab bar, without the frame the
+    // style draws around the page: what's missing, measured once shown
+    if (wxWindow *page = nb->GetCurrentPage(); page && page->GetSize().x > 0) {
+      wxSize miss = nb->GetSize() - nb->CalcSizeFromPage(page->GetSize());
+      best += wxSize(std::max(0, miss.x), std::max(0, miss.y));
+    }
+#endif
     SetMinClientSize(best);
     if (now.y < best.y || now.x < best.x) SetClientSize(wxSize(std::max(now.x, best.x), std::max(now.y, best.y)));
     root->Layout();
@@ -2512,6 +2520,10 @@ public:
       SetMinClientSize(best);
     }
 
+#ifdef __WXQT__
+    // once shown: the tabs' frame is measured then
+    CallAfter([this] { relayout(); });
+#endif
     if (const char *t = getenv("DMS_GUI_TAB")) nb->SetSelection(atoi(t)); // for screenshots
     nb->Bind(wxEVT_NOTEBOOK_PAGE_CHANGED, [this](wxBookCtrlEvent &e) {
       e.Skip();
