@@ -1250,14 +1250,17 @@ class Frame : public wxFrame {
     long guarded = fw.current & fw.enabled;
     bool bad = fw.error.empty() && guarded && !fw.letsIn();
     fwState->SetLabel(!fw.error.empty() ? wxString("The firewall's settings can't be read.")
+                      : !fw.current     ? wxString("This computer isn't on a network.")
                       : !guarded        ? "Windows Defender Firewall is off on this " + networks(fw.current, false) + "."
                       : bad ? "The firewall blocks dms on this " + networks(fw.current, false) +
                                   ", so devices don't see it."
                             : "The firewall allows dms on this " + networks(fw.current, false) + ".");
     fwState->SetForegroundColour(bad ? *wxRED : wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT));
     fwState->SetToolTip(!fw.error.empty() ? U(fw.error.c_str())
-                                          : "dms is allowed on " + networks(fw.allowed) + "; this computer is on " +
-                                                networks(fw.current) + ".");
+                                          : (fw.allowed ? "dms is allowed on " + networks(fw.allowed) + ". "
+                                                        : wxString("dms isn't allowed on any network. ")) +
+                                                (fw.current ? "This computer is on " + networks(fw.current) + "."
+                                                            : wxString("This computer isn't on a network.")));
     // no rule yet: one made for private networks at once; else changed
     fwB->SetLabel(fw.allowed ? "Firewall..." : "Allow access");
     fwB->SetToolTip(fw.allowed ? wxString() : "Allow dms on private networks, then choose others.");
