@@ -555,7 +555,9 @@ public:
     top->Add(outer(list), 1, wxEXPAND | wxALL, e);
     if (below) {
       top->Add(arrows, 0, wxLEFT, 6 - e);
-      list->SetMinSize(wxSize(-1, rowsHigh(3)));
+      // at least as wide as the buttons under it
+      auto w = [](wxWindow *b) { return std::max(b->GetMinSize().x, b->GetBestSize().x); };
+      list->SetMinSize(wxSize(w(add) + 6 + w(remove) - e, rowsHigh(3)));
       auto *s = new wxBoxSizer(wxVERTICAL);
       s->Add(top, 1, wxEXPAND);
       auto *b = new wxBoxSizer(wxHORIZONTAL);
