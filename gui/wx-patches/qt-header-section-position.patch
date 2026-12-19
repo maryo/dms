@@ -1,20 +1,31 @@
+diff --git a/src/generic/headerctrlg.cpp b/src/generic/headerctrlg.cpp
+index 243d92d..7f138d2 100644
+--- a/src/generic/headerctrlg.cpp
++++ b/src/generic/headerctrlg.cpp
+@@ -575,7 +575,7 @@ void wxHeaderCtrl::OnPaint(wxPaintEvent& WXUNUSED(event))
+         params.m_labelBitmap = col.GetBitmapBundle().GetBitmapFor(this);
+         params.m_labelAlignment = col.GetAlignment();
+ 
+-#ifdef __WXGTK__
++#if defined(__WXGTK__) || defined(__WXQT__)
+         if (i == m_numColumns - 1 && xpos + colWidth >= w)
+         {
+             state |= wxCONTROL_DIRTY;
 diff --git a/src/qt/renderer.cpp b/src/qt/renderer.cpp
-index 5d268c9..ee219f2 100644
+index 5d268c9..b3c39b3 100644
 --- a/src/qt/renderer.cpp
 +++ b/src/qt/renderer.cpp
-@@ -185,6 +185,19 @@ wxRendererQt::DrawHeaderButton(wxWindow *win,  wxDC& dc, const wxRect& rect, int
+@@ -185,6 +185,17 @@ wxRendererQt::DrawHeaderButton(wxWindow *win,  wxDC& dc, const wxRect& rect, int
      option.initFrom(qtWidget);
      option.rect = wxQtConvertRect(rect);
  
-+    // Tell the style where the section is, as QHeaderView does: styles don't
-+    // draw the separator after the last section, next to the frame.
-+    const bool first = rect.GetLeft() <= 0;
-+    const bool last = rect.GetRight() >= win->GetClientSize().x - 1;
-+    if ( first && last )
++    // The first and the last sections are marked as in wxGTK: styles don't
++    // draw the separator after the last one, next to the frame.
++    if ( (flags & wxCONTROL_SPECIAL) && (flags & wxCONTROL_DIRTY) )
 +        option.position = QStyleOptionHeader::OnlyOneSection;
-+    else if ( first )
++    else if ( flags & wxCONTROL_SPECIAL )
 +        option.position = QStyleOptionHeader::Beginning;
-+    else if ( last )
++    else if ( flags & wxCONTROL_DIRTY )
 +        option.position = QStyleOptionHeader::End;
 +    else
 +        option.position = QStyleOptionHeader::Middle;
