@@ -1,17 +1,23 @@
+diff --git a/src/qt/renderer.cpp b/src/qt/renderer.cpp
+index 5d268c9..ee219f2 100644
 --- a/src/qt/renderer.cpp
 +++ b/src/qt/renderer.cpp
-@@ -185,6 +185,15 @@
+@@ -185,6 +185,19 @@ wxRendererQt::DrawHeaderButton(wxWindow *win,  wxDC& dc, const wxRect& rect, int
      option.initFrom(qtWidget);
      option.rect = wxQtConvertRect(rect);
  
-+    // where the section is, as QHeaderView tells it: styles leave out the
-+    // separator after the last one, which would be beside the frame
-+    const int width = win->GetClientSize().x;
-+    const bool first = rect.GetLeft() <= 0, last = rect.GetRight() >= width - 1;
-+    option.position = first && last ? QStyleOptionHeader::OnlyOneSection
-+                    : first        ? QStyleOptionHeader::Beginning
-+                    : last         ? QStyleOptionHeader::End
-+                                   : QStyleOptionHeader::Middle;
++    // Tell the style where the section is, as QHeaderView does: styles don't
++    // draw the separator after the last section, next to the frame.
++    const bool first = rect.GetLeft() <= 0;
++    const bool last = rect.GetRight() >= win->GetClientSize().x - 1;
++    if ( first && last )
++        option.position = QStyleOptionHeader::OnlyOneSection;
++    else if ( first )
++        option.position = QStyleOptionHeader::Beginning;
++    else if ( last )
++        option.position = QStyleOptionHeader::End;
++    else
++        option.position = QStyleOptionHeader::Middle;
 +
      if ( flags & wxCONTROL_DISABLED )
      {
