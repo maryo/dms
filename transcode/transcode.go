@@ -23,26 +23,28 @@ func Pipe(args []string, stderr io.Writer) (io.ReadCloser, error) {
 }
 
 // Invokes an external command and returns a reader from its stdout. The
-// command is waited on asynchronously.
-func transcodePipe(args []string, stderr io.Writer) (r io.ReadCloser, err error) {
+// command is waited on asynchronously. Its output goes through an io.Pipe:
+// Wait closes the pipe of StdoutPipe as soon as the command exits, and a
+// command that ended quickly lost the output not read yet; Wait returns
+// here only once the reader has taken all of it (or closed the reader).
+func transcodePipe(args []string, stderr io.Writer) (io.ReadCloser, error) {
 	slog.Info("transcode command", "args", args)
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Stderr = stderr
-	r, err = cmd.StdoutPipe()
-	if err != nil {
-		return
-	}
-	err = cmd.Start()
-	if err != nil {
-		return
+	pr, pw := io.Pipe()
+	cmd.Stdout = pw
+	if err := cmd.Start(); err != nil {
+		pw.Close()
+		return nil, err
 	}
 	go func() {
 		err := cmd.Wait()
 		if err != nil {
 			slog.Info("command failed", "args", args, "error", err)
 		}
+		pw.Close()
 	}()
-	return
+	return pr, nil
 }
 
 // Return a series of ffmpeg arguments that pick specific codecs for specific
