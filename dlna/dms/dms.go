@@ -335,8 +335,8 @@ type Server struct {
 	// What short subtitle URLs stand for, by token (see captionURL).
 	subtitleLinks sync.Map
 	// the languages told from subtitle files' text, by their paths (until
-	// a file changes; see textLanguage): captions are looked for at each
-	// browse
+	// a file changes; see textLanguage): a transcode's subtitles are looked
+	// for at each read
 	detectedLanguages sync.Map
 	// The character set subtitle files are read in when they aren't UTF-8,
 	// nor UTF-16 (with a byte order mark or without), e.g. "windows-1250":

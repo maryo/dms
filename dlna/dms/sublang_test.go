@@ -103,13 +103,8 @@ func TestTextLanguagePreferred(t *testing.T) {
 	cs = append(cs, cs...)
 	cs = append(cs, cs...)
 	s := &Server{FS: fstest.MapFS{"show/e1.mkv": {Data: []byte("x")}, "show/e1.srt": {Data: cs}}}
-	got := func(langs ...string) string {
-		var l []string
-		for _, c := range s.captionsFor("show/e1.mkv", false, &Profile{PreferredSubtitleLanguages: langs}) {
-			l = append(l, c.Language)
-		}
-		return strings.Join(l, ",")
-	}
+	c := s.captionsFor("show/e1.mkv", false, &Profile{})[0]
+	got := func(langs ...string) string { return s.textLanguage(c, &Profile{PreferredSubtitleLanguages: langs}) }
 	if l := got("cze", "eng"); l != canonicalLanguage("cze") {
 		t.Errorf("preferring Czech: %q", l)
 	}

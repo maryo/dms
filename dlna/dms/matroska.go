@@ -87,7 +87,14 @@ func (s *Server) matroskaSubtitles(videoPath string, p *Profile) []matroskaSubti
 			s.Logger.Info("subtitles not in the transcode", "path", c.Path, "error", err)
 			continue
 		}
-		subs = append(subs, matroskaSubtitle{file: file, language: c.Language, forced: c.Forced, sdh: c.SDH})
+		// a file not saying its language told it from its text (here
+		// alone: only a track's language is shown, not the files'
+		// offered when browsing)
+		language := c.Language
+		if language == "" {
+			language = s.textLanguage(c, p)
+		}
+		subs = append(subs, matroskaSubtitle{file: file, language: language, forced: c.Forced, sdh: c.SDH})
 	}
 	if info, err := s.ffmpegProbe(videoPath); err == nil && info != nil {
 		for _, st := range info.Streams {

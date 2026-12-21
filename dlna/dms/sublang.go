@@ -13,15 +13,14 @@ import (
 )
 
 // Subtitle files that don't say their language in their name (02.srt) are
-// told it from their text, so that renderers name their track ("English"
-// where they would show a bare "Language") and they rank with the
-// preferred languages. As Episodist does (whatlang, of which whatlanggo is
-// the Go port), but in pieces of about 2000 characters: whatlanggo gets
-// longer texts wrong (Czech subtitles of 5000 characters told as Polish,
-// of 10000 as Yoruba). The language most pieces are reliably told as, when
-// they are two at least and two thirds of them agree; and only a language
-// the profile prefers subtitles in (others aren't chosen anyway): else
-// untagged as before.
+// told it from their text in Matroska transcodes, so that renderers name
+// their track ("English" where they would show a bare "Language"). As
+// Episodist does (whatlang, of which whatlanggo is the Go port), but in
+// pieces of about 2000 characters: whatlanggo gets longer texts wrong (Czech
+// subtitles of 5000 characters told as Polish, of 10000 as Yoruba). The
+// language most pieces are reliably told as, when they are two at least and
+// two thirds of them agree; and only a language the profile prefers
+// subtitles in (others aren't chosen anyway): else untagged as before.
 //
 // Tried on 321 embedded tracks of known languages and 790 Czech and English
 // files: wrong guesses were languages whatlanggo doesn't know (Basque,

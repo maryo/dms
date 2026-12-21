@@ -82,9 +82,6 @@ func (s *Server) captionsFor(videoPath string, embedded bool, p *Profile) []capt
 				}
 			}
 		}
-		if c.Language == "" {
-			c.Language = s.textLanguage(c, p)
-		}
 		ret = append(ret, c)
 	}
 	if embedded {
