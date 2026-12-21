@@ -410,12 +410,14 @@ static wxString netshProfiles(long p) {
 }
 
 // The firewall's rule for dms (named as the service) made anew for the
-// profiles; none for no profile. As an administrator.
+// profiles, from the local subnet only (the internet's not let in, even
+// without a router, as dms's default allowedIps); none for no profile. As
+// an administrator.
 static void setFirewall(long profiles) {
   netsh("delete rule name=" + quoteArg(serviceName()));
   if (profiles)
     netsh("add rule name=" + quoteArg(serviceName()) + " dir=in action=allow profile=" + netshProfiles(profiles) +
-          " program=" + quoteArg(serviceDms()));
+          " remoteip=localsubnet program=" + quoteArg(serviceDms()));
 }
 
 // The folder of the service's logs: logs beside its settings when they
@@ -503,7 +505,7 @@ static std::string install(const wxString &config, const wxString &sid, long fir
   if (firewallProfiles) {
     netsh("delete rule name=" + quoteArg(serviceName()));
     netsh("add rule name=" + quoteArg(serviceName()) + " dir=in action=allow profile=" +
-          netshProfiles(firewallProfiles) + " program=" + quoteArg(dmsExe()));
+          netshProfiles(firewallProfiles) + " remoteip=localsubnet program=" + quoteArg(dmsExe()));
   }
   if (err.empty() && !StartServiceW(s, 0, nullptr)) err = winError(GetLastError());
   else if (err.empty() && !waitFor(s, SERVICE_RUNNING)) err = "it didn't start in 30 seconds";
