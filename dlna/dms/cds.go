@@ -327,7 +327,12 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 	transcoded = transcoded && mimeType.IsVideo()
 	if transcoded {
 		var size, rate int64
-		if profile.SeeksByBytes() {
+		switch {
+		case profile.Matroska():
+			plan = byteSeekPlan(profile, plan)
+			rate = matroskaRate(profile, plan)
+			size = matroskaLayout(profile, plan).Size
+		case profile.SeeksByBytes():
 			plan = byteSeekPlan(profile, plan)
 			rate = muxRate(profile, plan)
 			size = byteSeekSize(rate, plan.duration)
@@ -360,7 +365,9 @@ func (me *contentDirectoryService) cdsObjectToUpnpavObject(
 			item.Res = append(item.Res, transcodeResources(host, cdsObject.Path, resolution, resDuration)...)
 		}
 		captions := me.captionsFor(cdsObject.Path, transcoded, profile)
-		if transcoded && plan.burnsIn() {
+		if transcoded && profile.Matroska() {
+			captions = nil // all in the Matroska transcode
+		} else if transcoded && plan.burnsIn() {
 			if plan.burnText != nil {
 				me.prefetchEmbeddedCaptions([]caption{*plan.burnText})
 			}

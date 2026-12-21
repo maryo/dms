@@ -99,7 +99,11 @@ type TranscodeSettings struct {
 	// (DLNA's TimeSeekRange, as Windows Media Player, LG, Sony, newer
 	// Samsung TVs do); "ts-bytes": MPEG-TS at a constant rate, so that its
 	// size and the time at each byte are exact (the padding is sent too),
-	// for renderers that seek only by bytes.
+	// for renderers that seek only by bytes; "mkv": Matroska with all the
+	// video's subtitles and its audio in it (chosen, and subtitles switched
+	// off, on the renderer), its index made up front so that renderers
+	// seeking by it (Samsung TVs) seek by bytes (see package mkvseek). The
+	// video is always transcoded (its key frames every two seconds).
 	Format string `json:",omitempty"`
 	// false: nothing transcoded for the renderer, though it doesn't play
 	// it (as NoTranscode for the server). Default true.
@@ -273,9 +277,9 @@ func (p *Profile) LineBreak() []byte {
 func (p *Profile) validate() error {
 	var errs []error
 	switch p.TranscodeFormat() {
-	case "ts", "ts-bytes":
+	case "ts", "ts-bytes", "mkv":
 	default:
-		errs = append(errs, fmt.Errorf("Transcode Format %q: not \"ts\" or \"ts-bytes\"", p.Transcode.Format))
+		errs = append(errs, fmt.Errorf("Transcode Format %q: not \"ts\", \"ts-bytes\" or \"mkv\"", p.Transcode.Format))
 	}
 	switch strings.ToLower(p.Transcode.BurnInSubtitles) {
 	case "", "none", "image", "all":
@@ -670,8 +674,8 @@ func (t TranscodeSettings) IsEnabled() bool {
 	return t.Enabled == nil || *t.Enabled
 }
 
-// TranscodeFormat is the profile's Transcode Format: "ts" (the default) or
-// "ts-bytes" (others are wrong).
+// TranscodeFormat is the profile's Transcode Format: "ts" (the default),
+// "ts-bytes" or "mkv" (others are wrong).
 func (p *Profile) TranscodeFormat() string {
 	if p.Transcode.Format == "" {
 		return "ts"
@@ -717,7 +721,13 @@ func (p *Profile) BurnInTextSize() float64 {
 
 // SeeksByBytes says whether the profile's transcodes seek by bytes.
 func (p *Profile) SeeksByBytes() bool {
-	return p.TranscodeFormat() == "ts-bytes"
+	return p.TranscodeFormat() == "ts-bytes" || p.Matroska()
+}
+
+// Matroska says whether the profile's transcodes are Matroska (Format
+// "mkv").
+func (p *Profile) Matroska() bool {
+	return p.TranscodeFormat() == "mkv"
 }
 
 // DeviceDescription is what a device's UPnP description says of it.

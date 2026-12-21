@@ -234,7 +234,7 @@ profiles for the same device) is logged; the other profiles still apply.
   as UTF-8.
 - `transcode`: how videos the device doesn't play are transcoded:
   - `enabled`: `false` transcodes nothing for it (default `true`);
-  - `format`: `"ts"` (the default) or `"ts-bytes"` (see
+  - `format`: `"ts"` (the default), `"ts-bytes"` or `"mkv"` (see
     [Seeking](#seeking));
   - `burnInSubtitles`: `"image"` (the default), `"all"` or `"none"` (see
     [Subtitles burnt in](#subtitles-burnt-in));
@@ -242,8 +242,8 @@ profiles for the same device) is logged; the other profiles still apply.
     percent of the picture's (default 7.6);
   - advanced, rarely needed: `videoArgs`, `audioArgs` (ffmpeg's arguments
     for the video and audio transcoded); `muxRateMbps`, `videoRateFactor`,
-    `muxRateMinMbps`, `muxRateMaxMbps` (the bitrate of `"ts-bytes"`
-    transcodes, by default following the original's).
+    `muxRateMinMbps`, `muxRateMaxMbps` (the bitrate of `"ts-bytes"` and
+    `"mkv"` transcodes, by default following the original's).
 
 ## Subtitles
 
@@ -321,6 +321,10 @@ device's.
 - `"ts-bytes"`: for TVs that can't seek by time (older Samsungs, for
   example): the transcode has a constant bitrate, so that they can seek in
   it by bytes.
+- `"mkv"`: for the same TVs, Matroska with all the video's subtitles and
+  audio tracks in it, so that they are chosen (and subtitles switched off)
+  on the TV; its index is made up front, a point every two seconds, and
+  the TV seeks by it. The video is always transcoded.
 
 ## Bookmarks
 

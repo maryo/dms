@@ -198,12 +198,15 @@ func TestVideoFormatPlays(t *testing.T) {
 }
 
 func TestTranscodeFormat(t *testing.T) {
-	for in, bad := range map[string]bool{"": false, "ts": false, "TS-Bytes": false, "mkv": true, "avi": true} {
+	for in, bad := range map[string]bool{"": false, "ts": false, "TS-Bytes": false, "mkv": false, "avi": true} {
 		if err := (&Profile{Transcode: TranscodeSettings{Format: in}}).validate(); (err != nil) != bad {
 			t.Errorf("%q: %v", in, err)
 		}
 	}
 	if !(&Profile{Transcode: TranscodeSettings{Format: "ts-bytes"}}).SeeksByBytes() || (&Profile{}).SeeksByBytes() {
 		t.Error("seeksByBytes")
+	}
+	if mkv := (&Profile{Transcode: TranscodeSettings{Format: "mkv"}}); !mkv.Matroska() || !mkv.SeeksByBytes() {
+		t.Error("mkv seeks by bytes (its Cues)")
 	}
 }

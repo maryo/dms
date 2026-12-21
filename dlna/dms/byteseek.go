@@ -104,6 +104,10 @@ func parseByteRange(h string, size int64) (start, end int64, ok bool) {
 
 // serveByteSeekTranscode serves the transcode for a byte-seeking profile.
 func (me *Server) serveByteSeekTranscode(w http.ResponseWriter, r *http.Request, path string, p *Profile, plan transcodePlan) {
+	if p.Matroska() {
+		me.serveMatroskaTranscode(w, r, path, p, plan)
+		return
+	}
 	plan = byteSeekPlan(p, plan)
 	rate := muxRate(p, plan)
 	size := byteSeekSize(rate, plan.duration)

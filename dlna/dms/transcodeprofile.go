@@ -33,8 +33,12 @@ func profileTranscodeResource(host string, query url.Values, p *Profile, dlnaPro
 	}
 	q.Set("transcode", profileTranscode)
 	bytes := p.SeeksByBytes()
+	mime := "video/mpeg"
+	if p.Matroska() {
+		mime, dlnaProfileName = "video/x-matroska", ""
+	}
 	res := upnpav.Resource{
-		ProtocolInfo: "http-get:*:video/mpeg:" + dlna.ContentFeatures{
+		ProtocolInfo: "http-get:*:" + mime + ":" + dlna.ContentFeatures{
 			ProfileName:     dlnaProfileName,
 			SupportTimeSeek: !bytes,
 			SupportRange:    bytes,
