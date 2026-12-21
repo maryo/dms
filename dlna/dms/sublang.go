@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/abadojack/whatlanggo"
@@ -20,30 +19,49 @@ import (
 // the Go port), but in pieces of about 2000 characters: whatlanggo gets
 // longer texts wrong (Czech subtitles of 5000 characters told as Polish,
 // of 10000 as Yoruba). The language most pieces are reliably told as, when
-// they are two thirds of them at least; else untagged as before.
+// they are two at least and two thirds of them agree; and only a language
+// the profile prefers subtitles in (others aren't chosen anyway): else
+// untagged as before.
+//
+// Tried on 321 embedded tracks of known languages and 790 Czech and English
+// files: wrong guesses were languages whatlanggo doesn't know (Basque,
+// Catalan) told as the nearest it knows, sure of it, and Slovak told as
+// Czech with half the pieces agreeing (under two thirds); none was left
+// among preferred languages. Two thirds left 108 of the 790 untagged.
 
 type detectedLanguage struct {
 	modTime  time.Time
 	language string
 }
 
-// detectedLanguages caches the language told from a file's text by its path
-// (until the file changes): captions are looked for at each browse.
-var detectedLanguages sync.Map
-
 var (
 	subtitleNumberLine = regexp.MustCompile(`^\d+$`)
 	subtitleTags       = regexp.MustCompile(`<[^>]*>|\{[^}]*\}`)
 )
 
-// textLanguage is the language of a subtitle file's text, "" when it can't
-// be told (or the file read).
-func (s *Server) textLanguage(c caption) string {
+// textLanguage is the language of a subtitle file's text when the profile
+// prefers subtitles in it, "" when it can't be told (or the file read).
+func (s *Server) textLanguage(c caption, p *Profile) string {
+	l := s.fileTextLanguage(c)
+	if l == "" || p == nil {
+		return ""
+	}
+	for _, want := range p.PreferredSubtitleLanguages {
+		if canonicalLanguage(want) == l {
+			return l
+		}
+	}
+	return ""
+}
+
+// fileTextLanguage is the language of a subtitle file's text, whatever it
+// is, "" when it can't be told.
+func (s *Server) fileTextLanguage(c caption) string {
 	info, err := fs.Stat(s.FS, c.Path)
 	if err != nil {
 		return ""
 	}
-	if v, ok := detectedLanguages.Load(c.Path); ok && v.(detectedLanguage).modTime.Equal(info.ModTime()) {
+	if v, ok := s.detectedLanguages.Load(c.Path); ok && v.(detectedLanguage).modTime.Equal(info.ModTime()) {
 		return v.(detectedLanguage).language
 	}
 	text, err := s.captionText(c)
@@ -55,7 +73,7 @@ func (s *Server) textLanguage(c caption) string {
 		s.Logger.Debug("subtitle language told from its text", "path", c.Path, "language", language,
 			"pieces_agreeing", fmt.Sprintf("%.2f", confidence), "characters", length)
 	}
-	detectedLanguages.Store(c.Path, detectedLanguage{info.ModTime(), language})
+	s.detectedLanguages.Store(c.Path, detectedLanguage{info.ModTime(), language})
 	return language
 }
 
@@ -100,8 +118,8 @@ func subtitleLanguage(srt []byte) (string, float64, int) {
 			best = l
 		}
 	}
-	if len(texts) == 0 {
-		return "", 0, 0
+	if len(texts) < 2 {
+		return "", 0, length
 	}
 	share := float64(votes[best]) / float64(len(texts))
 	if best == "" || share < 2.0/3 {
