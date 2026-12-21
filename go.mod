@@ -12,3 +12,5 @@ require (
 require github.com/tailscale/hujson v0.0.0-20260302212456-ecc657c15afd
 
 require golang.org/x/image v0.36.0
+
+require github.com/abadojack/whatlanggo v1.0.1
