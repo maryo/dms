@@ -1258,11 +1258,14 @@ class Frame : public wxFrame {
   bool pickFirewall(long &picked) {
     wxDialog d(this, wxID_ANY, "Firewall");
     auto *s = new wxBoxSizer(wxVERTICAL);
-    s->Add(new wxStaticText(&d, wxID_ANY, "Allow dms on these networks, so that devices on them can see it."), 0,
-           wxALL, 12);
+    auto *intro = new wxStaticText(&d, wxID_ANY, "Allow dms on these networks, so that devices on them reach it. "
+                                                 "Always from the local network only, not the internet.");
+    intro->Wrap(d.FromDIP(420));
+    s->Add(intro, 0, wxALL, 12);
     long offered = fw.allowed;
-    auto *priv = new wxCheckBox(&d, wxID_ANY, "Private networks, such as at home");
-    auto *pub = new wxCheckBox(&d, wxID_ANY, U("Public networks, such as in a café"));
+    // the kinds as Windows 11 tells them: it makes even home networks public
+    auto *priv = new wxCheckBox(&d, wxID_ANY, "Private networks (trusted)");
+    auto *pub = new wxCheckBox(&d, wxID_ANY, "Public networks (Windows 11's default, at home too)");
     priv->SetValue(offered & service::fwPrivate);
     pub->SetValue(offered & service::fwPublic);
     s->Add(priv, 0, wxLEFT | wxRIGHT, 12);
@@ -1275,32 +1278,38 @@ class Frame : public wxFrame {
       dom->SetValue(offered & service::fwDomain);
       s->Add(dom, 0, wxLEFT | wxRIGHT | wxTOP, 12);
     }
-    // a paragraph: the computer's network, when public, with how to keep dms
-    // at home; always, before public networks are allowed, what that
-    // means (dms lets in local networks' clients only, not the internet's)
-    bool onPublic = fw.current & service::fwPublic;
-    if (onPublic)
-      s->Add(new wxStaticText(&d, wxID_ANY, "This computer is on a public network, as Windows suggests."), 0,
-             wxLEFT | wxRIGHT | wxTOP, 12);
-    s->AddSpacer(onPublic ? 2 : 12);
-    s->Add(new wxStaticText(&d, wxID_ANY, "Allowed on public networks, dms is seen on every one this computer joins."), 0,
-           wxLEFT | wxRIGHT, 12);
-    if (onPublic) {
-      s->AddSpacer(2);
-      s->Add(new wxStaticText(&d, wxID_ANY, "To use dms only at home, make your home network private instead."), 0,
-             wxLEFT | wxRIGHT, 12);
-      auto *open = button(&d, "Network settings...");
-      open->Bind(wxEVT_BUTTON, [](wxCommandEvent &) {
-        ShellExecuteW(nullptr, L"open", L"ms-settings:network-status", nullptr, nullptr, SW_SHOWNORMAL);
-      });
-      s->Add(open, 0, wxLEFT | wxRIGHT | wxTOP, 12);
-    }
+    // on a public network, public ones ticked and dms on any network: an
+    // orange warning that it is served in every one, with where to keep it
+    // to those chosen (it may be wanted: not red)
+    bool warnable = (fw.current & service::fwPublic) && anyNet->GetValue();
+    auto *warn = new wxBoxSizer(wxHORIZONTAL);
+    wxString face;
+    for (const char *f : {"Segoe Fluent Icons", "Segoe MDL2 Assets"})
+      if (face.empty() && wxFontEnumerator::IsValidFacename(f)) face = f;
+    auto *icon = new wxStaticText(&d, wxID_ANY, face.empty() ? U("\u26A0") : wxString(wxUniChar(0xE7BA)));
+    if (!face.empty()) icon->SetFont(wxFont(wxFontInfo(11).FaceName(face)));
+    icon->SetForegroundColour(wxColour(0xD2, 0x92, 0x00));
+    warn->Add(icon, 0, wxTOP, d.FromDIP(2));
+    auto *warnText = new wxStaticText(&d, wxID_ANY,
+                                      U("dms is served on every public network this computer joins. To have it "
+                                        "served only on networks chosen (at home, say), untick \u201CServe on any "
+                                        "network\u201D on the \u201CSharing\u201D tab."));
+    warnText->Wrap(d.FromDIP(390));
+    warn->Add(warnText, 1, wxLEFT, 8);
+    s->Add(warn, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 12);
+    auto showWarning = [&] {
+      s->Show(warn, warnable && pub->GetValue());
+      d.Layout();
+      d.Fit();
+    };
+    pub->Bind(wxEVT_CHECKBOX, [&](wxCommandEvent &) { showWarning(); });
     auto *buttons = new wxStdDialogButtonSizer;
     buttons->AddButton(button(&d, "Save", wxID_OK));
-    buttons->AddButton(button(&d, "Close", wxID_CANCEL));
+    buttons->AddButton(button(&d, "Cancel", wxID_CANCEL));
     buttons->Realize();
     s->Add(buttons, 0, wxEXPAND | wxALL, 12);
-    d.SetSizerAndFit(s);
+    d.SetSizer(s);
+    showWarning();
     if (d.ShowModal() != wxID_OK) return false;
     picked = (priv->GetValue() ? service::fwPrivate : 0) | (pub->GetValue() ? service::fwPublic : 0) |
              (dom ? (dom->GetValue() ? service::fwDomain : 0) : fw.allowed & service::fwDomain);
