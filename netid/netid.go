@@ -4,10 +4,11 @@
 // WPA2, WPA3: the computer joins it only if the network knows the password
 // too, so one of the same name set up by someone else can't pass for it),
 // "wifi:<name>"; a cable's by its router, the MAC address of the
-// interface's default gateway (no password to go by there). The router's
-// address alone is no secret: the Wi-Fi it runs sends one next to it to
-// anyone near. An open Wi-Fi is told by nothing, so never served. Told by
-// its name on Windows; elsewhere every network by its router, as before.
+// interface's default gateway (no password to go by there), and so an open
+// Wi-Fi: weaker, as the router's address alone is no secret (the Wi-Fi it
+// runs sends one next to it to anyone near), but better than nothing. Told
+// by its name on Windows; elsewhere every network by its router, as
+// before.
 package netid
 
 import (
@@ -27,8 +28,10 @@ type Network struct {
 	Gateway net.IP // its default gateway (IPv4)
 	// What the network is told by: "wifi:<name>" for a Wi-Fi with a
 	// password, else the gateway's MAC address, "aa:bb:cc:dd:ee:ff"; ""
-	// when not known, or an open Wi-Fi.
+	// when not known.
 	Router string
+	// A Wi-Fi without a password (told by its router alone).
+	OpenWifi bool
 }
 
 // Current are the networks of the interfaces with a default gateway; an

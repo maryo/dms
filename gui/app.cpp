@@ -235,6 +235,7 @@ static wxString dataFolder(const wxString &config) {
 struct NetInfo {
   std::string router, gateway, id, iface;
   bool served;
+  bool openWifi; // a Wi-Fi without a password: told by its router alone
 };
 
 static std::vector<NetInfo> currentNetworks() {
@@ -246,7 +247,7 @@ static std::vector<NetInfo> currentNetworks() {
   if (!r.ok || !Json::parse(r.out, j)) return nets;
   for (auto &n : j.items)
     if (!n["Router"].str().empty())
-      nets.push_back({n["Router"].str(), n["Gateway"].str(), n["ID"].str(), n["Interface"].str(), n["Served"].b});
+      nets.push_back({n["Router"].str(), n["Gateway"].str(), n["ID"].str(), n["Interface"].str(), n["Served"].b, n["OpenWifi"].b});
   return nets;
 }
 
@@ -1806,6 +1807,7 @@ class Frame : public wxFrame {
       if (listedNetwork(n.router)) continue;
       wxString name = service::networkName(U(n.id.c_str()));
       if (name.empty()) name = U(n.gateway.c_str());
+      if (n.openWifi) name += " (Wi-Fi without a password)";
       wxVector<wxVariant> row;
       row.push_back(wxVariant(name));
       row.push_back(wxVariant(U(n.router.c_str())));
@@ -1846,7 +1848,7 @@ class Frame : public wxFrame {
     std::vector<wxString> names;
     for (auto *n : missing) {
       wxString name = service::networkName(U(n->id.c_str()));
-      names.push_back(name.empty() ? U(n->gateway.c_str()) : name);
+      names.push_back((name.empty() ? U(n->gateway.c_str()) : name) + (n->openWifi ? " (Wi-Fi without a password)" : ""));
     }
     std::vector<size_t> picked;
     if (missing.size() == 1) picked.push_back(0);
@@ -2289,9 +2291,10 @@ public:
     nl->AddSpacer(10);
     nets = table(share, wxDV_SINGLE, wxSize(-1, -1));
     nets->AppendTextColumn("Network", wxDATAVIEW_CELL_EDITABLE, 280);
-    nets->AppendTextColumn("Router", wxDATAVIEW_CELL_INERT, 180);
-    nets->SetToolTip("dms serves only on these networks, told by their routers;\n"
-                     "on ones without a router (VPNs) too. Double-click to rename.");
+    nets->AppendTextColumn("Told by", wxDATAVIEW_CELL_INERT, 180);
+    nets->SetToolTip("dms serves only on these networks: a Wi-Fi with a password by its name,\n"
+                     "others by their routers; on ones without a router (VPNs) too.\n"
+                     "Double-click to rename.");
     nets->SetMinSize(wxSize(-1, nets->GetCharHeight() * 2 + 3 * (nets->GetCharHeight() + nets->FromDIP(8))));
     nl->Add(nets, 1, wxEXPAND | wxALL, edge(share));
     ns->Add(nl, 1, wxEXPAND);

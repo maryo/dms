@@ -60,12 +60,13 @@ func current() ([]Network, error) {
 			}
 			id := windows.BytePtrToString(a.AdapterName)
 			router, isWifi := wifi[strings.ToLower(id)]
-			if !isWifi {
+			open := isWifi && router == ""
+			if router == "" {
 				router = arp(ip)
 			}
 			networks = append(networks, Network{Index: int(a.IfIndex),
 				Interface: windows.UTF16PtrToString(a.FriendlyName), ID: id,
-				Gateway: ip, Router: router})
+				Gateway: ip, Router: router, OpenWifi: open})
 			break
 		}
 	}
