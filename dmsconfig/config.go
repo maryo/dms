@@ -54,9 +54,10 @@ type Config struct {
 	// nor UTF-16 (with a byte order mark or without), e.g. "windows-1250":
 	// it can't be told reliably which 8-bit one it is.
 	SubtitleFallbackCharset string
-	// The networks dms serves on (see Serves), by their routers' MAC
-	// addresses (netid.Network.Router): ["aa:bb:cc:dd:ee:ff"]. Not given:
-	// all networks; empty: none.
+	// The networks dms serves on (see Serves), as netid tells them
+	// (netid.Network.Router): a Wi-Fi with a password by its name, a cable's
+	// by its router's MAC address: ["wifi:Home", "aa:bb:cc:dd:ee:ff"]. Not
+	// given: all networks; empty: none.
 	AllowedNetworks []string
 	// The folder dms keeps its data in (see Locations), relative to the
 	// config file's. Default: .dms in the user's home folder.

@@ -1,7 +1,13 @@
-// Package netid tells the networks a computer is on by their routers: the
-// MAC address of each interface's default gateway, the same wherever the
-// computer has its address. dms serves only on networks the user named
-// so (Config.AllowedNetworks), a laptop's home, not a café's.
+// Package netid tells the networks a computer is on, for dms to serve only
+// on networks the user named so (Config.AllowedNetworks), a laptop's home,
+// not a café's: a Wi-Fi by its name, and only one with a password (WPA,
+// WPA2, WPA3: the computer joins it only if the network knows the password
+// too, so one of the same name set up by someone else can't pass for it),
+// "wifi:<name>"; a cable's by its router, the MAC address of the
+// interface's default gateway (no password to go by there). The router's
+// address alone is no secret: the Wi-Fi it runs sends one next to it to
+// anyone near. An open Wi-Fi is told by nothing, so never served. Told by
+// its name on Windows; elsewhere every network by its router, as before.
 package netid
 
 import (
@@ -19,13 +25,24 @@ type Network struct {
 	// GUID ("{…}"), elsewhere its name.
 	ID      string
 	Gateway net.IP // its default gateway (IPv4)
-	// The gateway's MAC address, "aa:bb:cc:dd:ee:ff"; "" when not known.
+	// What the network is told by: "wifi:<name>" for a Wi-Fi with a
+	// password, else the gateway's MAC address, "aa:bb:cc:dd:ee:ff"; ""
+	// when not known, or an open Wi-Fi.
 	Router string
 }
 
 // Current are the networks of the interfaces with a default gateway; an
 // interface without one (a VPN's, a virtual one) has none.
 func Current() ([]Network, error) { return current() }
+
+// Normal is what a network is told by as Network.Router has it: a Wi-Fi's
+// "wifi:<name>" as it is, a MAC address as NormalMAC; "" for none.
+func Normal(router string) string {
+	if strings.HasPrefix(router, "wifi:") && len(router) > len("wifi:") {
+		return router
+	}
+	return NormalMAC(router)
+}
 
 // NormalMAC is the MAC address as Network.Router has it: lower case,
 // colons; "" for none.

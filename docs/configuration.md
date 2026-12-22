@@ -58,9 +58,15 @@ The server:
   Default: those of local networks (private, shared and link-local
   addresses, this computer), not the internet's; all: `0.0.0.0/0, ::/0`.
 - `allowedNetworks`: serve only on these networks, a laptop at home, not
-  in a café. A network is told by its router (the MAC address of the
-  default gateway): `"allowedNetworks": ["98:3b:67:a5:c2:a0"]`. On others
-  dms doesn't announce itself, nor answer. Networks without a router (VPNs,
+  in a café. On Windows a Wi-Fi is told by its name, and only one with a
+  password (WPA, WPA2, WPA3): the computer joins it only if the network
+  knows the password too, so one of the same name set up by someone else
+  can't pass for it; an open Wi-Fi is never served. A cable's network (and
+  every network elsewhere) is told by its router, the MAC address of the
+  default gateway; that alone is no secret, as the Wi-Fi a router runs
+  sends one next to it to anyone near:
+  `"allowedNetworks": ["wifi:Home", "98:3b:67:a5:c2:a0"]`. On others dms
+  doesn't announce itself, nor answer. Networks without a router (VPNs,
   virtual ones) are served still. Not given: all networks; empty: none.
   The settings window names them in comments after them, and comments the
   setting out for "Serve on any network".

@@ -23,10 +23,12 @@
   // "IfName": "",
   // "AllowedIps": "",
 
-  // Serve only on these networks, by their routers' MAC addresses: a laptop
-  // at home, not in a café (default: on all).
+  // Serve only on these networks: a laptop at home, not in a café (default:
+  // on all). A Wi-Fi with a password by its name (on Windows), a cable's
+  // network by its router's MAC address.
   // "AllowedNetworks": [
-  //   "aa:bb:cc:dd:ee:ff" // Home
+  //   "wifi:Home", // Home's Wi-Fi
+  //   "aa:bb:cc:dd:ee:ff" // Home, by cable
   // ],
 
   // The character set of subtitle files neither UTF-8 nor UTF-16, such as

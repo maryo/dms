@@ -18,6 +18,8 @@ func TestServes(t *testing.T) {
 		{"listed, any case", Config{AllowedNetworks: home}, "98:3b:67:a5:c2:a0", true},
 		{"not listed", Config{AllowedNetworks: home}, "02:00:00:00:00:01", false},
 		{"router unknown", Config{AllowedNetworks: home}, "", false},
+		{"a Wi-Fi by its name", Config{AllowedNetworks: []string{"wifi:Home"}}, "wifi:Home", true},
+		{"another Wi-Fi", Config{AllowedNetworks: []string{"wifi:Home"}}, "wifi:Home 2", false},
 		{"empty list: none", Config{AllowedNetworks: []string{}}, "98:3b:67:a5:c2:a0", false},
 	} {
 		if got := c.c.Serves(c.router); got != c.want {

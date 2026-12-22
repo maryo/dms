@@ -11,8 +11,8 @@ import (
 	"github.com/anacrolix/dms/netid"
 )
 
-// Serves says whether dms serves on the network of the router (its MAC
-// address, as netid tells it; "" unknown): on any network without
+// Serves says whether dms serves on the network told by router (a Wi-Fi's
+// "wifi:<name>" or a router's MAC address, as netid tells it; "" unknown): on any network without
 // AllowedNetworks, else on those allowed. A network without a router (a
 // VPN's, a virtual one) is served always: the caller tells.
 func (c *Config) Serves(router string) bool {
@@ -20,7 +20,7 @@ func (c *Config) Serves(router string) bool {
 		return true
 	}
 	for _, mac := range c.AllowedNetworks {
-		if m := netid.NormalMAC(mac); m != "" && m == router {
+		if m := netid.Normal(mac); m != "" && m == router {
 			return true
 		}
 	}
@@ -188,9 +188,9 @@ func SetAllowedNetworks(data []byte, networks []Network, on bool, dir string) ([
 	}
 	var lines []string
 	for i, n := range networks {
-		mac := netid.NormalMAC(n.MAC)
+		mac := netid.Normal(n.MAC)
 		if mac == "" {
-			return nil, fmt.Errorf("%q: not a MAC address", n.MAC)
+			return nil, fmt.Errorf("%q: not a Wi-Fi nor a MAC address", n.MAC)
 		}
 		line := indent + "  " + jsonString(mac)
 		if i < len(networks)-1 {
